@@ -170,11 +170,13 @@ enum class SubState : uint8_t
 	TurnToFacePlannedObject = 146,
 	AddPlannedObject = 147,
 	CastPlannedAbode = 150,
+	TurnOffNavigation = 151,
+	TurnOnNavigation = 152,
 };
 
 /// The number of kinds of agenda step. Creature Isle has more kinds than the base game. The base game does not use the
 /// kinds after EatNearestFoodPile.
-constexpr size_t k_SubStateCount = 151;
+constexpr size_t k_SubStateCount = 153;
 
 /// The stages of a kind of step: a start, a stage for each turn, and an end. A kind of step can have no code for a
 /// stage. The agenda then goes past that stage at once, in the turn that the stage comes.
@@ -338,6 +340,8 @@ constexpr std::array<SubStateStages, k_SubStateCount> k_SubStateStages {
     SubStateStages {.start = true, .turn = true, .end = false},   // a kind that openblack does not use
     SubStateStages {.start = true, .turn = true, .end = false},   // a kind that openblack does not use
     SubStateStages {.start = true, .turn = true, .end = true},    // CastPlannedAbode
+    SubStateStages {.start = false, .turn = true, .end = false},  // TurnOffNavigation
+    SubStateStages {.start = false, .turn = true, .end = false},  // TurnOnNavigation
 };
 
 [[nodiscard]] constexpr SubStateStages StagesOf(SubState subState)

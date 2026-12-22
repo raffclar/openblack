@@ -1113,7 +1113,9 @@ void GameSetMana() // 355 GAME_SET_MANA
 	Locator::worshipSiteSystem::value().SetStoredChants(site, mana);
 }
 
-void SetMagicProperties() // 356 SET_MAGIC_PROPERTIES
+namespace
+{
+void SetMagicPropertiesUpTo(int32_t lastMagic)
 {
 	// A dispenser is given the miracle it holds and the seconds between its bubbles; for none it keeps its building's
 	// period, and with no turns between them it is turned off
@@ -1132,7 +1134,7 @@ void SetMagicProperties() // 356 SET_MAGIC_PROPERTIES
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Thing must be a dispenser");
 		return;
 	}
-	const auto type = script::create_rules::MagicTypeFromScript(number);
+	const auto type = script::create_rules::MagicTypeFromScript(number, lastMagic);
 	if (!type.has_value())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid magic type {}", number);
@@ -1141,6 +1143,18 @@ void SetMagicProperties() // 356 SET_MAGIC_PROPERTIES
 	const auto& building = Locator::infoConstants::value().abode.at(static_cast<size_t>(dispenser->building));
 	const auto turns = script::create_rules::DispenserTurns(seconds, building.timeEachMobileObjectTakesToProduce);
 	Locator::magicSystem::value().SetDispenserMagic(object, *type, turns);
+}
+} // namespace
+
+void SetMagicProperties() // 356 SET_MAGIC_PROPERTIES
+{
+	SetMagicPropertiesUpTo(script::lesson_natives::k_LastMagic);
+}
+
+void SetMagicPropertiesOfIsle() // Creature Isle 349 SET_MAGIC_PROPERTIES
+{
+	// In Creature Isle, the reward for the last town is a dispenser of Fast
+	SetMagicPropertiesUpTo(script::lesson_natives::k_LastIsleMagic);
 }
 
 void IsAffectedBySpell() // 385 IS_AFFECTED_BY_SPELL

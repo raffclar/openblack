@@ -71,6 +71,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureMouth.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/ShownCreatureFace.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/CreaturePlacement.h"
@@ -1036,13 +1037,13 @@ namespace
 {
 /// Builds the skeleton and the rest pose of a body for the shape that it is drawn with, when the shape changed since
 /// they were built or there are none yet. It is true when the body has a base mesh.
-bool BuildSkeleton(const Creature& creature, const CreatureMorph& morph, CreatureAnimation& animation)
+bool BuildSkeleton(const Creature& creature, bool female, const CreatureMorph& morph, CreatureAnimation& animation)
 {
 	auto& resources = Locator::resources::value();
 	const auto& meshes = resources.GetMeshes();
 	const auto& rigs = resources.GetCreatureRigs();
-	const auto bodyMeshes =
-	    creature_morph::MeshesOf(creature.species, morph.drawn, [&meshes](entt::id_type id) { return meshes.Contains(id); });
+	const auto bodyMeshes = creature_morph::MeshesOf(creature.species, female, morph.drawn,
+	                                                 [&meshes](entt::id_type id) { return meshes.Contains(id); });
 	if (!meshes.Contains(bodyMeshes.base))
 	{
 		return false;
@@ -1098,7 +1099,7 @@ void CreatureAnimationSystem::MorphTurn(entt::entity entity)
 			}
 		}
 	}
-	BuildSkeleton(*creature, *morph, *animation);
+	BuildSkeleton(*creature, registry.AllOf<FemaleCreature>(entity), *morph, *animation);
 	if (morph->revision != revision && animation->animations.empty())
 	{
 		StartBlendsOfNewShape(creature->species, morph->drawn, std::move(played));
@@ -1139,7 +1140,7 @@ void CreatureAnimationSystem::ShapeBodies()
 	registry.Each<const Creature, const CreatureMorph, CreatureAnimation, const Transform>(
 	    [&](entt::entity entity, const Creature& creature, const CreatureMorph& morph, CreatureAnimation& animation,
 	        const Transform& /*transform*/) {
-		    if (!BuildSkeleton(creature, morph, animation))
+		    if (!BuildSkeleton(creature, registry.AllOf<FemaleCreature>(entity), morph, animation))
 		    {
 			    return;
 		    }
@@ -1286,13 +1287,15 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		/// In Creature Isle, the mouth of a creature that says a line, and the clip that shows it
 		const CreatureMouth* mouth;
 		const Animation* mouthClip;
+		bool female;
 	};
 	std::vector<Body> bodies;
 	registry.Each<const Creature, const CreatureMorph, CreatureAnimation, const Transform>(
 	    [&](entt::entity entity, const Creature& creature, const CreatureMorph& morph, CreatureAnimation& animation,
 	        const Transform& turnTransform) {
-		    const auto bodyMeshes = creature_morph::MeshesOf(creature.species, morph.drawn,
-		                                                     [&meshes](entt::id_type id) { return meshes.Contains(id); });
+		    const auto bodyMeshes =
+		        creature_morph::MeshesOf(creature.species, registry.AllOf<FemaleCreature>(entity), morph.drawn,
+		                                 [&meshes](entt::id_type id) { return meshes.Contains(id); });
 		    if (!meshes.Contains(bodyMeshes.base))
 		    {
 			    return;
@@ -1314,6 +1317,7 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		        .mouthClip = mouth != nullptr && rig != nullptr && !animation.skeleton.Empty()
 		                         ? AnimationOf(BlendStores(), animation, *rig, morph.drawn, creature_mouth::k_MouthAnimation)
 		                         : nullptr,
+		        .female = registry.AllOf<FemaleCreature>(entity),
 		    });
 	    });
 	const auto stoned = [](const Body& body) { return body.eyes != nullptr && body.eyes->mode == creature_eyes::Mode::Stoned; };
@@ -1324,10 +1328,10 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		// drawn frame turns the eyes towards where they look by the game time of the frame (deviation 330). A frozen
 		// creature lives less of that time, at the pace of its animations. A paused game does not turn the eyes.
 		eyes.drawn = {};
-		if (body.rig != nullptr && body.rig->eyes.has_value())
+		if (body.rig != nullptr && body.rig->EyesOf(body.female).has_value())
 		{
-			PlaceEyes(eyes, *body.rig->eyes, TargetMorph(*body.creature, *body.morph).evilGood, body.morph->vertices,
-			          body.animation->boneMatrices, body.transform, ShownSize(*body.creature),
+			PlaceEyes(eyes, *body.rig->EyesOf(body.female), TargetMorph(*body.creature, *body.morph).evilGood,
+			          body.morph->vertices, body.animation->boneMatrices, body.transform, ShownSize(*body.creature),
 			          body.animation->playbackScale * frameMs, random);
 		}
 	};
@@ -1884,8 +1888,8 @@ void CreatureAnimationSystem::PoseCopy(Registry& copies, entt::entity copy, floa
 	auto& resources = Locator::resources::value();
 	const auto& meshes = resources.GetMeshes();
 	const auto& rigs = resources.GetCreatureRigs();
-	const auto bodyMeshes =
-	    creature_morph::MeshesOf(creature->species, morph->drawn, [&meshes](entt::id_type id) { return meshes.Contains(id); });
+	const auto bodyMeshes = creature_morph::MeshesOf(creature->species, bodies.AllOf<FemaleCreature>(self->creature),
+	                                                 morph->drawn, [&meshes](entt::id_type id) { return meshes.Contains(id); });
 	if (!meshes.Contains(bodyMeshes.base))
 	{
 		return;
@@ -1971,10 +1975,10 @@ void CreatureAnimationSystem::PlaceCopyEyes(Registry& copies, entt::entity copy,
 		return;
 	}
 	const auto& rig = *rigs.Handle(rigId);
-	if (rig.eyes.has_value())
+	if (const auto& points = rig.EyesOf(bodies.AllOf<FemaleCreature>(self->creature)); points.has_value())
 	{
 		const auto evilGood = self->targets.has_value() ? self->targets->evilGood : TargetMorph(*creature, *morph).evilGood;
-		PlaceEyes(*eyes, *rig.eyes, evilGood, morph->vertices, animation->boneMatrices, *transform, self->size, milliseconds,
+		PlaceEyes(*eyes, *points, evilGood, morph->vertices, animation->boneMatrices, *transform, self->size, milliseconds,
 		          [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
 	}
 }

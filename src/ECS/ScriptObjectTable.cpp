@@ -9,7 +9,14 @@
 
 #include "ScriptObjectTable.h"
 
+#include <cstddef>
+#include <cstring>
+
 #include <algorithm>
+#include <array>
+#include <type_traits>
+
+#include "ECS/Reflection/PlainImage.h"
 
 using namespace openblack::ecs::script_objects;
 
@@ -19,6 +26,9 @@ namespace
 /// filling a container, walking a path, swapping a creature, attaching to and detaching from the game, keeping a thing
 /// for scripts only, and starting a refereed match
 constexpr std::array<uint32_t, 14> k_ControllingNatives = {17, 18, 19, 20, 33, 37, 109, 177, 210, 214, 215, 216, 217, 218};
+/// The bytes of a saved table after its places: the place where the next search starts, then a gap of zero
+constexpr size_t k_NextBytes = 4;
+static_assert(std::is_trivially_copyable_v<Place>);
 } // namespace
 
 bool openblack::ecs::script_objects::TakesControl(uint32_t native)
@@ -28,7 +38,7 @@ bool openblack::ecs::script_objects::TakesControl(uint32_t native)
 
 std::optional<uint16_t> Table::Find(uint32_t object) const
 {
-	for (uint16_t place = 1; place < k_Places; ++place)
+	for (uint16_t place = 1; place < Size(); ++place)
 	{
 		if (_places.at(place).used && _places.at(place).object == object)
 		{
@@ -47,9 +57,10 @@ std::optional<uint16_t> Table::Register(uint32_t object, bool createdByScript)
 		return place;
 	}
 	// The search goes round from where the last one stopped, never at the first place, and gives up after a lap
-	for (uint32_t tries = 0; tries < k_Places - 1; ++tries)
+	const auto last = static_cast<uint16_t>(Size() - 1);
+	for (uint32_t tries = 0; tries < last; ++tries)
 	{
-		_next &= k_Places - 1;
+		_next &= last;
 		if (_next == 0)
 		{
 			_next = 1;
@@ -67,7 +78,7 @@ std::optional<uint16_t> Table::Register(uint32_t object, bool createdByScript)
 
 Referenced Table::AddReference(uint16_t place)
 {
-	if (place == 0 || place >= k_Places)
+	if (place == 0 || place >= Size())
 	{
 		return Referenced::Nothing;
 	}
@@ -83,7 +94,7 @@ Referenced Table::AddReference(uint16_t place)
 
 void Table::RemoveReference(uint16_t place)
 {
-	if (place == 0 || place >= k_Places)
+	if (place == 0 || place >= Size())
 	{
 		return;
 	}
@@ -105,7 +116,7 @@ void Table::Replace(uint32_t from, uint32_t to)
 std::vector<uint16_t> Table::Unreferenced() const
 {
 	std::vector<uint16_t> places;
-	for (uint16_t place = 1; place < k_Places; ++place)
+	for (uint16_t place = 1; place < Size(); ++place)
 	{
 		if (_places.at(place).used && _places.at(place).count == 0)
 		{
@@ -117,7 +128,7 @@ std::vector<uint16_t> Table::Unreferenced() const
 
 void Table::Free(uint16_t place)
 {
-	if (place != 0 && place < k_Places)
+	if (place != 0 && place < Size())
 	{
 		_places.at(place) = {};
 	}
@@ -133,14 +144,47 @@ void Table::ClearObjects()
 
 void Table::Clear()
 {
-	_places = {};
+	std::ranges::fill(_places, Place {});
 	_next = 1;
 }
 
 void Table::Put(uint16_t place, const Place& entry)
 {
-	if (place != 0 && place < k_Places)
+	if (place != 0 && place < Size())
 	{
 		_places.at(place) = entry;
 	}
+}
+
+std::vector<uint8_t> Table::ToBytes() const
+{
+	std::vector<uint8_t> bytes((_places.size() * sizeof(Place)) + k_NextBytes);
+	auto* out = bytes.data();
+	for (const auto& place : _places)
+	{
+		const auto image = reflection::PlainImage(place);
+		std::memcpy(out, image.bytes.data(), sizeof(Place));
+		out += sizeof(Place);
+	}
+	std::memcpy(out, &_next, sizeof(_next));
+	return bytes;
+}
+
+bool Table::FromBytes(std::span<const uint8_t> bytes)
+{
+	const auto placeBytes = _places.size() * sizeof(Place);
+	if (bytes.size() != placeBytes + k_NextBytes)
+	{
+		return false;
+	}
+	std::memcpy(_places.data(), bytes.data(), placeBytes);
+	std::memcpy(&_next, bytes.subspan(placeBytes).data(), sizeof(_next));
+	return true;
+}
+
+void Table::CopyFrom(const Table& other)
+{
+	Clear();
+	std::copy_n(other._places.begin(), std::min(_places.size(), other._places.size()), _places.begin());
+	_next = other._next;
 }

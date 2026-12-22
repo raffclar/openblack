@@ -228,6 +228,48 @@ TEST(ScriptObjects, TheTableFillsAndIsClearedWithTheProgram)
 	EXPECT_EQ(table.Register(9999, false), 1);
 }
 
+TEST(ScriptObjects, TheTableOfCreatureIsleHasMorePlaces)
+{
+	EXPECT_EQ(PlacesOf(openblack::edition::Edition::Base), 512);
+	Table table(PlacesOf(openblack::edition::Edition::CreatureIsle));
+	for (uint32_t object = 1; object < 1024; ++object)
+	{
+		ASSERT_EQ(table.Register(object, false), object);
+	}
+	EXPECT_FALSE(table.Register(9999, false).has_value());
+	// The search goes round from the last place to the first
+	table.Free(1);
+	EXPECT_EQ(table.Register(9999, false), 1);
+}
+
+TEST(ScriptObjects, TheBytesOfATableKeepIt)
+{
+	Table table;
+	table.AddReference(*table.Register(0x01020304, true));
+	table.Register(6, false);
+	const auto bytes = table.ToBytes();
+	// Eight bytes for each place, then the place of the next search and a gap
+	ASSERT_EQ(bytes.size(), 512U * 8U + 4U);
+	EXPECT_EQ(bytes.at(8), 4);
+	EXPECT_EQ(bytes.at(11), 1);
+	EXPECT_EQ(bytes.at(12), 1);
+	EXPECT_EQ(bytes.at(13), 1);
+	EXPECT_EQ(bytes.at(14), 1);
+	EXPECT_EQ(bytes.at(4096), table.Next());
+
+	Table loaded;
+	ASSERT_TRUE(loaded.FromBytes(bytes));
+	EXPECT_EQ(loaded.Find(6), 2);
+	EXPECT_EQ(loaded.ToBytes(), bytes);
+	// A table with another number of places does not take them
+	Table isle(k_IslePlaces);
+	EXPECT_FALSE(isle.FromBytes(bytes));
+	isle.CopyFrom(table);
+	EXPECT_EQ(isle.Size(), 1024);
+	EXPECT_EQ(isle.Find(6), 2);
+	EXPECT_EQ(isle.Next(), table.Next());
+}
+
 TEST(ScriptObjects, ANewLandKeepsThePlacesStillCounted)
 {
 	Table table;

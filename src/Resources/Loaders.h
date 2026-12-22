@@ -321,9 +321,10 @@ struct CreatureMindLoader final: BaseLoader<creature::CreatureMind>
 /// meshDirectory for where its eyes sit; the animations are named by the creature spec file in specDirectory.
 struct CreatureRigLoader final: BaseLoader<creature::CreatureRig>
 {
+	/// \param femaleMesh The file of the mesh of a female creature with the bones of this species, or an empty path
 	[[nodiscard]] result_type operator()(FromBufferTag, const std::vector<uint8_t>& block,
-	                                     const std::filesystem::path& specDirectory,
-	                                     const std::filesystem::path& meshDirectory) const;
+	                                     const std::filesystem::path& specDirectory, const std::filesystem::path& meshDirectory,
+	                                     const std::filesystem::path& femaleMesh = {}) const;
 };
 
 /// What creatures' tattoos and marks are painted with, read from raw images: the tattoo designs from the atlas of

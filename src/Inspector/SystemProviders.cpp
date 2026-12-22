@@ -398,6 +398,10 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "count_action_done";
 	case Kind::UseItself:
 		return "use_itself";
+	case Kind::NavigationOff:
+		return "navigation_off";
+	case Kind::NavigationOn:
+		return "navigation_on";
 	case Kind::Empty:
 		return "empty";
 	}

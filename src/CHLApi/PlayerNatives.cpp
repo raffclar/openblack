@@ -61,6 +61,7 @@
 #include "ECS/AllyInfluence.h"
 #include "ECS/Archetypes/AnimatedStaticArchetype.h"
 #include "ECS/Archetypes/BallArchetype.h"
+#include "ECS/Archetypes/CitadelArchetype.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/FeatureArchetype.h"
 #include "ECS/Archetypes/MistArchetype.h"
@@ -132,6 +133,7 @@
 #include "Enums.h"
 #include "Hand/HandGrabRules.h"
 #include "Help/HelpProfile.h"
+#include "InfoConstants.h"
 #include "Input/GameActionMapInterface.h"
 #include "LHScriptX/FeatureScriptCommands.h"
 #include "LHScriptX/Script.h"
@@ -655,6 +657,28 @@ void GameCreateTown() // Creature Isle 478 GAME_CREATE_TOWN
 	registry.Get<ecs::components::Town>(town).uninhabitable = true;
 	RegisterCreated(town);
 	Pusho(static_cast<uint32_t>(town));
+}
+
+void CreatePlayerTemple() // Creature Isle 469 CREATE_PLAYER_TEMPLE
+{
+	const auto position = PopVec();
+	// Unlike the other functions, this one uses the number as the place of the player in the list of players, which starts
+	// at 0. The scripts give 1, so the temple goes to the second player. Thus the player's own temple does not change, and
+	// the game does not end when the script destroys the new temple.
+	const auto player = Popf();
+	const auto isPlayer = player >= 0.0f && player < static_cast<float>(PlayerNames::_COUNT);
+	// The temple goes up only where the model of its heart fits
+	if (!isPlayer ||
+	    !ecs::town_planning::FitsAsFixed(position, Locator::infoConstants::value().citadelHeart.meshType, 0.0f, 1.0f))
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Citadel not created");
+		Pusho(0);
+		return;
+	}
+	const auto temple = ecs::archetypes::CitadelArchetype::Create(position, static_cast<PlayerNames>(static_cast<int>(player)),
+	                                                              0.0f, glm::vec3(1.0f));
+	RegisterCreated(temple);
+	Pusho(static_cast<uint32_t>(temple));
 }
 
 void CallBuildingWoodpileInTown() // Creature Isle 485 CALL_BUILDING_WOODPILE_IN_TOWN

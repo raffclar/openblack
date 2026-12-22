@@ -19,6 +19,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <ranges>
@@ -32,6 +33,7 @@
 
 #include <LHVM.h>
 #include <LHVMTypes.h>
+#include <MindFile.h>
 #include <SaveSlots.h>
 #include <entt/entity/entity.hpp>
 #include <entt/entity/fwd.hpp>
@@ -44,6 +46,7 @@
 
 #include "3D/CreatureBody.h"
 #include "3D/LandIslandInterface.h"
+#include "3D/MapCoords.h"
 #include "3D/PackNumbers.h"
 #include "CHLApi.h"
 #include "CHLApi/NativeHelpers.h"
@@ -97,6 +100,7 @@
 #include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/CreatureBodyFile.h"
 #include "ECS/CreatureCarried.h"
 #include "ECS/CreatureFromFile.h"
 #include "ECS/CreatureNaming.h"
@@ -131,6 +135,7 @@
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/GuidanceSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
+#include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/HighDetailSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/LandSystemInterface.h"
@@ -844,6 +849,27 @@ void SetCreatureDistanceFromHome() // Creature Isle 464 SET_CREATURE_DISTANCE_FR
 	registry.AssignOrReplace<ecs::components::DistanceFromHome>(object, distance);
 }
 
+namespace
+{
+/// In Creature Isle, makes a creature the tyke of another creature, its master
+void MakeTykeOf(entt::entity tyke, entt::entity master)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	// The tyke follows its master, with no limit on the distance from its home, and it goes to the stage of a tyke.
+	// A link that a script makes later gets a higher number.
+	uint32_t order = 0;
+	registry.Each<const ecs::components::TykeMaster>(
+	    [&order](const ecs::components::TykeMaster& link) { order = std::max(order, link.order + 1); });
+	registry.AssignOrReplace<ecs::components::TykeMaster>(tyke, master, true, order);
+	registry.AssignOrReplace<ecs::components::Tyke>(tyke);
+	registry.AssignOrReplace<ecs::components::DistanceFromHome>(tyke, std::numeric_limits<float>::max());
+	if (Locator::creatureMindSystem::has_value())
+	{
+		Locator::creatureMindSystem::value().MoveToStage(tyke, script::isle_marks::k_TykeStage);
+	}
+}
+} // namespace
+
 void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
 {
 	// In Creature Isle, the script makes a creature the tyke of another creature, its master. Each of the two must be a
@@ -864,19 +890,57 @@ void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
 		ScriptMessage("Master Thing should be valid!");
 		return;
 	}
-	// The tyke follows its master, with no limit on the distance from its home, and it goes to the stage of a tyke
-	uint32_t order = 0;
-	registry.Each<const ecs::components::TykeMaster>(
-	    [&order](const ecs::components::TykeMaster& link) { order = std::max(order, link.order + 1); });
-	registry.AssignOrReplace<ecs::components::TykeMaster>(tyke, master, true, order);
-	registry.AssignOrReplace<ecs::components::Tyke>(tyke);
-	registry.AssignOrReplace<ecs::components::DistanceFromHome>(tyke, std::numeric_limits<float>::max());
+	MakeTykeOf(tyke, master);
+	if (Locator::creatureMindSystem::has_value())
+	{
+		Locator::creatureMindSystem::value().LearnFromMaster(tyke, master);
+	}
+}
+
+void CreatureCreateYoungWithKnowledge() // Creature Isle 514 CREATURE_CREATE_YOUNG_WITH_KNOWLEDGE
+{
+	// In Creature Isle, the script makes a young creature of the species of a creature. The new creature takes the mind
+	// and the body of the old tyke of that creature, with its name. It then replaces the old tyke, which is free of its
+	// master and gets the first name of the creatures that belong to no one.
+	const auto position = PopVec();
+	const auto oldTyke = PopObject();
+	const auto master = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto isCreature = [&registry](entt::entity thing) {
+		return thing != entt::null && registry.Valid(thing) && registry.AllOf<ecs::components::Creature>(thing);
+	};
+	if (!isCreature(oldTyke) || !isCreature(master))
+	{
+		ScriptMessage("Creature not created");
+		Pusho(0);
+		return;
+	}
+	registry.Remove<ecs::components::TykeMaster, ecs::components::Tyke>(oldTyke);
+
+	// It stands on the ground at the map position of the place
+	const auto ground = map_coords::ToWorld(Locator::terrainSystem::value(), map_coords::FromMetres({position.x, position.z}));
+	const auto species = registry.Get<const ecs::components::Creature>(master).species;
+	const auto young = ecs::archetypes::CreatureArchetype::Create(ground, PlayerNames::NEUTRAL, species, 0, 0.0f,
+	                                                              ecs::archetypes::CreatureArchetype::StartScale(species),
+	                                                              ecs::archetypes::CreatureArchetype::StartBody(species));
 	if (Locator::creatureMindSystem::has_value())
 	{
 		auto& minds = Locator::creatureMindSystem::value();
-		minds.MoveToStage(tyke, script::isle_marks::k_TykeStage);
-		minds.LearnFromMaster(tyke, master);
+		if (auto mind = minds.SaveMind(oldTyke); mind.has_value())
+		{
+			minds.TakeUpMindFile(young, std::make_shared<const creaturemind::MindFileData>(std::move(*mind)));
+		}
 	}
+	ecs::creature_body_file::Apply(registry, young, ecs::creature_body_file::Capture(registry, oldTyke));
+	registry.Get<ecs::components::Creature>(young).name = registry.Get<const ecs::components::Creature>(oldTyke).name;
+	MakeTykeOf(young, master);
+	if (Locator::helpTextSystem::has_value())
+	{
+		registry.Get<ecs::components::Creature>(oldTyke).name =
+		    ecs::creature_naming::HelpWords(Locator::helpTextSystem::value().FromBase(creature_names::k_FirstStrayNameText));
+	}
+	RegisterCreated(young);
+	Pusho(static_cast<uint32_t>(young));
 }
 
 void SetCreatureFollowMaster() // Creature Isle 463 SET_CREATURE_FOLLOW_MASTER

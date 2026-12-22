@@ -11,10 +11,6 @@
 
 #include "ScriptObjectsSystem.h"
 
-#include <cstring>
-
-#include <type_traits>
-
 #include <spdlog/spdlog.h>
 
 #include "ECS/Components/Animal.h"
@@ -35,7 +31,6 @@
 #include "ECS/Components/VillagerLabel.h"
 #include "ECS/Dances.h"
 #include "ECS/Map.h"
-#include "ECS/Reflection/PlainImage.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
@@ -364,13 +359,14 @@ private:
 };
 } // namespace
 
-ScriptObjectsSystem::ScriptObjectsSystem()
-    : ScriptObjectsSystem(std::make_unique<GameWorld>())
+ScriptObjectsSystem::ScriptObjectsSystem(uint16_t places)
+    : ScriptObjectsSystem(std::make_unique<GameWorld>(), places)
 {
 }
 
-ScriptObjectsSystem::ScriptObjectsSystem(std::unique_ptr<script_objects::World> world)
+ScriptObjectsSystem::ScriptObjectsSystem(std::unique_ptr<script_objects::World> world, uint16_t places)
     : _world(std::move(world))
+    , _table(places)
 {
 }
 
@@ -549,7 +545,7 @@ void ScriptObjectsSystem::Replace(entt::entity from, entt::entity to)
 
 void ScriptObjectsSystem::Reset()
 {
-	for (uint16_t index = 1; index < script_objects::k_Places; ++index)
+	for (uint16_t index = 1; index < _table.Size(); ++index)
 	{
 		const auto& place = _table.At(index);
 		const auto object = static_cast<entt::entity>(place.object);
@@ -592,7 +588,7 @@ void ScriptObjectsSystem::ReleaseUnreferenced()
 {
 	// The places are gone through in order, each as it then stands: a member a disbanded flock lets go of is freed in the
 	// same pass when its place comes later, and at the next turn when it came earlier
-	for (uint16_t index = 1; index < script_objects::k_Places; ++index)
+	for (uint16_t index = 1; index < _table.Size(); ++index)
 	{
 		const auto place = _table.At(index);
 		if (!place.used || place.count != 0)
@@ -680,29 +676,18 @@ bool ScriptObjectsSystem::Disband(entt::entity container)
 
 std::vector<uint8_t> ScriptObjectsSystem::SaveTable() const
 {
-	// The table is plain data: its bytes keep it whole. The gaps between the fields are zero, so that the same table
-	// always gives the same bytes.
-	static_assert(std::is_trivially_copyable_v<script_objects::Table>);
-	const auto image = ecs::reflection::PlainImage(_table);
-	std::vector<uint8_t> bytes(sizeof(_table));
-	std::memcpy(bytes.data(), image.bytes.data(), sizeof(_table));
-	return bytes;
+	return _table.ToBytes();
 }
 
 bool ScriptObjectsSystem::LoadTable(std::span<const uint8_t> bytes)
 {
-	if (bytes.size() != sizeof(_table))
-	{
-		return false;
-	}
-	std::memcpy(&_table, bytes.data(), sizeof(_table));
-	return true;
+	return _table.FromBytes(bytes);
 }
 
 void ScriptObjectsSystem::PutSavedTable(const script_objects::Table& table, std::span<const ScriptHold> holds,
                                         const std::function<bool(entt::entity)>& kept)
 {
-	for (uint16_t index = 1; index < script_objects::k_Places; ++index)
+	for (uint16_t index = 1; index < _table.Size(); ++index)
 	{
 		const auto& place = _table.At(index);
 		const auto object = static_cast<entt::entity>(place.object);
@@ -719,7 +704,7 @@ void ScriptObjectsSystem::PutSavedTable(const script_objects::Table& table, std:
 		_world->SetControlled(object, false);
 		_world->SetInScript(object, false);
 	}
-	_table = table;
+	_table.CopyFrom(table);
 	_takesControl = false;
 	_timesFull = 0;
 	for (const auto& hold : holds)
@@ -735,7 +720,7 @@ void ScriptObjectsSystem::PutSavedTable(const script_objects::Table& table, std:
 std::vector<ScriptObjectPlace> ScriptObjectsSystem::Places() const
 {
 	std::vector<ScriptObjectPlace> places;
-	for (uint16_t index = 1; index < script_objects::k_Places; ++index)
+	for (uint16_t index = 1; index < _table.Size(); ++index)
 	{
 		const auto& place = _table.At(index);
 		if (place.used || place.count != 0)

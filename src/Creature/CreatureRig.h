@@ -137,6 +137,25 @@ struct CreatureRig
 	/// The species' hair, none for most
 	std::vector<HairGroup> hairGroups;
 
+	/// The eyes and the hair of a female creature. They sit on the triangles of its own mesh.
+	struct FemaleSurface
+	{
+		std::optional<Eyes> eyes;
+		std::vector<HairGroup> hairGroups;
+	};
+	/// In Creature Isle, the tiger has these. A female creature has the bones of the tiger and a mesh of its own.
+	std::optional<FemaleSurface> female;
+	/// The eyes of a body of the species
+	[[nodiscard]] const std::optional<Eyes>& EyesOf(bool isFemale) const
+	{
+		return isFemale && female.has_value() ? female->eyes : eyes;
+	}
+	/// The hair of a body of the species
+	[[nodiscard]] const std::vector<HairGroup>& HairOf(bool isFemale) const
+	{
+		return isFemale && female.has_value() ? female->hairGroups : hairGroups;
+	}
+
 	/// Where the species' tattoos go, for species that have places for them
 	std::optional<creature_tattoo::Sites> tattooSites;
 

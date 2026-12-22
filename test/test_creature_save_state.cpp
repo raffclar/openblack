@@ -191,7 +191,7 @@ TEST(CreatureSaveState, RekeyChangesTheKeysOfTheTableOnly)
 TEST(CreatureSaveState, TheAgendaOfAScriptWalkKeepsTheGamesSteps)
 {
 	creature_mind::IdleMind idle;
-	idle.agenda = creature_mind::MoveForScript({0.0f, 0.0f}, {2229.5f, 21.1f, 3146.5f}, 10.0f, 30.0f);
+	idle.agenda = creature_mind::MoveForScript({0.0f, 0.0f}, {2229.5f, 21.1f, 3146.5f}, 10.0f, 30.0f, {});
 	idle.step = 1;
 	idle.stepStarted = true;
 	const auto self = ToRef(static_cast<entt::entity>(3));
@@ -214,7 +214,7 @@ TEST(CreatureSaveState, TheAgendaOfAScriptWalkKeepsTheGamesSteps)
 TEST(CreatureSaveState, TheStepsOfAScriptComeBackFromTheRecord)
 {
 	creature_mind::IdleMind idle;
-	idle.agenda = creature_mind::MoveForScript({0.0f, 0.0f}, {2229.5f, 21.1f, 3146.5f}, 10.0f, 30.0f);
+	idle.agenda = creature_mind::MoveForScript({0.0f, 0.0f}, {2229.5f, 21.1f, 3146.5f}, 10.0f, 30.0f, {});
 	idle.agenda.push_back(creature_mind::FaceForScript({12.0f, 1.0f, 34.0f}).front());
 	idle.step = 1;
 	const auto steps = StepsOfAgenda(AgendaToSave(idle, {}));

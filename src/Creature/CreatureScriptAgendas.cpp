@@ -211,7 +211,8 @@ std::vector<Step> openblack::creature_mind::FaceThingForScript(uint32_t thing)
 	return {FaceThing(thing, k_FaceThingSeconds)};
 }
 
-std::vector<Step> openblack::creature_mind::MoveForScript(glm::vec2 from, glm::vec3 point, float height, float distance)
+std::vector<Step> openblack::creature_mind::MoveForScript(glm::vec2 from, glm::vec3 point, float height, float distance,
+                                                          const ScriptWalkRules& rules)
 {
 	const glm::vec2 to {point.x, point.z};
 	auto first = distance;
@@ -224,7 +225,21 @@ std::vector<Step> openblack::creature_mind::MoveForScript(glm::vec2 from, glm::v
 		first = height > first ? height : std::min(first, (k_FirstLegHeightShare * height) + k_FirstLegMost);
 		second = height;
 	}
-	return {WalkForScript(point, first), WalkForScript(point, second)};
+	std::vector<Step> agenda {WalkForScript(point, first), WalkForScript(point, second)};
+	if (rules.endsThroughThings)
+	{
+		agenda.push_back(NavigationForScript(false));
+		agenda.push_back(WalkForScript(point, second));
+		agenda.push_back(NavigationForScript(true));
+	}
+	return agenda;
+}
+
+Step openblack::creature_mind::NavigationForScript(bool on)
+{
+	Step step {.kind = on ? Step::Kind::NavigationOn : Step::Kind::NavigationOff};
+	step.saved = Step::Saved {.kind = on ? k_SavedNavigationOn : k_SavedNavigationOff};
+	return step;
 }
 
 Step openblack::creature_mind::WalkForScript(glm::vec3 point, float within)

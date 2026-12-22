@@ -293,26 +293,47 @@ TEST(CreatureScriptAgendas, TheSitActionNeedsAClearPlaceUnlessAScriptSaysWhere)
 TEST(CreatureScriptAgendas, AScriptSendsACreatureInTwoGoes)
 {
 	const glm::vec3 to {600.0f, 0.0f, 0.0f};
-	const auto far = MoveForScript({0.0f, 0.0f}, to, 15.0f, 0.0f);
+	const auto far = MoveForScript({0.0f, 0.0f}, to, 15.0f, 0.0f, {});
 	ASSERT_EQ(far.size(), 2);
 	EXPECT_FLOAT_EQ(far[0].movement.maxDistance, (0.7f * 15.0f) + 22.0f);
 	EXPECT_FLOAT_EQ(far[1].movement.maxDistance, 15.0f);
 	EXPECT_EQ(far[0].movement.point, glm::vec2(600.0f, 0.0f));
 	ASSERT_TRUE(far[0].gaze.has_value());
 
-	const auto middling = MoveForScript({0.0f, 0.0f}, {120.0f, 0.0f, 0.0f}, 15.0f, 0.0f);
+	const auto middling = MoveForScript({0.0f, 0.0f}, {120.0f, 0.0f, 0.0f}, 15.0f, 0.0f, {});
 	EXPECT_FLOAT_EQ(middling[0].movement.maxDistance, 20.0f);
-	const auto near = MoveForScript({0.0f, 0.0f}, {30.0f, 0.0f, 0.0f}, 15.0f, 0.0f);
+	const auto near = MoveForScript({0.0f, 0.0f}, {30.0f, 0.0f, 0.0f}, 15.0f, 0.0f, {});
 	EXPECT_FLOAT_EQ(near[0].movement.maxDistance, 15.0f);
 	// A height equal to the sixth does not replace it: the cap of 0.7 of the height and 22 applies
-	const auto equal = MoveForScript({0.0f, 0.0f}, to, 100.0f, 0.0f);
+	const auto equal = MoveForScript({0.0f, 0.0f}, to, 100.0f, 0.0f, {});
 	EXPECT_FLOAT_EQ(equal[0].movement.maxDistance, (0.7f * 100.0f) + 22.0f);
 	// Each leg looks at the ground below the point
 	EXPECT_TRUE(far[0].gaze->pointOnGround);
 	EXPECT_TRUE(far[1].gaze->pointOnGround);
-	const auto given = MoveForScript({0.0f, 0.0f}, to, 15.0f, 4.0f);
+	const auto given = MoveForScript({0.0f, 0.0f}, to, 15.0f, 4.0f, {});
 	EXPECT_FLOAT_EQ(given[0].movement.maxDistance, 4.0f);
 	EXPECT_FLOAT_EQ(given[1].movement.maxDistance, 4.0f);
+}
+
+// In Creature Isle, a third walk with the navigation off takes the creature onto a point that a thing stands on
+TEST(CreatureScriptAgendas, OnTheIsleTheLastWalkGoesThroughThings)
+{
+	EXPECT_FALSE(ScriptWalkRulesOf(openblack::edition::Edition::Base).endsThroughThings);
+	const auto rules = ScriptWalkRulesOf(openblack::edition::Edition::CreatureIsle);
+	const auto agenda = MoveForScript({0.0f, 0.0f}, {600.0f, 0.0f, 0.0f}, 15.0f, 0.0f, rules);
+	ASSERT_EQ(agenda.size(), 5);
+	EXPECT_EQ(agenda[2].kind, Step::Kind::NavigationOff);
+	EXPECT_EQ(agenda[3].kind, Step::Kind::Move);
+	EXPECT_FLOAT_EQ(agenda[3].movement.maxDistance, 15.0f);
+	EXPECT_EQ(agenda[4].kind, Step::Kind::NavigationOn);
+	// A saved game keeps each of the steps
+	for (const auto& step : agenda)
+	{
+		EXPECT_TRUE(step.saved.has_value());
+	}
+	// With a distance, each of the three walks uses it
+	const auto given = MoveForScript({0.0f, 0.0f}, {600.0f, 0.0f, 0.0f}, 15.0f, 4.0f, rules);
+	EXPECT_FLOAT_EQ(given[3].movement.maxDistance, 4.0f);
 }
 
 // A script's focus: it turns only when more than an eighth of a half turn off, and not on top of the point
