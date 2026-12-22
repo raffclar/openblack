@@ -28,6 +28,7 @@
 #include "ECS/Components/Player.h"
 #include "ECS/CreatureBodyFile.h"
 #include "ECS/CreatureHome.h"
+#include "ECS/CreatureMindLimitsRule.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
@@ -225,8 +226,8 @@ Result Bring(PlayerNames owner, std::span<const uint8_t> file)
 {
 	// The bytes came from the player before the start, as the game reads the file of a creature
 	auto mind = std::make_shared<creaturemind::MindFileData>();
-	const auto readable = !file.empty() && creaturemind::Read(file, *mind, creaturemind::MindNames::FromVersion21) ==
-	                                           creaturemind::MindResult::Success;
+	const auto readable = !file.empty() && creaturemind::Read(file, *mind, creaturemind::MindNames::FromVersion21,
+	                                                          CreatureMindLimits()) == creaturemind::MindResult::Success;
 	return BringMind(owner, std::move(mind), !file.empty(), readable,
 	                 fmt::format("the creature file of {} bytes that its player sent", file.size()));
 }

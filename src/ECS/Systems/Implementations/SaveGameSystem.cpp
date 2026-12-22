@@ -80,6 +80,7 @@
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/CreatureBodyFile.h"
+#include "ECS/CreatureMindLimitsRule.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Registry.h"
 #include "ECS/SaveDateLabel.h"
@@ -714,7 +715,8 @@ MindForLoad MindToLoad(const gamesave::CreatureRecord& record, const std::filesy
 		return found;
 	}
 	auto mind = std::make_shared<creaturemind::MindFileData>();
-	if (creaturemind::ReadFile(*path, *mind) != creaturemind::MindResult::Success)
+	if (creaturemind::ReadFile(*path, *mind, creaturemind::MindNames::Always, ecs::CreatureMindLimits()) !=
+	    creaturemind::MindResult::Success)
 	{
 		SPDLOG_LOGGER_WARN(Log(), "The mind file {} could not be read", player_profiles::PathForLog(*path));
 		return found;

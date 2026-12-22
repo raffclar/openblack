@@ -33,6 +33,7 @@
 #include "ECS/Components/CreatureSkin.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/CreatureBodyFile.h"
+#include "ECS/CreatureMindLimitsRule.h"
 #include "ECS/CreatureOwnValueRule.h"
 #include "ECS/CreatureTattooChange.h"
 #include "ECS/Registry.h"
@@ -277,7 +278,7 @@ void CreatureCarryOverSystem::ReadIfNoneKept()
 		return;
 	}
 	auto file = std::make_shared<creaturemind::MindFileData>();
-	const auto read = creaturemind::ReadFile(path, *file, creaturemind::MindNames::FromVersion21);
+	const auto read = creaturemind::ReadFile(path, *file, creaturemind::MindNames::FromVersion21, ecs::CreatureMindLimits());
 	if (read != creaturemind::MindResult::Success)
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's kept creature could not be read from {}: {}",

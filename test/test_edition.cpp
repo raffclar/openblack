@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "Common/Edition.h"
+#include "ECS/CreatureMindLimitsRule.h"
 // Enable this define because the test makes its own file system and edition service
 #define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/EditionSystem.h"
@@ -264,4 +265,14 @@ TEST(EditionService, TheServiceGivesTheGameAndItsFolder)
 	const openblack::ecs::systems::EditionSystem isle(Edition::CreatureIsle, std::filesystem::path("isle"));
 	EXPECT_EQ(isle.GetEdition(), Edition::CreatureIsle);
 	EXPECT_EQ(isle.GetFolder(), std::filesystem::path("isle"));
+}
+
+TEST(EditionMindFiles, EachGameReadsTheMindFilesOfItsOwnVersions)
+{
+	// The base game reads files up to version 33 with 17 species rows
+	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::Base).newestVersion, 33U);
+	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::Base).speciesRows, 17U);
+	// Creature Isle reads files up to version 50 with the chicken and the crocodile
+	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::CreatureIsle).newestVersion, 50U);
+	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::CreatureIsle).speciesRows, 19U);
 }

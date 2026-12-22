@@ -56,6 +56,7 @@
 #include "Common/StringUtils.h"
 #include "Common/Zip.h"
 #include "ECS/Components/Player.h"
+#include "ECS/CreatureMindLimitsRule.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Graphics/GraphicsDeviceInterface.h"
 #include "Graphics/Texture2D.h"
@@ -699,7 +700,9 @@ LevelLoader::result_type LevelLoader::operator()(FromDiskTag, const std::filesys
 CreatureMindLoader::result_type CreatureMindLoader::operator()(FromDiskTag, const std::filesystem::path& creatureMindPath) const
 {
 	auto mind = std::make_shared<creature::CreatureMind>();
-	mind->result = creaturemind::ReadFile(creatureMindPath, mind->data);
+	// Each game reads the mind files of its own versions
+	mind->result =
+	    creaturemind::ReadFile(creatureMindPath, mind->data, creaturemind::MindNames::Always, ecs::CreatureMindLimits());
 	if (!mind->Loaded())
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Creature mind {}: {}", player_profiles::PathForLog(creatureMindPath),
