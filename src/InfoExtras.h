@@ -101,8 +101,8 @@ public:
 	[[nodiscard]] std::span<const GMobileStaticInfo> ExtraMobileStaticRows() const noexcept { return _mobileStaticRows; }
 	/// Keep the extra rows of the mobile static table as mobile static rows. The reader calls this after it fills the rows.
 	void KeepMobileStaticRows();
-	/// The extra rows of the mobile object table, as mobile object rows. In Creature Isle a script can make the things of
-	/// these rows, such as the marker of the bowling trial.
+	/// The extra rows of the mobile object table, as mobile object rows. In Creature Isle, these are the rows of the
+	/// dolphin, the crocodiles, the Brotherhood rings, the basket and the puck.
 	[[nodiscard]] std::span<const GMobileObjectInfo> ExtraMobileObjectRows() const noexcept { return _mobileObjectRows; }
 	/// Keep the extra rows of the mobile object table as mobile object rows. The reader calls this after it fills the rows.
 	void KeepMobileObjectRows();

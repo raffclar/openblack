@@ -144,6 +144,7 @@ Body::Body(const BodySetup& setup, const Shape& shape)
     , _drag(setup.material.drag)
     , _radius(shape.radius)
     , _dynamic(setup.dynamic)
+    , _restMultiplier(setup.restMultiplier)
     , _restCounter(-static_cast<int>(std::lrint(setup.scale * setup.halfHeight * 1000.0f)))
 {
 	_points.reserve(shape.points.size());
@@ -861,6 +862,7 @@ StepResult Body::Integrate()
 	{
 		threshold = static_cast<float>(_restCounter) * k_RestLoosening;
 	}
+	threshold *= _restMultiplier;
 	if (_contacts != 0 && _speed < threshold && spin2 < threshold * threshold * 0.25f)
 	{
 		// The game multiplies the torque by one over the radius squared times the mass

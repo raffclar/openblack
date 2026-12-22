@@ -408,12 +408,14 @@ public:
 	{
 		glm::vec2 screen;
 		std::u16string text;
-		/// 0..1; drawn yellow over a black shadow
+		/// 0..1; drawn in its colour over a black shadow
 		float alpha;
 		/// The depth of its point in front of the camera. The world in front of the words hides them.
 		float depth {0.0f};
 		/// The place of its mark in the order that the game draws the marks in
 		uint32_t mark {0};
+		/// The colour of the words, 0..1
+		glm::vec3 colour {1.0f, 1.0f, 0.0f};
 	};
 	/// The camera's helper icons by the hand this frame, from the world camera or a tutorial demonstration; none while
 	/// they aren't drawn, when their fades hold where they are
@@ -531,6 +533,8 @@ private:
 	void DrawDialogue(glm::u16vec2 resolution, int barPixels);
 	/// The words the scripts write across the screen, the newest first
 	void DrawScriptTexts(glm::u16vec2 resolution);
+	/// The trial clock of Creature Isle, while a script shows it
+	void DrawIsleClock(glm::u16vec2 resolution);
 	/// The camera's helper icons by the hand and, in a demonstration, its mouse
 	void DrawHandTricons(glm::u16vec2 resolution);
 	/// The row of hints of the gestures the hand waits for: each gesture's picture and the dots running along it (the

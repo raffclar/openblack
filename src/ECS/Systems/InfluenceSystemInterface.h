@@ -219,6 +219,11 @@ public:
 	[[nodiscard]] virtual float CitadelReachOf(PlayerNames /*player*/) const { return 0.0f; }
 	[[nodiscard]] virtual glm::vec2 GetScrollOffset() const = 0;
 	[[nodiscard]] virtual std::span<const influence::Ripple> GetRipples() const = 0;
+	/// In Creature Isle, a script shows or hides the displays of influence on the land: the border outside the temple, the
+	/// light columns of the towns and the temples, and the symbols of belief over the towns. They show when the game
+	/// starts. A new land does not change this.
+	virtual void SetDisplaysShown(bool /*shown*/) {}
+	[[nodiscard]] virtual bool AreDisplaysShown() const { return true; }
 };
 
 } // namespace openblack::ecs::systems

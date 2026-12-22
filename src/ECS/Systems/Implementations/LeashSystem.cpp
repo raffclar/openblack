@@ -62,6 +62,7 @@
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/CreatureCannotDrop.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureLeashRope.h"
@@ -100,6 +101,7 @@
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/CreatureHurlRule.h"
 #include "ECS/DrawnPlace.h"
 #include "ECS/MazePuzzleRules.h"
 #include "ECS/NeedFlagRules.h"
@@ -116,6 +118,7 @@
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -3032,7 +3035,10 @@ bool LeashSystem::TakeGroundOrder(entt::entity creature, const glm::vec3& place)
 	}
 	const auto home = CitadelHome(registry, creature);
 	const auto field = FieldAt(registry, at);
-	const bool carrying = HeldBy(creature).has_value();
+	const auto rule = orders::GroundOrderRuleOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+	                                                                          : edition::Edition::Base);
+	const bool carrying =
+	    orders::CarriesForGroundOrder(rule, HeldBy(creature).has_value(), !registry.AllOf<CreatureCannotDrop>(creature));
 	const auto interruption = orders::OnGroundInterrupts(carrying, WalksToPointWhenForced(registry, creature));
 	const bool wantsWater = mind != nullptr && mind->desires.has_value() && mind->desires->IsActivated(Desire::Water);
 	const auto order = orders::OnGround(
@@ -3207,6 +3213,7 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	const auto* thinking = registry.TryGet<const CreatureMindState>(creature);
 	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
 	const auto fishSkill = static_cast<size_t>(CreatureActionKnownAbout::Fish);
+	const auto hurlRules = ecs::CreatureHurlRules();
 	const auto attempts = orders::OnThing({
 	    .fishFarm = registry.AllOf<FishFarm>(object),
 	    .hungry = thinking != nullptr && thinking->desires.has_value() && thinking->desires->IsActivated(Desire::Hunger),
@@ -3221,6 +3228,8 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	    .distance = gutils::GetDistanceInMetres(transform.position, objectAt),
 	    .leash = type,
 	    .height = height,
+	    .onlyHurls = hurlRules.leashedOnlyHurls && IsLeashed(creature),
+	    .egg = ecs::IsHurlEgg(registry, hurlRules, object),
 	});
 	const auto interruption = orders::OnThingInterrupts(attempts);
 	if (orders::Acknowledges(attempts))
@@ -3233,6 +3242,11 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 		{
 			Locator::creatureMindSystem::value().NoteLeashOrder(creature);
 		}
+	}
+	if (attempts.empty() && Locator::creatureMindSystem::has_value())
+	{
+		// There is nothing to do to the thing, but the order still stops what the creature does
+		Locator::creatureMindSystem::value().AbandonAction(creature);
 	}
 	const bool previously = OrderInForce(creature);
 	std::optional<Desire> desire;
@@ -3291,6 +3305,12 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 			          interruption))
 			{
 				desire = Desire::Curiosity;
+			}
+			break;
+		case orders::Attempt::Hurl:
+			if (Force(creature, {.desire = Desire::Play, .action = orders::k_HurlAction, .object = object}, interruption))
+			{
+				desire = Desire::Play;
 			}
 			break;
 		}

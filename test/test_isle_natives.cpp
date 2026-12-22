@@ -159,6 +159,10 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[342].name, "THING_JC_SPECIAL");
 	EXPECT_EQ(table[342].arguments, 4);
 	EXPECT_EQ(table[342].rule, Rule::Changed);
+	// In Creature Isle, the specials 20 to 32 play the boat films of the missionaries and more
+	EXPECT_EQ(table[319].name, "PLAY_JC_SPECIAL");
+	EXPECT_EQ(table[319].baseNumber, 326);
+	EXPECT_EQ(table[319].rule, Rule::Changed);
 	EXPECT_EQ(table[490].name, "IN_WIDESCREEN");
 	EXPECT_EQ(table[490].results, 1);
 	EXPECT_EQ(table[490].rule, Rule::New);

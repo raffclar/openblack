@@ -118,6 +118,8 @@ struct ThrowTarget
 	glm::vec3 position {0.0f};
 	float heading {0.0f};
 	float speed {0.0f};
+	/// The creature throws this much above the place of the target. The time that the throw takes does not change.
+	float raise {0.0f};
 };
 /// The game turns in one second, for the lead of a villager
 constexpr int32_t k_LeadTurnsPerSecond = 10;

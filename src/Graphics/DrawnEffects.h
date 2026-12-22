@@ -241,6 +241,8 @@ struct DrawnEffects
 	std::vector<entt::entity> townCentreEntities;
 	/// The game shows the borders of the players' influence, and the columns of light with them
 	bool influenceShown {false};
+	/// In Creature Isle, a script can hide the border outside the temple, the columns of light and the symbols of belief
+	bool influenceDisplaysShown {true};
 	/// The circles of the borders that show, when the border shows from the camera's height or on the temple's map
 	std::vector<influence::Circle> borderCircles;
 	/// How far the texture of the border moved

@@ -49,6 +49,8 @@ struct StartupScreenOptions
 	bool scenario {false};
 	/// The game has the films of the base game: the logos, the trailer and the pictures of the tips
 	bool films {true};
+	/// The version that the tips screen shows, in hundredths
+	uint32_t shownVersion {120};
 	/// Developer tools: the file for a picture of the tips screen at full fade, through the renderer
 	std::optional<std::filesystem::path> tipsScreenshot;
 };

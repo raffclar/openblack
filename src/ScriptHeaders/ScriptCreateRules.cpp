@@ -163,7 +163,7 @@ bool IgnoresReactions(ObjectType type)
 	return type == ObjectType::Creature || type == ObjectType::DumbCreature;
 }
 
-std::optional<MobileObjectInfo> MobileObjectRowOf(ObjectType type, uint32_t subtype, size_t rows)
+std::optional<MobileObjectInfo> MobileObjectRowOf(ObjectType type, uint32_t subtype, std::size_t rows)
 {
 	switch (type)
 	{

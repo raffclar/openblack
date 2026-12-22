@@ -108,6 +108,7 @@
 #include "ECS/CreatureCarried.h"
 #include "ECS/CreatureExplorationLand.h"
 #include "ECS/CreatureHome.h"
+#include "ECS/CreatureHurlRule.h"
 #include "ECS/LearningMarker.h"
 #include "ECS/Map.h"
 #include "ECS/ObjectPhysics.h"
@@ -187,6 +188,10 @@ openblack::creature_throw::ThrowTarget ThrowTargetOf(const openblack::ecs::Regis
 	Target target {.kind = Target::Kind::Thing,
 	               .mapPosition = {map_coords::ToFixed(standing.x), map_coords::ToFixed(standing.z)},
 	               .height = ecs::systems::object_measures::Height(registry, thing)};
+	if (const auto rules = ecs::CreatureHurlRules(); ecs::IsHurlEgg(registry, rules, thing))
+	{
+		target.raise = rules.eggRaise;
+	}
 	if (const auto* walk = registry.TryGet<const CreatureLocomotion>(thing);
 	    walk != nullptr && registry.AllOf<Creature, Transform>(thing))
 	{

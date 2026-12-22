@@ -47,6 +47,11 @@ bool InCreatureHand(entt::entity thing, entt::entity inHand, std::optional<entt:
 	return thing != entt::null && (inHand == thing || eating == thing);
 }
 
+float FightPower(std::optional<float> fightStamina, std::optional<float> setByScript)
+{
+	return fightStamina.value_or(setByScript.value_or(1.0f));
+}
+
 namespace
 {
 /// Below the floor gives the floor, up to 1 is kept, anything else (above 1, or not a number) gives 1

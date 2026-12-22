@@ -66,6 +66,16 @@ TEST(ScriptProperties, ACreatureHasInItsHandWhatItCarriesOrEats)
 	EXPECT_FALSE(InCreatureHand(entt::null, entt::null, std::nullopt));
 }
 
+TEST(ScriptProperties, TheFightPowerIsTheStaminaOfTheFight)
+{
+	// In a fight, the stamina of the fight, also when a script set another value before
+	EXPECT_EQ(FightPower(0.25f, 0.5f), 0.25f);
+	EXPECT_EQ(FightPower(0.0f, std::nullopt), 0.0f);
+	// Out of a fight, the value that a script set last, else full
+	EXPECT_EQ(FightPower(std::nullopt, 0.5f), 0.5f);
+	EXPECT_EQ(FightPower(std::nullopt, std::nullopt), 1.0f);
+}
+
 TEST(ScriptProperties, WarmthAndEnergyAreKeptInTheirRanges)
 {
 	EXPECT_EQ(SetNeed(CreatureNeed::Warmth, -3.0f), -1.0f);

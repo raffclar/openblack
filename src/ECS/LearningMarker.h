@@ -58,13 +58,19 @@ constexpr float k_ShadowOffset = 1.0f;
 /// The mark's age turns into the blink of the bulb by this many radians a millisecond: one turn a second
 constexpr float k_BlinkPerMillisecond = 0.0062831854f;
 
+/// The colour of the text of a mark, and the colour of the text of a mark over a tyke in Creature Isle
+constexpr glm::vec3 k_TextColour {1.0f, 1.0f, 0.0f};
+constexpr glm::vec3 k_TykeTextColour {1.0f, 1.0f, 1.0f};
+
 /// The mark's text for a share, 0 to 1: the share in hundredths, with no point, and a percent sign
 [[nodiscard]] std::string Text(float share);
 /// A mark that starts over a creature's head at a game turn, sized by the creature's height
-[[nodiscard]] components::LearningMarker Start(const glm::vec3& head, float creatureHeight, float share, uint32_t turn = 0);
+[[nodiscard]] components::LearningMarker Start(const glm::vec3& head, float creatureHeight, float share, uint32_t turn = 0,
+                                               const glm::vec3& textColour = k_TextColour);
 
 /// Makes a mark in the registry as Start does, after the other marks of its turn. Returns the mark's entity.
-entt::entity Make(Registry& registry, const glm::vec3& head, float creatureHeight, float share, uint32_t turn);
+entt::entity Make(Registry& registry, const glm::vec3& head, float creatureHeight, float share, uint32_t turn,
+                  const glm::vec3& textColour = k_TextColour);
 /// True if the game draws the first mark before the second. The game draws the newest mark first, then the older marks.
 [[nodiscard]] bool DrawnBefore(const components::LearningMarker& first, const components::LearningMarker& second);
 /// The marks of the registry in the order that the game draws them

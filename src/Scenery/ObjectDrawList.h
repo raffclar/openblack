@@ -27,6 +27,8 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "Common/Edition.h"
+
 // Which of the land's objects the game draws on a frame, and so which of them play on in their clips. The game keeps a
 // list of the objects on the land's blocks that are in view and near, made again every few turns or when a block in
 // view starts or stops to show land triangles. On a frame where the camera has moved it draws every object in the list and
@@ -210,13 +212,36 @@ struct NearBlock
 /// later in the land's order comes first, as the game sorts them.
 [[nodiscard]] std::vector<NearBlock> NearToFar(std::span<const NearBlock> inLandOrder);
 
+/// When the things that stand on open sea, where the land has no block, go in the list
+enum class OffBlockRule : uint8_t
+{
+	/// The base game: after the things of each block that it walks. With no land in view and near, none of them shows.
+	WithEachBlock,
+	/// Creature Isle: on every frame, after the things of all the blocks. They show with no land in view.
+	EveryFrame,
+};
+
+/// The rule of each game
+[[nodiscard]] constexpr OffBlockRule OffBlockRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return OffBlockRule::WithEachBlock;
+	case edition::Edition::CreatureIsle:
+		return OffBlockRule::EveryFrame;
+	}
+	return OffBlockRule::WithEachBlock;
+}
+
 /// Makes the draw list. The blocks are walked from near to far up to the first that isn't within range; each adds its
-/// objects in the order it keeps them, then the objects off the land's blocks. An object already listed, or one left
-/// out (`leftOut`: those drawn on their own), isn't added, and once the list holds `limits.most` nothing more is.
+/// objects in the order it keeps them, then the objects off the land's blocks (see OffBlockRule). An object already listed, or
+/// one left out (`leftOut`: those drawn on their own), isn't added, and once the list holds `limits.most` nothing more is.
 /// `objectsOn(block)` gives a block's objects.
 template <typename ObjectsOn, typename LeftOut>
 [[nodiscard]] std::vector<entt::entity> MakeList(std::span<const NearBlock> nearToFar, ObjectsOn&& objectsOn,
-                                                 std::span<const entt::entity> offBlocks, LeftOut&& leftOut, Limits limits = {})
+                                                 std::span<const entt::entity> offBlocks, LeftOut&& leftOut, Limits limits = {},
+                                                 OffBlockRule offBlockRule = OffBlockRule::WithEachBlock)
 {
 	const size_t most = limits.most;
 	std::vector<entt::entity> list;
@@ -242,6 +267,13 @@ template <typename ObjectsOn, typename LeftOut>
 			break;
 		}
 		add(objectsOn(block.block));
+		if (offBlockRule == OffBlockRule::WithEachBlock)
+		{
+			add(offBlocks);
+		}
+	}
+	if (offBlockRule == OffBlockRule::EveryFrame)
+	{
 		add(offBlocks);
 	}
 	return list;

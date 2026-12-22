@@ -350,6 +350,24 @@ TEST(ScriptCreate, AStoreIsAPileOfFoodOrWood)
 	EXPECT_FALSE(StoreResource(5000).has_value());
 }
 
+TEST(ScriptCreate, AMobileObjectCanTakeAnExtraRowOfTheTable)
+{
+	// In Creature Isle, the table has 41 rows: the spirit trial makes the Brotherhood rings of rows 36 to 38
+	constexpr std::size_t k_IsleRows = 41;
+	const auto ring = MobileObjectRowOf(ScriptType::MobileObject, 36, k_IsleRows);
+	ASSERT_TRUE(ring.has_value());
+	EXPECT_EQ(static_cast<uint32_t>(*ring), 36U);
+	EXPECT_FALSE(MobileObjectRowOf(ScriptType::MobileObject, 41, k_IsleRows).has_value());
+	// The base game has no such row
+	EXPECT_FALSE(MobileObjectRowOf(ScriptType::MobileObject, 36).has_value());
+	// A ring starts in the physics on the land, as the other plain mobile objects do
+	const auto start = PhysicsStartOf(ScriptType::MobileObject, 36,
+	                                  {.mobileObject = static_cast<MobileObjectInfo>(36), .mobileObjectRows = k_IsleRows});
+	ASSERT_TRUE(start.has_value());
+	EXPECT_TRUE(start->settlesOnLand);
+	EXPECT_FALSE(PhysicsStartOf(ScriptType::MobileObject, 36, {.mobileObject = static_cast<MobileObjectInfo>(36)}).has_value());
+}
+
 TEST(ScriptCreate, ACauldronAndDungComeFromTheMobileObjectRules)
 {
 	// The fifth land's crusaders make their cauldron with "create 20 31" and the brown bear's dung with "create 25 5000"

@@ -78,6 +78,7 @@
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/CreatureCannotDrop.h"
 #include "ECS/Components/CreatureFriends.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
@@ -795,25 +796,17 @@ void GetCreatureSpellSkill() // Creature Isle 483 GET_CREATURE_SPELL_SKILL
 
 void SetObjectLightbulb() // Creature Isle 500 SET_OBJECT_LIGHTBULB
 {
-	// In Creature Isle, a creature shows a value as a percent over its head. It shows the value only when more than 100
-	// game turns went by since the last value. The value is on the top of the stack.
+	// In Creature Isle, a script shows a value over the head of a creature as the creature shows what it learns: a
+	// percent with a light bulb. The value is on the top of the stack.
 	const auto value = Popf();
 	const auto object = PopObject();
 	auto& registry = Locator::entitiesRegistry::value();
-	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object) ||
+	    !Locator::creatureMindSystem::has_value())
 	{
 		return;
 	}
-	const auto turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
-	const auto* last = registry.TryGet<const ecs::components::CreatureLightbulb>(object);
-	if (!script::isle_native_rules::LightbulbShows(turn, last != nullptr ? last->lastTurn : 0))
-	{
-		return;
-	}
-	registry.AssignOrReplace<ecs::components::CreatureLightbulb>(object, turn);
-	// The text over the head is not drawn yet: the log tells the value
-	SPDLOG_LOGGER_DEBUG(spdlog::get("scripting"), "Light bulb of creature {}: {}", static_cast<uint32_t>(object),
-	                    script::isle_native_rules::LightbulbText(value));
+	Locator::creatureMindSystem::value().ShowLightbulb(object, value);
 }
 
 void CreatureSetRightHandOnly() // Creature Isle 512 CREATURE_SET_RIGHT_HAND_ONLY
@@ -1855,6 +1848,79 @@ void SetFightExit() // 420 SET_FIGHT_EXIT
 	if (Locator::creatureFightSystem::has_value())
 	{
 		Locator::creatureFightSystem::value().SetFightExit(allowed);
+	}
+}
+
+void SetCreatureQueueFightMoveOfIsle() // Creature Isle 385 SET_CREATURE_QUEUE_FIGHT_MOVE
+{
+	// In Creature Isle, the move replaces all the queued moves, and a blow gets a share of the full charge
+	const auto share = Popf();
+	const auto value = static_cast<uint32_t>(Pop().intVal);
+	const auto creature = FightCreature("SET_CREATURE_QUEUE_FIGHT_MOVE", PopObject());
+	if (!creature.has_value())
+	{
+		return;
+	}
+	auto& fights = Locator::creatureFightSystem::value();
+	fights.ClearQueue(*creature);
+	if (const auto move = creature_fight::ScriptMove(value); move.has_value() && fights.QueueMove(*creature, *move, false))
+	{
+		// Only a blow that waits for its charge takes it
+		fights.ReleaseCharge(*creature, creature_fight::ScriptChargeOfIsle(share));
+	}
+}
+
+void CreatureClearFightQueue() // Creature Isle 497 CREATURE_CLEAR_FIGHT_QUEUE
+{
+	if (const auto creature = FightCreature("CREATURE_CLEAR_FIGHT_QUEUE", PopObject()))
+	{
+		Locator::creatureFightSystem::value().ClearQueue(*creature);
+	}
+}
+
+void SetFightLock() // Creature Isle 521 SET_FIGHT_LOCK
+{
+	// While the lock is on, a creature with no fight health left does not lose the fight
+	const auto value = Pop().intVal;
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().SetFightLock(value);
+	}
+}
+
+void SetFightQueueOnly() // Creature Isle 527 SET_FIGHT_QUEUE_ONLY
+{
+	// The fighters do only their queued moves: they do not turn to the opponent or step back into the arena
+	const auto value = Pop().intVal;
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().SetFightQueueOnly(value);
+	}
+}
+
+void SetFightCameraExit() // Creature Isle 412 SET_FIGHT_CAMERA_EXIT
+{
+	// In Creature Isle, this switch has the work of SET_FIGHT_EXIT of the base game
+	SetFightExit();
+}
+
+void SetCreatureCanDrop() // Creature Isle 501 SET_CREATURE_CAN_DROP
+{
+	// Off, the creature keeps what it holds when the player directs it
+	const auto object = PopObject();
+	const bool canDrop = Pop().intVal != 0;
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	{
+		return;
+	}
+	if (canDrop)
+	{
+		registry.Remove<ecs::components::CreatureCannotDrop>(object);
+	}
+	else if (!registry.AllOf<ecs::components::CreatureCannotDrop>(object))
+	{
+		registry.Assign<ecs::components::CreatureCannotDrop>(object);
 	}
 }
 
