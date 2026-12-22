@@ -54,3 +54,15 @@ bool big_forest::BlocksPine(const map_coords::MapCoords& spot, const map_coords:
 {
 	return BlocksPine(gutils::GetDistanceInMetres(spot, thing), radius);
 }
+
+big_forest::PineSpotRule big_forest::PineSpotRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return PineSpotRule::Clearance;
+	case edition::Edition::CreatureIsle:
+		return PineSpotRule::FixedOutline;
+	}
+	return PineSpotRule::Clearance;
+}

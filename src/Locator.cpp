@@ -986,7 +986,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	});
 	Locator::tornadoSystem::emplace<TornadoSystem>();
 	Locator::magicShieldSystem::emplace<MagicShieldSystem>();
-	Locator::forestSystem::emplace<ForestSystem>();
+	// Each game has its own test of the spot where a shrinking big forest plants a pine
+	Locator::forestSystem::emplace<ForestSystem>(big_forest::PineSpotRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// Each game has its own rule for when the fireflies go out and home
 	Locator::fireflySystem::emplace<FireflySystem>(fireflies::NightRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
