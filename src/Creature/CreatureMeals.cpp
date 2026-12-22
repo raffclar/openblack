@@ -34,6 +34,15 @@ uint32_t creature_meals::HandfulAmount(float size, uint32_t thingHolds)
 	return std::min(wanted, thingHolds);
 }
 
+uint32_t creature_meals::HandfulWithExtraFood(uint32_t amount, uint32_t extra, uint32_t maximum, bool capped)
+{
+	if (extra == 0)
+	{
+		return amount;
+	}
+	return capped && amount + extra > maximum ? maximum : amount + extra;
+}
+
 float creature_meals::HandfulScale(float size, HandfulFrom from)
 {
 	return size * (from == HandfulFrom::Thing ? k_ThingHandfulScalePerSize : k_NothingHandfulScalePerSize);

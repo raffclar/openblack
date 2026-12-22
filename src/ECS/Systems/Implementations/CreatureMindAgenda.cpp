@@ -148,6 +148,7 @@
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/MagicWorldInterface.h"
+#include "Magic/ResourcePiles.h"
 #include "MagicLiving.h"
 #include "ObjectMeasures.h"
 #include "Physics/Body.h"
@@ -768,12 +769,21 @@ ResourceType ResourceTypeOf(PotInfo kind)
 	           : ResourceType::Food;
 }
 
+/// Whether a pot of a kind holds no more than its maximum, by the game's pot table
+bool PotIsCapped(PotInfo kind)
+{
+	const auto row = static_cast<size_t>(kind);
+	return Locator::infoConstants::has_value() && row < Locator::infoConstants::value().pot.size() &&
+	       magic::piles::IsCapped(Locator::infoConstants::value().pot.at(row).nextPotForResource);
+}
+
 /// The food that a creature takes from a thing (a pile, the food pile of a storage pit, a field or a tree). It is a
 /// handful of wheat or fruit, of 1000 for each unit of the size of the creature, but not more than the store of food of
 /// the thing. Its scale is 3.75 times the size of the creature, and it belongs to the nearest town. A field and a tree
 /// have no store of food, thus their handful holds no food. The size is the size that the body of the creature shows.
+/// Then the handful gets the extra food of the game: in Creature Isle, a handful from a field or a tree thus holds food.
 std::optional<entt::entity> FoodFromPile(ecs::Registry& registry, entt::entity creature, entt::entity pile,
-                                         creature_mind::ObjectOrder::Handful handful)
+                                         creature_mind::ObjectOrder::Handful handful, uint32_t extraFood)
 {
 	const auto* transform = registry.TryGet<const Transform>(creature);
 	if (transform == nullptr || !registry.Valid(pile) || !Locator::resourceStoreSystem::has_value())
@@ -805,7 +815,7 @@ std::optional<entt::entity> FoodFromPile(ecs::Registry& registry, entt::entity c
 		return std::nullopt;
 	}
 	auto& pot = registry.Get<Pot>(food);
-	pot.amount = amount;
+	pot.amount = creature_meals::HandfulWithExtraFood(amount, extraFood, pot.maxAmount, PotIsCapped(kind));
 	pot.town = NearestTown(registry, transform->position);
 	if (auto* foodTransform = registry.TryGet<Transform>(food))
 	{
@@ -816,7 +826,7 @@ std::optional<entt::entity> FoodFromPile(ecs::Registry& registry, entt::entity c
 }
 
 /// Tells the creature's hands what to do with a thing
-void Order(ecs::Registry& registry, entt::entity creature, const creature_mind::Commands& commands)
+void Order(ecs::Registry& registry, entt::entity creature, const creature_mind::Commands& commands, uint32_t handfulExtraFood)
 {
 	if (!commands.object.has_value() || !Locator::creatureObjectActionSystem::has_value())
 	{
@@ -956,7 +966,8 @@ void Order(ecs::Registry& registry, entt::entity creature, const creature_mind::
 		break;
 	}
 	case Kind::TakeFromPile:
-		if (const auto food = object.has_value() ? FoodFromPile(registry, creature, *object, order.handful) : std::nullopt;
+		if (const auto food =
+		        object.has_value() ? FoodFromPile(registry, creature, *object, order.handful, handfulExtraFood) : std::nullopt;
 		    food.has_value())
 		{
 			if (auto* mind = registry.TryGet<CreatureMindState>(creature))
@@ -1303,7 +1314,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			mind.idle.stepStarted = false;
 			mind.idle.gaveUp = true;
 		}
-		Order(registry, entity, commands);
+		Order(registry, entity, commands, _handfulExtraFood);
 		// It asks the other creature to fight. If the other creature does not agree, the rest of the agenda is no use.
 		// When the other creature agrees while a move of a fight that stopped still finishes, the step waits. It starts
 		// again on the next turn and keeps the answer: the other creature is asked one time only.

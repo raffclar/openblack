@@ -42,6 +42,7 @@
 #include "Common/PlayerProfiles.h"
 #include "Common/RandomNumberManagerProduction.h"
 #include "Common/WorkerPools.h"
+#include "Creature/CreatureMeals.h"
 #if defined(OPENBLACK_SENTRY) && defined(__EMSCRIPTEN__)
 #include "Common/BrowserErrorReports.h"
 #elif defined(OPENBLACK_SENTRY)
@@ -886,7 +887,7 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
-	    creature_mind::FoodMiracleFeedsCreatures(mindEdition));
+	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition));
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
