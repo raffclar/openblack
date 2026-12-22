@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <filesystem>
+#include <functional>
 #include <queue>
 #include <span>
 #include <string>
@@ -245,6 +246,8 @@ struct Texture2DLoader final: BaseLoader<graphics::Texture2D>
 	struct FromBitmapLayersTag
 	{
 	};
+	/// A change to the texels of a 16-bit bitmap, with its width and height
+	using BitmapStep = std::function<void(std::span<uint16_t>, uint32_t, uint32_t)>;
 
 	/// A texture of layers from the PNG pictures of the optional sky pack in a folder, 8 bits for each channel. The load
 	/// fails with an exception when a picture is missing or has a bad size.
@@ -278,8 +281,11 @@ struct Texture2DLoader final: BaseLoader<graphics::Texture2D>
 
 	[[nodiscard]] result_type operator()(StandInTag, streamed_art::TextureKind kind) const;
 	[[nodiscard]] result_type operator()(FromPackTag, const std::string& name, const pack::G3DTexture& g3dTexture) const;
+	/// @param eachPicture a step that the loader does on each picture after it reads the picture, with the width and the
+	/// height of the picture. An empty step keeps the pictures as the files give them.
 	[[nodiscard]] result_type operator()(FromBitmapLayersTag, const std::string& name,
-	                                     std::span<const std::filesystem::path> layerPaths, uint16_t side) const;
+	                                     std::span<const std::filesystem::path> layerPaths, uint16_t side,
+	                                     const BitmapStep& eachPicture = {}) const;
 	[[nodiscard]] result_type operator()(FromSkyPackTag, const std::string& name, const std::filesystem::path& folder) const;
 	/// A square raw file of one or three bytes a texel
 	/// @param depth the bits a channel the texture keeps, as the game keeps the file (texel_depth::DepthOf)

@@ -174,7 +174,8 @@ sky_picture_pack::Reader SkyPackReader(std::filesystem::path folder,
 /// The texels of the layers of 16-bit bitmaps, each at the given side
 [[nodiscard]] std::vector<uint16_t>
 BitmapLayerTexels(std::span<const std::filesystem::path> layerPaths, uint16_t side,
-                  const std::function<std::vector<uint8_t>(const std::filesystem::path&)>& read)
+                  const std::function<std::vector<uint8_t>(const std::filesystem::path&)>& read,
+                  const Texture2DLoader::BitmapStep& eachPicture)
 {
 	const size_t layerTexels = static_cast<size_t>(side) * side;
 	std::vector<uint16_t> texels(layerTexels * layerPaths.size(), 0);
@@ -183,6 +184,11 @@ BitmapLayerTexels(std::span<const std::filesystem::path> layerPaths, uint16_t si
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Loading texture layer: {}", layerPaths[layer].generic_string());
 		const auto data = read(layerPaths[layer]);
 		Bitmap16B bitmap(data.data());
+		if (eachPicture)
+		{
+			eachPicture(std::span(bitmap.Data(), static_cast<size_t>(bitmap.Width()) * bitmap.Height()), bitmap.Width(),
+			            bitmap.Height());
+		}
 		const auto count = std::min(layerTexels, static_cast<size_t>(bitmap.Width()) * bitmap.Height());
 		std::copy_n(bitmap.Data(), count, texels.begin() + static_cast<std::ptrdiff_t>(layer * layerTexels));
 	}
@@ -597,11 +603,12 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag, c
 }
 
 Texture2DLoader::result_type Texture2DLoader::operator()(FromBitmapLayersTag, const std::string& name,
-                                                         std::span<const std::filesystem::path> layerPaths, uint16_t side) const
+                                                         std::span<const std::filesystem::path> layerPaths, uint16_t side,
+                                                         const BitmapStep& eachPicture) const
 {
 	auto& fileSystem = Locator::filesystem::value();
 	const auto read = [&fileSystem](const std::filesystem::path& path) { return fileSystem.ReadAll(path); };
-	const auto texels = BitmapLayerTexels(layerPaths, side, read);
+	const auto texels = BitmapLayerTexels(layerPaths, side, read, eachPicture);
 	auto texture = std::make_shared<graphics::Texture2D>(name);
 	const auto layers = static_cast<uint16_t>(layerPaths.size());
 	if (KeepsDataOnly())
@@ -623,9 +630,9 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromBitmapLayersTag, co
 	                Locator::graphicsDevice::value().Copy(bytes.data(), static_cast<uint32_t>(bytes.size())));
 	// After a restore of the graphics device the texture reads its bitmaps again
 	texture->SetTexelSource([paths = std::vector<std::filesystem::path>(layerPaths.begin(), layerPaths.end()), side,
-	                         deviceHas1555](Rereads& rereads) {
-		const auto again =
-		    BitmapLayerTexels(paths, side, [&rereads](const std::filesystem::path& path) { return rereads.File(path); });
+	                         deviceHas1555, eachPicture](Rereads& rereads) {
+		const auto again = BitmapLayerTexels(
+		    paths, side, [&rereads](const std::filesystem::path& path) { return rereads.File(path); }, eachPicture);
 		return BitmapTextureBytes(again, deviceHas1555);
 	});
 	return texture;

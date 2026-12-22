@@ -392,6 +392,20 @@ edition::Edition GameEdition()
 	return Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 }
 
+/// What the game does to the seam of the pictures of the sky dome. The original Creature Isle joins it, and the base
+/// game keeps the files as they are.
+sky_dome::Seam SkySeamOf(edition::Edition game)
+{
+	switch (game)
+	{
+	case edition::Edition::Base:
+		return sky_dome::Seam::AsFile;
+	case edition::Edition::CreatureIsle:
+		return sky_dome::Seam::Joined;
+	}
+	return sky_dome::Seam::AsFile;
+}
+
 /// Write a warning for each block of a pack that the game cannot read. The game makes the same message and does not
 /// show it. The load continues without the blocks.
 void LogSegmentsNotRead(const pack::PackFile& pack, std::initializer_list<std::string_view> mainBlocks)
@@ -889,8 +903,11 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 			{
 				pictures.push_back(fileSystem.GetPath<Path::WeatherSystem>() / file);
 			}
+			const auto seamStep = SkySeamOf(GameEdition()) == sky_dome::Seam::Joined
+			                          ? resources::Texture2DLoader::BitmapStep(&sky_dome::JoinSeam)
+			                          : resources::Texture2DLoader::BitmapStep {};
 			textureManager.Load(SkyArchetype::k_DomeTextureId.value(), resources::Texture2DLoader::FromBitmapLayersTag {},
-			                    "Sky", pictures, sky_dome::k_Rows);
+			                    "Sky", pictures, sky_dome::k_Rows, seamStep);
 		}
 		// The optional pack of larger sky pictures in the profile folder, which only the debug menu shows. With no
 		// folder, the game loads nothing more.

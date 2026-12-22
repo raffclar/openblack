@@ -63,6 +63,42 @@ std::array<std::string, k_Pictures> PictureFiles()
 	return files;
 }
 
+namespace
+{
+/// The mean of two texels of 5 bits a colour. The sum of the red colours includes the top bit, as in the original
+/// Creature Isle, and the mask removes it.
+[[nodiscard]] uint16_t MeanTexel(uint16_t first, uint16_t second)
+{
+	constexpr uint32_t k_Colour = 0x1F;
+	const uint32_t a = first;
+	const uint32_t b = second;
+	const uint32_t blue = ((a & k_Colour) + (b & k_Colour)) / 2;
+	const uint32_t green = (((a >> 5U) & k_Colour) + ((b >> 5U) & k_Colour)) / 2;
+	const uint32_t red = (((a >> 10U) + (b >> 10U)) / 2) & k_Colour;
+	return static_cast<uint16_t>((red << 10U) | (green << 5U) | blue);
+}
+} // namespace
+
+void JoinSeam(std::span<uint16_t> picture, uint32_t width, uint32_t height)
+{
+	const size_t half = height / 2;
+	if (width == 0 || picture.size() < static_cast<size_t>(width) * height)
+	{
+		return;
+	}
+	for (size_t row = 0; row < half; ++row)
+	{
+		const size_t top = row * width;
+		const size_t lower = (row + half) * width;
+		const auto first = MeanTexel(picture[top], picture[lower + width - 1]);
+		picture[top] = first;
+		picture[lower + width - 1] = first;
+		const auto last = MeanTexel(picture[top + width - 1], picture[lower]);
+		picture[top + width - 1] = last;
+		picture[lower] = last;
+	}
+}
+
 Follow::Follow(float skyType)
     : _wholeDome(skyType)
 {

@@ -61,6 +61,21 @@ inline constexpr size_t k_Pictures = 9;
 /// neutral ones capitalised as the game ships them ("Sky_Ntrl_Night.555")
 [[nodiscard]] std::array<std::string, k_Pictures> PictureFiles();
 
+/// What the game does to the edge texels of a picture of the dome after it loads the picture
+enum class Seam : uint8_t
+{
+	/// The texels stay as the file gives them
+	AsFile,
+	/// The texels at the two sides of the seam, where the two halves of the picture meet on the dome, get their mean
+	Joined,
+};
+
+/// Give the same colour to the two sides of the seam of a 16-bit picture of 5 bits a colour, as the original Creature Isle
+/// does. For each row r of the top half, the first texel of r and the last texel of the row r + height / 2 get their
+/// mean. The last texel of r and the first texel of the row r + height / 2 also get their mean. The mean of each colour
+/// is the sum divided by 2, rounded down. The top bit of the result is clear.
+void JoinSeam(std::span<uint16_t> picture, uint32_t width, uint32_t height);
+
 /// Rows of the dome to blend again for a sky type
 struct Rows
 {
