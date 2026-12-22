@@ -331,7 +331,7 @@ TEST(ScriptCreate, AMobileObjectTakesTheRowOfItsType)
 }
 
 // In Creature Isle the table has nine more rows. The bowling trial makes the marker of row 40.
-TEST(ScriptCreate, AMobileObjectCanTakeAnExtraRowOfTheTable)
+TEST(ScriptCreate, TheMarkerOfTheBowlingTrialTakesAnExtraRow)
 {
 	constexpr size_t k_IsleRows = 41;
 	EXPECT_EQ(MobileObjectRowOf(ScriptType::MobileObject, 40, k_IsleRows), static_cast<MobileObjectInfo>(40));
