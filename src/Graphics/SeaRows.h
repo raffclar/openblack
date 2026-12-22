@@ -86,12 +86,31 @@ struct Ripple
 	uint8_t step {0};
 	/// The time since the last step that counts towards the next
 	std::chrono::duration<float, std::milli> sinceStep {0.0f};
+	/// In Creature Isle, the steps of the game time so far (see AdvanceRippleByGameTime)
+	float total {0.0f};
 };
+
+/// What moves the ripple on, which the game selects one time
+enum class RippleClock : uint8_t
+{
+	/// One step with each frame of the sea drawn while the game time moves on (see AdvanceRipple)
+	Frames,
+	/// The steps of each frame's game time (see AdvanceRippleByGameTime)
+	GameTime,
+};
+
+/// In Creature Isle, the ripple moves on by 20 steps in each second of game time, whatever the frame rate. The game adds
+/// the steps of each frame to a single precision total, and the step is the whole part of the total.
+inline constexpr float k_GameTimeStepsPerSecond = 20.0f;
 
 /// The ripple after a frame of the sea drawn
 /// @param frameTime the frame's real time
 /// @param gameTimeMoves whether the game's time moved on in the frame: no step while it is paused
 [[nodiscard]] Ripple AdvanceRipple(Ripple ripple, std::chrono::milliseconds frameTime, bool gameTimeMoves);
+
+/// The ripple after a frame of the sea drawn, in Creature Isle
+/// @param frameGameTime the frame's game time: 0 while the game is paused, which keeps the step
+[[nodiscard]] Ripple AdvanceRippleByGameTime(Ripple ripple, std::chrono::milliseconds frameGameTime);
 
 /// The sea's texture drifts with the ambient wind. The rows move it by world units, which repeat with the period; the
 /// still sea moves it by repeats of its texture, which keep only their fraction.

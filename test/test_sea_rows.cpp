@@ -326,3 +326,31 @@ TEST(SeaDrift, NoGameTimeOrNoWindGivesNoDrift)
 	EXPECT_EQ(calm.rows, drift.rows);
 	EXPECT_EQ(calm.still, drift.still);
 }
+
+TEST(SeaRows, InCreatureIsleTheRippleTakesTwentyStepsInASecondOfGameTime)
+{
+	// Fifty frames of 20 ms make one second: about 20 steps. The single precision total stops just short of 20, so the
+	// step is 19 round the 16 steps, which is 3.
+	sea_rows::Ripple ripple;
+	for (int frame = 0; frame < 50; ++frame)
+	{
+		ripple = sea_rows::AdvanceRippleByGameTime(ripple, std::chrono::milliseconds(20));
+	}
+	EXPECT_NEAR(ripple.total, 20.0f, 1e-3f);
+	EXPECT_LT(ripple.total, 20.0f);
+	EXPECT_EQ(ripple.step, 3);
+	// A frame of 49 ms adds 0.98 of a step: the step keeps the whole part of the total
+	ripple = sea_rows::AdvanceRippleByGameTime(sea_rows::Ripple {}, std::chrono::milliseconds(49));
+	EXPECT_EQ(ripple.step, 0);
+	ripple = sea_rows::AdvanceRippleByGameTime(ripple, std::chrono::milliseconds(2));
+	EXPECT_EQ(ripple.step, 1);
+}
+
+TEST(SeaRows, InCreatureIsleAPausedFrameKeepsTheRipple)
+{
+	sea_rows::Ripple ripple;
+	ripple = sea_rows::AdvanceRippleByGameTime(ripple, std::chrono::milliseconds(100));
+	const auto paused = sea_rows::AdvanceRippleByGameTime(ripple, std::chrono::milliseconds(0));
+	EXPECT_EQ(paused.step, ripple.step);
+	EXPECT_EQ(paused.total, ripple.total);
+}
