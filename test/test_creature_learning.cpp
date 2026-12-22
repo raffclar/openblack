@@ -2290,6 +2290,16 @@ TEST(CreatureWatching, AShareOfSightingsIsCutTowardsZero)
 	EXPECT_EQ(creature_watching::ShareOfSightings(1000, 1.0e7f), 0x80000000u);
 }
 
+TEST(CreatureWatching, AShareOfTheSightingsNeededIsCutAfterTheProduct)
+{
+	// A share of 1 cuts the sightings needed, as the count that a script teaches in the base game
+	EXPECT_EQ(creature_watching::ShareOfSightingsNeeded(7.5f, 1.0f), 7u);
+	EXPECT_EQ(creature_watching::ShareOfSightingsNeeded(0.0f, 1.0f), 0u);
+	// The fraction counts before the cut: 7.5 * 0.4 is 3, and 7 * 0.4 is 2.8
+	EXPECT_EQ(creature_watching::ShareOfSightingsNeeded(7.5f, 0.4f), 3u);
+	EXPECT_EQ(creature_watching::ShareOfSightings(7, 0.4f), 2u);
+}
+
 TEST(CreatureWatching, OnlyTheNumbersZeroToFiveAreLessons)
 {
 	EXPECT_EQ(creature_watching::LessonOf(0), 0u);

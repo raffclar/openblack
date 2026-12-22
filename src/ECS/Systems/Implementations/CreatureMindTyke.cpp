@@ -204,10 +204,37 @@ std::optional<entt::entity> CreatureMindSystem::TykeThatSeesToo(entt::entity cre
 
 void CreatureMindSystem::TeachTykes(entt::entity master, const creature_planner::Plan& plan)
 {
+	const auto* tables = GetTables();
 	for (const auto tyke : TykesOf(master))
 	{
+		// The original Creature Isle writes this to its debug log only
+		const auto* mind = Locator::entitiesRegistry::value().TryGet<const CreatureMindState>(tyke);
+		if (tables != nullptr && mind != nullptr && mind->planActive && ActionInViewOf(*tables, *mind) == k_LookForeverAction)
+		{
+			SPDLOG_LOGGER_DEBUG(spdlog::get("game"),
+			                    "Tyke {}: its master {} completed an action, and the tyke looks at it still",
+			                    entt::to_integral(tyke), entt::to_integral(master));
+		}
 		TeachTyke(tyke, master, plan);
 	}
+}
+
+void CreatureMindSystem::EndLongLookOfTyke(entt::entity master)
+{
+	const auto tyke = FirstTykeOf(master);
+	const auto* tables = GetTables();
+	if (!tyke.has_value() || tables == nullptr)
+	{
+		return;
+	}
+	const auto* mind = Locator::entitiesRegistry::value().TryGet<const CreatureMindState>(*tyke);
+	if (mind == nullptr || !mind->planActive || ActionInViewOf(*tables, *mind) != k_LookForeverAction)
+	{
+		return;
+	}
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Tyke {} stops its long look, because its master {} stopped its action",
+	                    entt::to_integral(*tyke), entt::to_integral(master));
+	FailAction(*tyke);
 }
 
 void CreatureMindSystem::TeachTyke(entt::entity tyke, entt::entity master, const creature_planner::Plan& plan)
@@ -218,11 +245,6 @@ void CreatureMindSystem::TeachTyke(entt::entity tyke, entt::entity master, const
 	if (tables == nullptr || mind == nullptr || plan.action >= tables->actions.size() || !registry.AllOf<Transform>(master))
 	{
 		return;
-	}
-	// The long look of the tyke at its master ends with the action of the master
-	if (mind->planActive && ActionInViewOf(*tables, *mind) == k_LookForeverAction)
-	{
-		AbandonAction(tyke);
 	}
 	const auto& action = tables->actions[plan.action];
 	const auto at = ecs::thing_map_place::Of(registry, tyke);
@@ -445,8 +467,8 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 		if (knows(k_FoodMiracle))
 		{
 			last.fed = turn;
-			tykeWaits();
 			force(Desire::Compassion, k_FoodMiracleAction);
+			tykeWaits();
 			return;
 		}
 		// With no miracle, the master gives the thing that the tyke would eat alive
@@ -473,12 +495,15 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 			                       .activityObject = tyke,
 			                       .ordered = true,
 			                       .fightBodyEndsAgain = true}));
+			tykeWaits();
 			return;
 		}
 		break;
 	}
 	case Care::Rest:
 		last.rested = turn;
+		// The tyke looks first. The forced plan of the master then stops this look at once, as in the original
+		// Creature Isle.
 		tykeWaits();
 		force(Desire::Compassion, k_SleepTogetherAction);
 		return;
