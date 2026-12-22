@@ -564,6 +564,7 @@ entt::entity AudioManager::CreateVoiceEmitter(entt::id_type id, std::optional<gl
 	if (!choice.start)
 	{
 		LogNotStarted(*sound, worldPosition.value_or(glm::zero<glm::vec3>()), NoVoiceReason(choice));
+		_starts.Record(LogTurn(), id, worldPosition, std::string(NoVoiceReason(choice)));
 		return entt::null;
 	}
 	const auto placed = PlacedPosition(*sound, worldPosition);
@@ -596,6 +597,7 @@ entt::entity AudioManager::CreateVoiceEmitter(entt::id_type id, std::optional<gl
 	                                      });
 	BindVoice(*choice.slot, *sound, entity, k_InvalidHandle);
 	LogEmitterStart(entity, registry.Get<AudioEmitter>(entity));
+	_starts.Record(LogTurn(), id, placed, {});
 	return entity;
 }
 
@@ -708,6 +710,7 @@ void AudioManager::PlaySoundEffect(entt::id_type id, std::optional<glm::vec3> wo
 		if (worldPosition.has_value() && !IsWithinStartRange(ListenerDistanceSquared(*worldPosition), range))
 		{
 			LogNotStarted(*sound, *worldPosition, TooFar(*worldPosition, range));
+			_starts.Record(LogTurn(), id, worldPosition, TooFar(*worldPosition, range));
 			return;
 		}
 	}
@@ -782,6 +785,7 @@ entt::entity AudioManager::StartSoundEffect(entt::id_type id, const SoundEffectO
 	if (options.position.has_value() && !IsWithinStartRange(ListenerDistanceSquared(*options.position), range))
 	{
 		LogNotStarted(*sound, *options.position, TooFar(*options.position, range));
+		_starts.Record(LogTurn(), id, options.position, TooFar(*options.position, range));
 		return entt::null;
 	}
 	// The voice rules apply the play type of the bank header, else the play type of the caller. A sound that plays once
@@ -790,6 +794,7 @@ entt::entity AudioManager::StartSoundEffect(entt::id_type id, const SoundEffectO
 	if (!choice.start)
 	{
 		LogNotStarted(*sound, options.position.value_or(glm::zero<glm::vec3>()), NoVoiceReason(choice));
+		_starts.Record(LogTurn(), id, options.position, std::string(NoVoiceReason(choice)));
 		return entt::null;
 	}
 	const auto placed = PlacedPosition(*sound, options.position);
@@ -830,6 +835,7 @@ entt::entity AudioManager::StartSoundEffect(entt::id_type id, const SoundEffectO
 	                                      });
 	BindVoice(*choice.slot, *sound, entity, k_InvalidHandle);
 	LogEmitterStart(entity, registry.Get<AudioEmitter>(entity));
+	_starts.Record(LogTurn(), id, placed, {});
 	PlayEmitter(entity);
 	return entity;
 }
@@ -1053,6 +1059,7 @@ AnimEffectPlay AudioManager::PlayHeardAnimEffect(const std::string& bankName, st
 	if (heardUnder.has_value() && !SoundEffectHeard(*heardUnder, BankOfFile(bankName), sound->userParam))
 	{
 		LogNotStarted(*sound, position, "its sample may not be heard now");
+		_starts.Record(LogTurn(), id, position, "its sample may not be heard now");
 		return {.outcome = AnimEffectPlay::Outcome::NotHeard,
 		        .emitter = entt::null,
 		        .sample = sample,

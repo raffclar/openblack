@@ -653,6 +653,10 @@ GameProvider* openblack::inspector::AddGameProviders(Inspector& inspector, const
 		    }
 		    return fmt::format("{} {}", sound->id, wave);
 	    },
+	    .recentStarts = [](uint64_t after) -> std::vector<audio::SoundStart> {
+		    return Locator::sounds::has_value() ? Locator::sounds::value().GetRecentStarts(after)
+		                                        : std::vector<audio::SoundStart> {};
+	    },
 	}));
 
 	inspector.Add(EngineProvider());

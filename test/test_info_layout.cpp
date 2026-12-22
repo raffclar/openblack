@@ -376,6 +376,35 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileStaticRowsAsMobileStaticRows)
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, 89), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewNamedPeopleAsNamedRows)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The first word of each new named row tells the rows apart
+	for (uint32_t row = 48; row < 68; ++row)
+	{
+		PutWord(block, RowOffset(layout, Table::SpecialVillager, row), 0xB00 + row);
+	}
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	// The table of the file has the 48 named people of the base game, and 20 new named people after them
+	EXPECT_EQ(SpecialVillagerRowCount(constants, extras), 68);
+	ASSERT_EQ(extras->ExtraSpecialVillagerRows().size(), 20);
+	EXPECT_EQ(SpecialVillagerRowIn(constants, extras, 47), &constants.specialVillager.at(47));
+	for (uint32_t row = 48; row < 68; ++row)
+	{
+		const auto* found = SpecialVillagerRowIn(constants, extras, row);
+		ASSERT_NE(found, nullptr);
+		uint32_t firstWord = 0;
+		std::memcpy(&firstWord, found, sizeof(firstWord));
+		EXPECT_EQ(firstWord, 0xB00 + row);
+	}
+	EXPECT_EQ(SpecialVillagerRowIn(constants, extras, 68), nullptr);
+}
+
 TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 {
 	const auto& layout = LayoutOf(edition::Edition::Base);
@@ -395,6 +424,9 @@ TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 	EXPECT_TRUE(extras->ExtraMobileStaticRows().empty());
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, constants.mobileStatic.size() - 1), &constants.mobileStatic.back());
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, constants.mobileStatic.size()), nullptr);
+	EXPECT_EQ(SpecialVillagerRowCount(constants, extras), 48);
+	EXPECT_EQ(SpecialVillagerRowCount(constants, nullptr), 48);
+	EXPECT_EQ(SpecialVillagerRowIn(constants, extras, 48), nullptr);
 }
 
 TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)

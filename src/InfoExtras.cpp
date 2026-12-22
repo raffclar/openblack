@@ -68,6 +68,11 @@ void InfoExtras::KeepFieldTypeRows()
 	_fieldTypeRows = ExtraRowsAs<GFieldTypeInfo>(Table::FieldType);
 }
 
+void InfoExtras::KeepSpecialVillagerRows()
+{
+	_specialVillagerRows = ExtraRowsAs<GSpecialVillagerInfo>(Table::SpecialVillager);
+}
+
 namespace
 {
 /// Copy the extra rows of a table into the places that the info of the game has for them. The count of rows that it
@@ -143,6 +148,17 @@ const GFieldTypeInfo* FieldTypeRowIn(const InfoConstants& constants, const InfoE
 {
 	return KeptRowIn(constants.fieldType, extras != nullptr ? extras->ExtraFieldTypeRows() : std::span<const GFieldTypeInfo> {},
 	                 row);
+}
+
+const GSpecialVillagerInfo* SpecialVillagerRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.specialVillager,
+	                 extras != nullptr ? extras->ExtraSpecialVillagerRows() : std::span<const GSpecialVillagerInfo> {}, row);
+}
+
+size_t SpecialVillagerRowCount(const InfoConstants& constants, const InfoExtras* extras)
+{
+	return constants.specialVillager.size() + (extras != nullptr ? extras->ExtraSpecialVillagerRows().size() : 0);
 }
 
 const CreatureActionInfo* CreatureActionRowNamed(const InfoConstants& constants, const InfoExtras* extras,

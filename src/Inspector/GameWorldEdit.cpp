@@ -151,7 +151,10 @@ std::variant<entt::entity, std::string> GameWorldEdit::Create(std::string_view k
 	{
 		return std::string("no land is loaded");
 	}
-	const auto entity = editor::Place({.kind = *place, .type = type}, position, yaw);
+	// The tools number the types from 0 in the order of edit.kinds. The creatures' list starts at the first species, so
+	// the species of a creature is one more than its place in the list.
+	const auto placeType = *place == editor::PlaceKind::Creature ? type + 1 : type;
+	const auto entity = editor::Place({.kind = *place, .type = placeType}, position, yaw);
 	if (entity == entt::null)
 	{
 		return "the game made no " + std::string(kind) + " of that type there";

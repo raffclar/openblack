@@ -31,6 +31,11 @@ enum class ScriptSoundBank : int32_t
 	VillagersBanter,
 	SpellDialogue,
 	Guidance,
+	/// The banks below are only in the data of Creature Isle. The base data has no such files, so a script of the base
+	/// game that names these numbers plays nothing.
+	IsleVillagers,
+	IsleHelpSprites,
+	IsleSpellDialogue,
 	Count,
 };
 

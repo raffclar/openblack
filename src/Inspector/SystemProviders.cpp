@@ -2096,6 +2096,8 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeAudioProvider(Audio
 		if (emitter.spatial)
 		{
 			item["position"] = Point(emitter.position);
+			item["min_distance"] = emitter.minDistance;
+			item["max_distance"] = emitter.maxDistance;
 		}
 		return item;
 	};
@@ -2134,6 +2136,48 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeAudioProvider(Audio
 		    });
 		    return QueryResult::Value(std::move(items));
 	    });
+	provider->Add(Query("recent",
+	                    "The last requests to start a sound, oldest first, also the short sounds that have stopped and the "
+	                    "requests that did not start (why_not tells why). Give after: the serial of the last request that you "
+	                    "saw, to get only the newer ones",
+	                    {Parameter("after", "integer", "Only the requests with a larger serial (0 by default)", false)},
+	                    ResultKind::List),
+	              [sources](const QueryContext& context) {
+		              if (!sources.recentStarts)
+		              {
+			              return QueryResult::Error("there is no audio");
+		              }
+		              uint64_t after = 0;
+		              if (const auto it = context.params.find("after"); it != context.params.end())
+		              {
+			              if (!it->is_number_integer() || it->get<int64_t>() < 0)
+			              {
+				              return QueryResult::Error("give after as a whole number, 0 or more");
+			              }
+			              after = it->get<uint64_t>();
+		              }
+		              Json items = Json::array();
+		              for (const auto& start : sources.recentStarts(after))
+		              {
+			              Json item = {
+			                  {"serial", start.serial},
+			                  {"turn", start.turn},
+			                  {"sound", start.sound},
+			                  {"name", sources.soundName ? sources.soundName(start.sound) : std::string()},
+			                  {"started", start.notStarted.empty()},
+			              };
+			              if (start.position.has_value())
+			              {
+				              item["position"] = Point(*start.position);
+			              }
+			              if (!start.notStarted.empty())
+			              {
+				              item["why_not"] = start.notStarted;
+			              }
+			              items.push_back(std::move(item));
+		              }
+		              return QueryResult::Value(std::move(items));
+	              });
 	auto loseDevice = Query("lose_device",
 	                        "A debug tool, not a rule of the game: the game acts as if the machine lost its sound device "
 	                        "(lost true), or has it again (lost false); answers whether the device counts as lost",

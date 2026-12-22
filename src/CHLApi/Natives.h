@@ -557,6 +557,7 @@ void PlayJcSpecialOfIsle();
 // In CHLApi/ObjectNatives.cpp. A script ends the miracles on a creature.
 void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
+void SetOnFireOfIsle();
 void GameDeleteFire();
 // In CHLApi/CreatureNatives.cpp. The fights of Creature Isle: the queue, the lock, the queued moves only, the exit.
 void SetCreatureQueueFightMoveOfIsle();

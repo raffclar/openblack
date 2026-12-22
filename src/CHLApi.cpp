@@ -647,6 +647,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetCameraHeadingFollow = 476;
 		    constexpr uint32_t k_SetCannonStrength = 477;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
+		    constexpr uint32_t k_SetOnFire = 168;
 		    switch (number)
 		    {
 		    case k_SetWidescreen:
@@ -781,6 +782,8 @@ void CHLApi::UseIsleFunctions()
 			    return SetCannonStrength;
 		    case k_SetObjectLightbulb:
 			    return SetObjectLightbulb;
+		    case k_SetOnFire:
+			    return SetOnFireOfIsle;
 		    default:
 			    return std::nullopt;
 		    }

@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include <array>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -21,9 +22,9 @@ using namespace openblack::ecs::special_villager;
 
 namespace
 {
-std::array<Row, k_NameCount> AlternatingRows()
+std::vector<Row> AlternatingRows(size_t count = k_NameCount)
 {
-	std::array<Row, k_NameCount> rows {};
+	std::vector<Row> rows(count);
 	for (size_t i = 0; i < rows.size(); ++i)
 	{
 		rows.at(i) = {.sex = i % 2 == 0 ? SexType::Male : SexType::Female, .hasName = true};
@@ -62,10 +63,10 @@ TEST(SpecialVillagers, LivingThingDrawsBelowHalfItsStartAge)
 TEST(SpecialVillagers, PickWalksFromTheDrawToTheFirstFreeNameOfTheSex)
 {
 	const auto rows = AlternatingRows();
-	std::array<bool, k_NameCount> used {};
+	std::vector<uint8_t> used(k_NameCount, 0);
 	EXPECT_EQ(PickName(rows, used, SexType::Male, 4), 4);
 	EXPECT_EQ(PickName(rows, used, SexType::Female, 4), 5);
-	used.at(5) = true;
+	used.at(5) = 1;
 	EXPECT_EQ(PickName(rows, used, SexType::Female, 4), 7);
 	// Round the end of the table
 	EXPECT_EQ(PickName(rows, used, SexType::Male, 47), 0);
@@ -76,10 +77,10 @@ TEST(SpecialVillagers, PickWalksFromTheDrawToTheFirstFreeNameOfTheSex)
 TEST(SpecialVillagers, NoNameWhenEveryOneOfTheSexIsGiven)
 {
 	auto rows = AlternatingRows();
-	std::array<bool, k_NameCount> used {};
+	std::vector<uint8_t> used(k_NameCount, 0);
 	for (size_t i = 1; i < used.size(); i += 2)
 	{
-		used.at(i) = true;
+		used.at(i) = 1;
 	}
 	EXPECT_FALSE(PickName(rows, used, SexType::Female, 0).has_value());
 	// Rows without a name are passed over
@@ -91,4 +92,26 @@ TEST(SpecialVillagers, NamedVillagerTakesItsNamesAgeUnlessBorn)
 {
 	EXPECT_EQ(NamedAge(25, 40), 40u);
 	EXPECT_EQ(NamedAge(1, 40), 1u);
+}
+
+TEST(SpecialVillagers, CreatureIslePicksFromAllRowsOfItsLongerTable)
+{
+	// Creature Isle has 68 named people: 48 rows of the base game and 20 extra rows
+	const auto rows = AlternatingRows(68);
+	std::vector<uint8_t> used(k_NameCount, 0);
+	// A draw after the rows of the base game gives an extra row, and the walk goes round all 68 rows
+	EXPECT_EQ(PickName(rows, used, SexType::Male, 60), 60);
+	EXPECT_EQ(PickName(rows, used, SexType::Female, 67), 67);
+	EXPECT_EQ(PickName(rows, used, SexType::Male, 67), 0);
+	// A given extra row makes the list of given names longer, and the walk passes over that row
+	MarkGiven(used, 60, true);
+	EXPECT_EQ(used.size(), 61u);
+	EXPECT_EQ(PickName(rows, used, SexType::Male, 60), 62);
+	MarkGiven(used, 60, false);
+	EXPECT_EQ(PickName(rows, used, SexType::Male, 60), 60);
+	// A row of the base game keeps the list at its length
+	std::vector<uint8_t> base(k_NameCount, 0);
+	MarkGiven(base, 3, true);
+	EXPECT_EQ(base.size(), k_NameCount);
+	EXPECT_EQ(PickName(AlternatingRows(), base, SexType::Female, 3), 5);
 }

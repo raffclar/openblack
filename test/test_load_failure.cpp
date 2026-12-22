@@ -202,6 +202,43 @@ TEST_F(LoadFailure, ASlotOfAnotherVersionKeepsTheFileAndItsCount)
 	EXPECT_TRUE(WorldInPlayStays());
 }
 
+TEST(SaveEdition, AFileWithNoEditionIsASaveOfTheBaseGame)
+{
+	EXPECT_EQ(gamesave::EditionOf(gamesave::WorldFile {}), std::string(gamesave::k_BaseEditionId));
+}
+
+TEST(SaveEdition, TheEditionBlockNamesTheGameThatWroteTheFile)
+{
+	gamesave::WorldFile file;
+	file.chunks.push_back(gamesave::ToEditionChunk("creature-isle"));
+	const auto read = gamesave::ReadWorldFile(gamesave::Write(file));
+	ASSERT_TRUE(read.has_value());
+	EXPECT_EQ(gamesave::EditionOf(*read), "creature-isle");
+	// A block that does not read names no game
+	gamesave::WorldFile cut;
+	cut.chunks.push_back({.tag = gamesave::k_EditionTag, .bytes = {9, 0}});
+	EXPECT_FALSE(gamesave::EditionOf(cut).has_value());
+}
+
+TEST_F(LoadFailure, TheBaseGameRefusesASaveOfCreatureIsle)
+{
+	auto& files = Locator::filesystem::value();
+	const auto folder = Locator::profileFolderSystem::value().GetPlayerFolder(u"Developer");
+	ASSERT_TRUE(folder.has_value());
+	const auto slot = *folder / gamesave::LoadSlotFolder(k_Slot, 0);
+	std::filesystem::create_directories(slot);
+	const auto path = slot / gamesave::WorldFileName(k_Slot);
+	auto file = FileOf(SmallWorld(_context));
+	file.chunks.push_back(gamesave::ToEditionChunk("creature-isle"));
+	const auto bytes = gamesave::Write(file);
+	ASSERT_TRUE(files.WriteAll(path, bytes));
+
+	EXPECT_FALSE(Locator::saveGameSystem::value().Load(k_Slot));
+	// The file stays as it is, so that Creature Isle can still load it
+	EXPECT_EQ(files.ReadAll(path), bytes);
+	EXPECT_TRUE(WorldInPlayStays());
+}
+
 TEST_F(LoadFailure, AWorldStateThatDoesNotReadKeepsTheWorldInPlay)
 {
 	auto& saves = Locator::saveGameSystem::value();

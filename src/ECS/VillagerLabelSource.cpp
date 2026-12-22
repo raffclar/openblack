@@ -37,6 +37,7 @@
 #include "ECS/VillagerBreedingRules.h"
 #include "Gui/TextDatabase.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 
 namespace openblack::ecs::villager_label_source
@@ -104,6 +105,7 @@ std::vector<labels::Request> Gather(const Frame& frame)
 	const auto& context = registry.Context();
 	const auto& camera = Locator::camera::value();
 	const auto& info = Locator::infoConstants::value();
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
 	const auto& living = Locator::livingActionSystem::value();
 	const auto& texts = *frame.texts;
 	const auto eye = camera.GetOrigin();
@@ -146,10 +148,16 @@ std::vector<labels::Request> Gather(const Frame& frame)
 			    return;
 		    }
 		    std::optional<std::u16string> name;
-		    if (named != nullptr && choice.withName)
+		    // In Creature Isle, the name can come from a row after the rows of the base game
+		    const auto* row = named != nullptr ? openblack::info::SpecialVillagerRowIn(info, extras, named->row) : nullptr;
+		    if (row != nullptr && choice.withName)
 		    {
-			    const auto& row = info.specialVillager.at(named->row);
-			    name = FromTable(row.name.data(), row.name.size());
+			    name = FromTable(row->name.data(), row->name.size());
+		    }
+		    // A name label needs a row of the table
+		    if (choice.kind == labels::Kind::Name && !name.has_value())
+		    {
+			    return;
 		    }
 		    const auto owner = OwnerColour(registry, villager.town);
 		    labels::Request request {.pixel = pixel, .distance = glm::distance(eye, point), .size = choice.size};

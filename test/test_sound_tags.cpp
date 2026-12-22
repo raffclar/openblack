@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -67,6 +68,8 @@ public:
 		bool placed {true};
 	};
 	std::map<entt::entity, Emitter> emitters;
+	/// The sounds whose samples loop by their bank data, whatever the play type that the caller gives
+	std::set<entt::id_type> loopingSamples;
 	/// The number of times a system moved an emitter
 	int moves {0};
 
@@ -133,7 +136,11 @@ public:
 	}
 	void SetEmitterFollows(entt::entity emitter, audio::Follows follows) override { emitters.at(emitter).follows = follows; }
 	void ReleaseEmitterLoop(entt::entity emitter) override { emitters.at(emitter).released = true; }
-	[[nodiscard]] bool IsEmitterLooping(entt::entity) override { return false; }
+	[[nodiscard]] bool IsEmitterLooping(entt::entity emitter) override
+	{
+		const auto& played = emitters.at(emitter);
+		return played.playType == audio::PlayType::Repeat || loopingSamples.contains(played.sound);
+	}
 	void SetEmitterVolume(entt::entity, uint32_t) override {}
 	void SetEmitterPitch(entt::entity, uint32_t) override {}
 	[[nodiscard]] uint32_t GetEmitterVolume(entt::entity) override { return 0; }
@@ -445,6 +452,23 @@ TEST_F(SoundTags, ASoundTakenOffAnObjectPlaysOutItsPass)
 	const auto script = PlayingOf(Audio(), k_Sound);
 	ASSERT_EQ(script.size(), 1u);
 	EXPECT_FALSE(script[0].released);
+}
+
+// A script tag does not loop its sound, but a sample can loop by its bank data. Taken off, that sound also finishes
+// the loop it is in and does not play for ever.
+TEST_F(SoundTags, ASampleThatLoopsByItsDataFinishesItsLoopWhenTakenOff)
+{
+	const auto stadium = CreateObjectAt({20.0f, 0.0f, 0.0f});
+	Audio().loopingSamples.insert(k_Sound);
+	_tags.AttachObjectSound(stadium, k_Sound, false);
+	_tags.ProcessTurn(glm::vec3(0.0f));
+	ASSERT_EQ(Audio().emitters.size(), 1u);
+
+	_tags.DetachObjectSound(stadium, k_Sound);
+	const auto crowd = PlayingOf(Audio(), k_Sound);
+	ASSERT_EQ(crowd.size(), 1u);
+	EXPECT_TRUE(crowd[0].released);
+	EXPECT_FALSE(crowd[0].stopped);
 }
 
 // Taking a sound off an object also removes the object's own tag of that sound

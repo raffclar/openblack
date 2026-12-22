@@ -12,6 +12,7 @@
 #include <array>
 #include <optional>
 #include <tuple>
+#include <vector>
 
 #include <glm/gtx/euler_angles.hpp>
 #include <glm/vec3.hpp>
@@ -40,6 +41,7 @@
 #include "ECS/VillagerDrawRules.h"
 #include "Graphics/MeshDetail.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Resources/ResourceManager.h"
 #include "Utils.h"
@@ -60,16 +62,19 @@ entt::entity VillagerArchetype::Create([[maybe_unused]] const glm::vec3& abodePo
 	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
 	auto& random = Locator::gameRandom::value();
 	// Two in ten villagers made are tried as named villagers first: a name of their sex not yet given on this land.
-	// A network game makes no named villagers.
+	// A network game makes no named villagers. The table of named people has 48 rows in the base game and 68 rows in
+	// Creature Isle.
 	std::optional<uint8_t> name;
-	const auto& names = Locator::infoConstants::value().specialVillager;
+	const auto& constants = Locator::infoConstants::value();
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
 	const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
 	if (special_villager::TriesNamed(random.GameRand(special_villager::k_Draw), networkGame))
 	{
-		std::array<special_villager::Row, special_villager::k_NameCount> rows {};
+		std::vector<special_villager::Row> rows(openblack::info::SpecialVillagerRowCount(constants, extras));
 		for (size_t i = 0; i < rows.size(); ++i)
 		{
-			rows.at(i) = {.sex = names.at(i).sex, .hasName = names.at(i).name.at(0) != 0};
+			const auto* row = openblack::info::SpecialVillagerRowIn(constants, extras, i);
+			rows.at(i) = {.sex = row->sex, .hasName = row->name.at(0) != 0};
 		}
 		const auto start = random.GameRand(static_cast<uint32_t>(rows.size()));
 		name = special_villager::PickName(rows, registry.Context().namedVillagersUsed, info.sex, start);
@@ -87,9 +92,10 @@ entt::entity VillagerArchetype::Create([[maybe_unused]] const glm::vec3& abodePo
 	// A named villager is then given its name's age, unless it is being born, and sized again for it
 	if (name.has_value())
 	{
-		registry.Context().namedVillagersUsed.at(*name) = true;
-		const auto setting =
-		    villager_age::SetAge(special_villager::NamedAge(age, names.at(*name).age), born.age, info.grownUpAge);
+		special_villager::MarkGiven(registry.Context().namedVillagersUsed, *name, true);
+		const auto setting = villager_age::SetAge(
+		    special_villager::NamedAge(age, openblack::info::SpecialVillagerRowIn(constants, extras, *name)->age), born.age,
+		    info.grownUpAge);
 		born.age = setting.age;
 		born.child = setting.child;
 		born.scale =
@@ -192,9 +198,11 @@ entt::entity VillagerArchetype::CreateLoaded(const Loaded& loaded)
 	action.turnsUntilStateChange = loaded.turnsUntilStateChange;
 	action.turnsSinceStateChange = loaded.turnsSinceStateChange;
 	registry.Assign<VillagerPose>(entity);
-	if (loaded.nameRow.has_value() && *loaded.nameRow < registry.Context().namedVillagersUsed.size())
+	const auto* infoExtras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	if (loaded.nameRow.has_value() &&
+	    *loaded.nameRow < openblack::info::SpecialVillagerRowCount(Locator::infoConstants::value(), infoExtras))
 	{
-		registry.Context().namedVillagersUsed.at(*loaded.nameRow) = true;
+		special_villager::MarkGiven(registry.Context().namedVillagersUsed, *loaded.nameRow, true);
 		registry.Assign<NamedVillager>(entity, *loaded.nameRow);
 	}
 	return entity;

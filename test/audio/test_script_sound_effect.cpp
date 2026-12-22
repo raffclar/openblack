@@ -37,7 +37,10 @@ TEST(ScriptSoundEffect, BanksAreNumberedAsTheScriptsNameThem)
 	EXPECT_EQ(ScriptSoundBankFile(5), "Scriptsfx.sad");
 	EXPECT_EQ(ScriptSoundBankFile(6), "HelpSprites.sad");
 	EXPECT_EQ(ScriptSoundBankFile(10), "Guidance.sad");
-	EXPECT_FALSE(ScriptSoundBankFile(11).has_value());
+	EXPECT_EQ(ScriptSoundBankFile(11), "CI_Villagers.sad");
+	EXPECT_EQ(ScriptSoundBankFile(12), "CI_HelpSprites.sad");
+	EXPECT_EQ(ScriptSoundBankFile(13), "CI_SpellDialogue.sad");
+	EXPECT_FALSE(ScriptSoundBankFile(14).has_value());
 	EXPECT_FALSE(ScriptSoundBankFile(-1).has_value());
 }
 
@@ -75,6 +78,15 @@ TEST(ScriptSoundEffect, WithTheGameSoundOffOnlySpeechIsHeard)
 	EXPECT_FALSE(SoundEffectHeard(off, ScriptSoundBank::ScriptSfx, k_Any));
 	EXPECT_FALSE(SoundEffectHeard(off, ScriptSoundBank::Guidance, k_Any));
 	EXPECT_FALSE(SoundEffectHeard(off, ScriptSoundBank::InGame, k_HeardInTemple));
+}
+
+TEST(ScriptSoundEffect, WithTheGameSoundOffTheSpeechOfTheIsleIsHeard)
+{
+	const SoundEffectConditions off {.gameSoundOn = false};
+	EXPECT_TRUE(SoundEffectHeard(off, ScriptSoundBank::IsleVillagers, k_Any));
+	EXPECT_TRUE(SoundEffectHeard(off, ScriptSoundBank::IsleHelpSprites, k_Any));
+	EXPECT_FALSE(SoundEffectHeard(off, ScriptSoundBank::IsleSpellDialogue, k_Any));
+	EXPECT_FALSE(SoundEffectHeard(off, ScriptSoundBank::SpellDialogue, k_Any));
 }
 
 TEST(ScriptSoundEffect, FightControlsQuietenTheirSamples)
@@ -146,6 +158,8 @@ TEST(ScriptSoundEffect, ABanksFileNamesItWhateverItsCase)
 	EXPECT_EQ(audio::BankOfFile("HelpSprites.sad"), audio::ScriptSoundBank::HelpSprites);
 	EXPECT_EQ(audio::BankOfFile("Villagers.sad"), audio::ScriptSoundBank::Villagers);
 	EXPECT_EQ(audio::BankOfFile("Guidance.sad"), audio::ScriptSoundBank::Guidance);
+	EXPECT_EQ(audio::BankOfFile("ci_villagers.sad"), audio::ScriptSoundBank::IsleVillagers);
+	EXPECT_EQ(audio::BankOfFile("CI_SpellDialogue.sad"), audio::ScriptSoundBank::IsleSpellDialogue);
 	EXPECT_EQ(audio::BankOfFile("music.sad"), audio::ScriptSoundBank::None);
 	EXPECT_EQ(audio::BankOfFile(""), audio::ScriptSoundBank::None);
 }

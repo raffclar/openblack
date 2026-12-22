@@ -40,6 +40,15 @@ TEST(IsleNativeRules, TheFireRadiusIsMeasuredAcrossTheGround)
 	EXPECT_FALSE(InFireRadius(point, {30.0f, 0.0f, 10.0f}, 10.0f));
 }
 
+TEST(IsleNativeRules, PuttingOutAFireRemovesTheFiresWithinFiveOfTheObject)
+{
+	const glm::vec3 object {100.0f, 20.0f, 100.0f};
+	EXPECT_EQ(k_PutOutRadius, 5.0f);
+	EXPECT_TRUE(InFireRadius(object, object, k_PutOutRadius));
+	EXPECT_TRUE(InFireRadius(object, {103.0f, 0.0f, 103.0f}, k_PutOutRadius));
+	EXPECT_FALSE(InFireRadius(object, {104.0f, 0.0f, 104.0f}, k_PutOutRadius));
+}
+
 TEST(IsleNativeRules, MouseDownGivesTwoForTheRightButton)
 {
 

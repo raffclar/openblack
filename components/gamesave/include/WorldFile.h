@@ -69,6 +69,8 @@ inline constexpr Tag k_WaitingCommandsTag {'C', 'M', 'D', 'S'};
 /// The channel that plays the music of the scripts. Only a world state keeps it: a saved game of the game itself keeps no
 /// channel, and a saved game of openblack does the same.
 inline constexpr Tag k_ScriptMusicChannelTag {'S', 'M', 'C', 'H'};
+/// The block of the game that wrote the file: the id of its edition as text
+inline constexpr Tag k_EditionTag {'E', 'D', 'T', 'N'};
 
 struct Chunk
 {
@@ -133,6 +135,14 @@ struct GameChunk
 
 [[nodiscard]] Chunk ToChunk(const GameChunk& game);
 [[nodiscard]] std::optional<GameChunk> ReadGameChunk(std::span<const uint8_t> bytes);
+
+/// The id of the base game. A file with no block of the edition is a save of the base game.
+inline constexpr std::string_view k_BaseEditionId = "base";
+/// The block that names the game that wrote the file
+[[nodiscard]] Chunk ToEditionChunk(std::string_view edition);
+/// The id of the game that wrote the file. A file from before the block is of the base game. None when the block does
+/// not read.
+[[nodiscard]] std::optional<std::string> EditionOf(const WorldFile& file);
 
 /// A creature that the world file keeps: its whole record, its player's leash on it, and the step of its agenda
 struct SavedCreature

@@ -66,12 +66,13 @@ public:
 	/// The edition gives the rule of the help to build a house
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
-	                            bool foodFeedsCreatures = false)
+	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
 	    , _friends(friends)
 	    , _foodFeedsCreatures(foodFeedsCreatures)
+	    , _handfulExtraFood(handfulExtraFood)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -765,6 +766,8 @@ private:
 	creature_friendship::FriendRule _friends;
 	/// In Creature Isle, the food miracle that a creature casts at a creature feeds it
 	bool _foodFeedsCreatures;
+	/// The food that each new handful of a creature gets after the limit of the store
+	uint32_t _handfulExtraFood;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
