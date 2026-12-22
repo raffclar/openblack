@@ -2456,5 +2456,6 @@ bool Game::IsHandDrawn() const
 	    .dialogOpen = Locator::gameInterface::has_value() && Locator::gameInterface::value().FrontEndPointerOn(),
 	    .interfaceActive = Locator::cinematicDirectorSystem::value().IsInterfaceActive(),
 	    .onlineFrontEnd = Locator::temple::has_value() && Locator::temple::value().IsMultiplayerFrontEnd(),
+	    .cannonView = Locator::gameInterface::has_value() && Locator::gameInterface::value().ShowsCannonView(),
 	});
 }

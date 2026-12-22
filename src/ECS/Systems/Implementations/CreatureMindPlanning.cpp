@@ -940,6 +940,8 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 		{
 			TeachTykes(creature, plan);
 		}
+		// In Creature Isle, each end of an action of the creature stops the long look of its first tyke at it
+		EndLongLookOfTyke(creature);
 	}
 	// What the idle mind started is over once its agenda runs out: carried out to its end, its action counts
 	if (mind.underway.has_value() && (mind.planActive || mind.underway->serial != idle.serial))
@@ -950,6 +952,7 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 	if (mind.underway.has_value() && creature_mind::AgendaOver(idle))
 	{
 		EndUnderway(mind);
+		EndLongLookOfTyke(creature);
 		if (!idle.gaveUp)
 		{
 			if (!Locator::entitiesRegistry::value().AllOf<ScriptControlled>(creature))

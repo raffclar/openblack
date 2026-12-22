@@ -160,8 +160,9 @@ ScriptCameraModel* OrderedScriptCamera()
 	return Locator::scriptControlSystem::value().GetScriptCamera(Locator::camera::value());
 }
 
-/// The script's camera the camera commands move: with a warning when the script has none
-ScriptCameraModel* ScriptCamera()
+/// The script's camera the camera commands move: with a warning when the script has none. The commands that place or send
+/// the camera also reach the cannon camera, so that the cannon goes along the road.
+ScriptCameraModel* ScriptCamera(bool reachesCannon = false)
 {
 	auto* camera = OrderedScriptCamera();
 	if (camera == nullptr)
@@ -170,7 +171,7 @@ ScriptCameraModel* ScriptCamera()
 		return nullptr;
 	}
 	// While a two-thing camera or the cannon camera has taken over, the script's own commands don't reach the camera
-	if (camera->InDualView() || camera->InCannonView())
+	if (camera->InDualView() || (camera->InCannonView() && !reachesCannon))
 	{
 		ScriptMessage("We are in the wrong camera mode!");
 		return nullptr;
@@ -230,6 +231,12 @@ ScriptCameraModel::ThingLookup FollowedThing(entt::entity thing)
 				velocity = entry->body->velocity;
 			}
 		}
+		// A villager that walks moves by the change of its place in the last turn
+		else if (const auto* pose = registry.TryGet<const ecs::components::VillagerPose>(thing);
+		         pose != nullptr && pose->turnStart.has_value())
+		{
+			velocity = script_camera::VelocityOfTurn(*pose->turnStart, transform->position);
+		}
 		return script_camera::FollowedThing {
 		    .point = drawnAt + glm::vec3(0.0f, height * 0.5f, 0.0f),
 		    .gameAngle = wallHug != nullptr ? std::optional(wallHug->gameAngle) : std::nullopt,
@@ -246,7 +253,7 @@ ScriptCameraModel* ScriptCameraToMove()
 	{
 		ScriptMessage("Script moving camera in citadel");
 	}
-	return ScriptCamera();
+	return ScriptCamera(true);
 }
 
 /// Puts the camera at a position and focus at once, still, whatever has the camera. When the kept view of the camera

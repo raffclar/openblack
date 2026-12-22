@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "ECS/Components/GameStanding.h"
+#include "ECS/Components/GlowRings.h"
 #include "ECS/Components/GodHand.h"
 #include "ECS/Components/Graveyard.h"
 #include "ECS/Components/GroundPrint.h"
@@ -40,6 +41,11 @@ void openblack::ecs::reflection::RegisterFields_Components_g(entt::meta_ctx& con
 	    .Field<&components::GameStanding::reason>("reason")
 	    .Field<&components::GameStanding::scoreHistory>("scoreHistory")
 	    .Field<&components::GameStanding::scoreHistoryIndex>("scoreHistoryIndex");
+	Reflect<components::GlowRings>(context)
+	    .Field<&components::GlowRings::riseHeight>("riseHeight")
+	    .Field<&components::GlowRings::ringSize>("ringSize")
+	    .Field<&components::GlowRings::count>("count")
+	    .Field<&components::GlowRings::colour>("colour");
 	Reflect<components::GodHand>(context).Field<&components::GodHand::player>("player");
 	Reflect<components::Graveyard>(context).Field<&components::Graveyard::burials>("burials");
 	Reflect<components::StandInGraves>(context)

@@ -133,6 +133,11 @@ struct ClassInputs
 
 /// An object's weight: its table weight times its scale cubed
 [[nodiscard]] float Weight(float infoWeight, float scale);
+/// The row of the villager table of the man with the head of a mule, whom only Creature Isle has
+inline constexpr auto k_MuleManRow = static_cast<VillagerInfo>(84);
+/// The material of a villager, by its row of the villager table. The man with the head of a mule has his own material,
+/// with no air drag.
+[[nodiscard]] physics::MaterialRow VillagerMaterial(VillagerInfo kind);
 /// A body's mass from its object's weight: never below a hundredth, and a hundredth for a weight that is not a number
 [[nodiscard]] float BodyMass(float weight);
 

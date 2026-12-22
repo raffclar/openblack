@@ -104,6 +104,15 @@ struct DrawnEffects
 		glm::vec3 position;
 	};
 
+	/// A quad list or a strip of light that a script of Creature Isle lays on the land: its run in `scriptLightVertices`
+	struct ScriptLight
+	{
+		uint32_t firstVertex;
+		uint32_t vertexCount;
+		/// The depth of the glow in the sort. A band along a track has none: the game draws it before the sort.
+		std::optional<uint32_t> depth;
+	};
+
 	/// The eyes of a villager that a script draws in high detail
 	struct VillagerEyes
 	{
@@ -211,6 +220,9 @@ struct DrawnEffects
 	std::vector<uint32_t> chimneySmokeSteps;
 	/// The mists of the land, in the order of the registry
 	std::vector<PlacedMist> landMists;
+	/// The glows and the bands along the race tracks of Creature Isle, each quad as four corners in order round it
+	std::vector<Vertex> scriptLightVertices;
+	std::vector<ScriptLight> scriptLights;
 	/// The clouds of the sky, in the order of the drawn registry. There are none when the clouds do not show.
 	std::vector<PlacedMist> skyClouds;
 	/// The eyes of the villagers in high detail, in the order of the registry

@@ -360,6 +360,9 @@ TEST_F(PhysicsClassesTest, LivingThings)
 	const auto facts = Classify(villager);
 	EXPECT_EQ(facts.body, BodyKind::VillagerBox);
 	EXPECT_EQ(facts.row, MaterialRow::Villager);
+	// In Creature Isle, the man with the head of a mule has a material of his own with no air drag, so he flies far
+	_registry.Get<Villager>(villager).kind = physics_classes::k_MuleManRow;
+	EXPECT_EQ(Classify(villager).row, MaterialRow::MuleMan);
 	EXPECT_TRUE(facts.canBecomePhysicsObject);
 	EXPECT_TRUE(facts.animated);
 	EXPECT_TRUE(facts.dynamic);

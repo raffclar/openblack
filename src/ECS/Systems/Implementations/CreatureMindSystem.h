@@ -696,10 +696,13 @@ private:
 	/// In Creature Isle, whether the first tyke of the creature sees what the creature learns now. The tyke then goes to
 	/// look at the thing that the creature reacts to (CreatureMindTyke.cpp).
 	std::optional<entt::entity> TykeThatSeesToo(entt::entity creature);
-	/// In Creature Isle, a creature completed an action. Its tykes stop their long look, and each tyke that sees the
-	/// creature learns from the action (CreatureMindTyke.cpp).
+	/// In Creature Isle, a creature completed an action. Each tyke that sees the creature learns from the action
+	/// (CreatureMindTyke.cpp).
 	void TeachTykes(entt::entity master, const creature_planner::Plan& plan);
 	void TeachTyke(entt::entity tyke, entt::entity master, const creature_planner::Plan& plan);
+	/// In Creature Isle, an action of a creature ended for a cause. When the first tyke of the creature looks at it with no
+	/// end, the tyke stops that action as a failure (CreatureMindTyke.cpp).
+	void EndLongLookOfTyke(entt::entity master);
 	/// In Creature Isle, a tyke completed an action. When its master would use another sort of thing, the master shows
 	/// that it is angry with the tyke, and the tyke learns from it. Whether the master did this (CreatureMindTyke.cpp).
 	bool ScoldTyke(entt::entity tyke, components::CreatureMindState& mind, const creature_planner::Plan& plan);

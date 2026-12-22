@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <limits>
 #include <map>
 #include <memory>
@@ -33,6 +34,7 @@
 #include "3D/AllMeshes.h"
 #include "3D/ChimneySmoke.h"
 #include "3D/Clouds.h"
+#include "3D/GlowRings.h"
 #include "3D/HandMorph.h"
 #include "3D/InfluenceCircle.h"
 #include "3D/L3DAnim.h"
@@ -46,6 +48,7 @@
 #include "3D/StormClouds.h"
 #include "3D/TempleInteriorInterface.h"
 #include "3D/TempleMap.h"
+#include "3D/TrackRibbon.h"
 #include "3D/WaterRings.h"
 #include "Camera/Camera.h"
 #include "Creature/CreatureHairLight.h"
@@ -55,6 +58,7 @@
 #include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/DestructionGhost.h"
+#include "ECS/Components/GlowRings.h"
 #include "ECS/Components/Hand.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HighDetail.h"
@@ -64,6 +68,7 @@
 #include "ECS/Components/MistDome.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/Temple.h"
+#include "ECS/Components/TrackRibbon.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/Weather.h"
@@ -437,6 +442,116 @@ void Renderer::DrawMists(const DrawSceneDesc& desc) const
 	{
 		const auto colour = (stormCloud.mist.colour & 0xFF000000u) | storm_clouds::Tint(landColour, stormCloud.shade);
 		drawMist(stormCloud.mist, stormCloud.position, colour, &stormCloud);
+	}
+}
+
+void Renderer::CollectScriptLights(DrawnEffects& effects, const DrawSceneDesc& drawDesc) const
+{
+	using ecs::components::GlowRings;
+	using ecs::components::TrackRibbon;
+	using ecs::components::Transform;
+	auto& vertices = effects.scriptLightVertices;
+	auto& lights = effects.scriptLights;
+	vertices.clear();
+	lights.clear();
+	if (_warmingUp || drawDesc.frame == nullptr || drawDesc.camera == nullptr)
+	{
+		return;
+	}
+	// The lights move with the computer's clock, also while the game is paused
+	const auto milliseconds = static_cast<uint32_t>(drawDesc.frame->clock.elapsed.count());
+	const auto origin = drawDesc.camera->GetOrigin();
+	drawDesc.entities.Each<const TrackRibbon>([&vertices, &lights, milliseconds](const TrackRibbon& ribbon) {
+		const auto first = static_cast<uint32_t>(vertices.size());
+		for (const auto& strip : track_ribbon::StripsAt(ribbon.points, ribbon.width, milliseconds))
+		{
+			for (size_t pair = 0; pair + 3 < strip.size(); pair += 2)
+			{
+				for (const size_t corner : {pair, pair + 1, pair + 3, pair + 2})
+				{
+					vertices.push_back({strip[corner].position, strip[corner].uv, 0xFFFFFFFFu});
+				}
+			}
+		}
+		if (const auto count = static_cast<uint32_t>(vertices.size()) - first; count != 0)
+		{
+			lights.push_back({.firstVertex = first, .vertexCount = count, .depth = std::nullopt});
+		}
+	});
+	drawDesc.entities.Each<const GlowRings, const Transform>([&vertices, &lights, &origin,
+	                                                          milliseconds](const GlowRings& glow, const Transform& transform) {
+		constexpr std::array<glm::vec2, 4> k_Corners = {{{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}}};
+		const auto first = static_cast<uint32_t>(vertices.size());
+		const auto bgr = ((glow.colour & 0xFFu) << 16u) | (glow.colour & 0xFF00u) | ((glow.colour >> 16u) & 0xFFu);
+		for (const auto& ring : glow_rings::RingsAt(glow, milliseconds))
+		{
+			const auto centre = transform.position + glm::vec3(0.0f, ring.height, 0.0f);
+			for (const auto& corner : k_Corners)
+			{
+				const auto across = (corner * 2.0f - 1.0f) * ring.halfSize;
+				vertices.push_back({centre + glm::vec3(across.x, 0.0f, across.y),
+				                    glm::mix(glow_rings::k_UvMin, glow_rings::k_UvMax, corner),
+				                    (static_cast<uint32_t>(ring.alpha) << 24u) | bgr});
+			}
+		}
+		if (const auto count = static_cast<uint32_t>(vertices.size()) - first; count != 0)
+		{
+			lights.push_back({.firstVertex = first, .vertexCount = count, .depth = zsort::Depth(transform.position, origin)});
+		}
+	});
+}
+
+void Renderer::DrawScriptLights(const DrawSceneDesc& desc) const
+{
+	const auto& vertices = desc.frame->effects.scriptLightVertices;
+	const auto& lights = desc.frame->effects.scriptLights;
+	if (lights.empty() || desc.viewId != RenderPass::Main || desc.frame->templeActive)
+	{
+		return;
+	}
+	const auto& textures = Locator::resources::value().GetTextures();
+	if (!textures.Contains(glow_rings::k_TextureId.value()) || !textures.Contains(glow_rings::k_AlphaTextureId.value()))
+	{
+		return;
+	}
+	using Vertex = DrawnEffects::Vertex;
+	bgfx::VertexLayout layout;
+	layout.begin()
+	    .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+	    .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+	    .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+	    .end();
+	const auto count = static_cast<uint32_t>(vertices.size());
+	const auto quads = std::ranges::max(lights, {}, &DrawnEffects::ScriptLight::vertexCount).vertexCount / 4;
+	if (bgfx::getAvailTransientVertexBuffer(count, layout) < count || bgfx::getAvailTransientIndexBuffer(quads * 6) < quads * 6)
+	{
+		return;
+	}
+	bgfx::TransientVertexBuffer vertexBuffer;
+	bgfx::TransientIndexBuffer indexBuffer;
+	bgfx::allocTransientVertexBuffer(&vertexBuffer, count, layout);
+	bgfx::allocTransientIndexBuffer(&indexBuffer, quads * 6);
+	std::memcpy(vertexBuffer.data, vertices.data(), count * sizeof(Vertex));
+	const auto indices = std::span(reinterpret_cast<uint16_t*>(indexBuffer.data), quads * 6);
+	constexpr std::array<uint16_t, 6> k_Triangles = {0, 1, 2, 2, 3, 0};
+	for (uint32_t i = 0; i < indices.size(); ++i)
+	{
+		indices[i] = static_cast<uint16_t>(((i / 6) * 4) + k_Triangles.at(i % 6));
+	}
+	const auto* program = _shaderManager->GetShader("WorldTextured");
+	const auto viewId = static_cast<bgfx::ViewId>(TranslucentView(desc.viewId));
+	// The greatest key of the sort, for a draw before all that the game sorts
+	constexpr auto k_BeforeSort = std::bit_cast<uint32_t>(std::numeric_limits<float>::max());
+	for (const auto& light : lights)
+	{
+		program->SetTextureSampler("s_diffuse", 0, *textures.Handle(glow_rings::k_TextureId.value()));
+		program->SetTextureSampler("s_alpha", 1, *textures.Handle(glow_rings::k_AlphaTextureId.value()));
+		bgfx::setVertexBuffer(0, &vertexBuffer, light.firstVertex, light.vertexCount);
+		bgfx::setIndexBuffer(&indexBuffer, 0, light.vertexCount / 4 * 6);
+		// Added over what is behind by their alpha, both sides, tested against depth but leaving none
+		bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_GREATER |
+		               BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE));
+		program->Submit(viewId, light.depth.value_or(k_BeforeSort));
 	}
 }
 

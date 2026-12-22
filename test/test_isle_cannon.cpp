@@ -193,3 +193,36 @@ TEST(VelocityHeading, APartShareTurnsAPartOfTheWay)
 	const float heading = script_camera::TurnTowardVelocity(0.0f, velocity, 20, pitch);
 	EXPECT_NEAR(heading, cannon_aim::WrapAngle(cannon_aim::WrapAngle(way.heading) * 0.2f), 1.0e-5f);
 }
+
+TEST(VelocityHeading, AThingThatWalksMovesByTheChangeOfItsPlaceInATurn)
+{
+	EXPECT_EQ(script_camera::VelocityOfTurn({10.0f, 5.0f, 2.0f}, {10.5f, 5.0f, 1.75f}), glm::vec3(5.0f, 0.0f, -2.5f));
+	EXPECT_EQ(script_camera::VelocityOfTurn({1.0f, 2.0f, 3.0f}, {1.0f, 2.0f, 3.0f}), glm::vec3(0.0f));
+}
+
+TEST(CannonAim, ASavedCannonViewComesBackWithItsAimAndPower)
+{
+	ScriptCameraModel camera({0.0f, 50.0f, 0.0f}, {0.0f, 40.0f, 20.0f}, FlatLand);
+	camera.StartCannonView(cannon_aim::k_ScriptLimits);
+	EXPECT_TRUE(camera.SetCannonStrength(0.75f));
+	const auto saved = camera.GetSavedIsleViews();
+	ScriptCameraModel loaded({0.0f, 50.0f, 0.0f}, {0.0f, 40.0f, 20.0f}, FlatLand);
+	EXPECT_FALSE(loaded.InCannonView());
+	loaded.RestoreIsleViews(saved);
+	ASSERT_TRUE(loaded.InCannonView());
+	EXPECT_FLOAT_EQ(loaded.GetCannonAim()->strength, 0.75f);
+	EXPECT_FLOAT_EQ(loaded.GetCannonAim()->startHeading, camera.GetCannonAim()->startHeading);
+	loaded.RestoreIsleViews({});
+	EXPECT_FALSE(loaded.InCannonView());
+}
+
+TEST(CannonAim, TheCannonCameraGoesWhereTheScriptSendsIt)
+{
+	ScriptCameraModel camera({0.0f, 50.0f, 0.0f}, {0.0f, 40.0f, 20.0f}, FlatLand);
+	camera.StartCannonView(cannon_aim::k_ScriptLimits);
+	EXPECT_TRUE(camera.Arrived());
+	// The cannon goes along the road for 30 seconds, so it does not arrive at once
+	camera.MoveOrigin({60.0f, 50.0f, 0.0f}, 30.0f);
+	EXPECT_FALSE(camera.Arrived());
+	EXPECT_TRUE(camera.InCannonView());
+}
