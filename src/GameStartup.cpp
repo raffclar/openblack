@@ -33,6 +33,7 @@
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Game.h"
+#include "Gui/EditionScreens.h"
 #include "Gui/GameInterface.h"
 #include "Gui/LoadingScreenRules.h"
 #include "Gui/MenuBackdrop.h"
@@ -277,16 +278,15 @@ std::optional<std::filesystem::path> Game::AskForSkirmishLand()
 
 void Game::PlayStartupScreens()
 {
-	// The films and the version text come from the edition. With no edition service, the base game plays.
-	const auto files = Locator::edition::has_value() ? edition::StartFilesOf(Locator::edition::value().GetEdition())
-	                                                 : edition::StartFilesOf(edition::Edition::Base);
+	// The pictures and the version text come from the edition. With no edition service, the base game plays.
+	const auto edition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	Locator::loadingScreenSystem::value().PlayStartupScreens({.build = _buildVersion.Short(),
 	                                                          .skipLogos = _skipLogos,
 	                                                          .preIntro = _preIntro,
 	                                                          .scenario = _scenarioRequest.has_value(),
-	                                                          .films = files.films,
-	                                                          .shownVersion = files.shownVersion,
-	                                                          .tipsScreenshot = _tipsScreenshot});
+	                                                          .shownVersion = edition::StartFilesOf(edition).shownVersion,
+	                                                          .tipsScreenshot = _tipsScreenshot,
+	                                                          .screenFiles = &edition_screens::ScreenFilesOf(edition)});
 }
 
 void Game::BeginLoadingScreen(loading::LoadingClock::Mode look)

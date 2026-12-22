@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <3D/TempleToolTips.h>
+#include <Gui/InterfaceTexts.h>
 #include <SavePictures.h>
 #include <Temple/SaveGameRoomRules.h>
 #include <gtest/gtest.h>
@@ -31,6 +32,8 @@ using rules::View;
 
 namespace
 {
+constexpr auto k_Labels = openblack::gui::interface_texts::k_BaseNames.saveSlotLabels;
+
 constexpr uint32_t k_Index(uint32_t text)
 {
 	return text - 0xE73;
@@ -242,12 +245,12 @@ TEST(SaveGameRoom, TheCloseLookAtASaveGivesItsDateAndName)
 {
 	const rules::HelpTextFn helpText = [](uint32_t number) { return number == 6690 ? u"Auto Save Land: %3.0f" : u"Text"; };
 	const auto words =
-	    rules::CloseLookWordsOf(3, rules::SaveWords {.date = u"10:00:00 Monday", .name = u"My Save"}, 1, helpText);
+	    rules::CloseLookWordsOf(3, rules::SaveWords {.date = u"10:00:00 Monday", .name = u"My Save"}, 1, k_Labels, helpText);
 	ASSERT_TRUE(words.has_value());
 	EXPECT_EQ(words->title, std::u16string(u"10:00:00 Monday"));
 	EXPECT_EQ(words->details, u"My Save");
 	// A save in a slot that has a label also gives its date and name
-	const auto landSave = rules::CloseLookWordsOf(15, rules::SaveWords {.date = u"Date", .name = u""}, 2, helpText);
+	const auto landSave = rules::CloseLookWordsOf(15, rules::SaveWords {.date = u"Date", .name = u""}, 2, k_Labels, helpText);
 	ASSERT_TRUE(landSave.has_value());
 	EXPECT_EQ(landSave->title, std::u16string(u"Date"));
 	EXPECT_EQ(landSave->details, u"");
@@ -277,15 +280,24 @@ TEST(SaveGameRoom, TheCloseLookAtAnEmptySlotGivesItsLabel)
 	                                              u"Auto Save On Exit"};
 	for (uint32_t slot = rules::k_FirstLabelSlot; slot < rules::k_Slots; ++slot)
 	{
-		const auto words = rules::CloseLookWordsOf(slot, std::nullopt, 2, helpText);
+		const auto words = rules::CloseLookWordsOf(slot, std::nullopt, 2, k_Labels, helpText);
 		ASSERT_TRUE(words.has_value()) << slot;
 		EXPECT_FALSE(words->title.has_value()) << slot;
 		EXPECT_EQ(words->details, expected.at(slot - rules::k_FirstLabelSlot)) << slot;
 	}
+	// In Creature Isle, the five slots of the land saves all have the label "AutoSave"
+	const auto& isle = openblack::gui::interface_texts::k_IsleNames.saveSlotLabels;
+	const rules::HelpTextFn isleText = [](uint32_t number) -> std::u16string {
+		return number == 3528 ? u"AutoSave" : number == 6661 ? u"Quick Save" : u"Auto Save On Exit";
+	};
+	EXPECT_EQ(rules::CloseLookWordsOf(14, std::nullopt, 2, isle, isleText)->details, u"AutoSave");
+	EXPECT_EQ(rules::CloseLookWordsOf(18, std::nullopt, 2, isle, isleText)->details, u"AutoSave");
+	EXPECT_EQ(rules::CloseLookWordsOf(19, std::nullopt, 2, isle, isleText)->details, u"Quick Save");
+	EXPECT_EQ(rules::CloseLookWordsOf(20, std::nullopt, 2, isle, isleText)->details, u"Auto Save On Exit");
 	// The slots that the player saves into have no label
-	EXPECT_FALSE(rules::CloseLookWordsOf(0, std::nullopt, 2, helpText).has_value());
-	EXPECT_FALSE(rules::CloseLookWordsOf(rules::k_LastPlayerSlot, std::nullopt, 2, helpText).has_value());
-	EXPECT_FALSE(rules::CloseLookWordsOf(rules::k_Slots, std::nullopt, 2, helpText).has_value());
+	EXPECT_FALSE(rules::CloseLookWordsOf(0, std::nullopt, 2, k_Labels, helpText).has_value());
+	EXPECT_FALSE(rules::CloseLookWordsOf(rules::k_LastPlayerSlot, std::nullopt, 2, k_Labels, helpText).has_value());
+	EXPECT_FALSE(rules::CloseLookWordsOf(rules::k_Slots, std::nullopt, 2, k_Labels, helpText).has_value());
 }
 
 TEST(SaveGameRoom, TheCloseLookDetailsGoAcrossTheMiddleHalf)

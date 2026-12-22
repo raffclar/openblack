@@ -667,7 +667,7 @@ GameProvider* openblack::inspector::AddGameProviders(Inspector& inspector, const
 	inspector.Add(CreaturesProvider());
 	inspector.Add(EditorProvider());
 	inspector.Add(ScriptProvider(controls.scripts));
-	inspector.Add(HelpProvider());
+	inspector.Add(HelpProvider(controls.seam));
 	inspector.Add(SavesProvider());
 
 	auto game = std::make_unique<GameProvider>(runTarget);

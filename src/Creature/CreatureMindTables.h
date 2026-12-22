@@ -69,6 +69,9 @@ struct ActionInfo
 	float startingOpinion {0.0f};
 	/// Done to its end, the action gives the creature full life and the temperature of the climate where it is
 	bool fullRecovery {false};
+	/// In Creature Isle, the deed that a tyke copies when its master completes the action, by its row in the list of
+	/// deeds. The value after the last row means no deed. The base game has the value but does not use it.
+	uint32_t deed {46};
 	/// What the creature must know to choose it
 	creature_watching::ActionNeeds needs;
 };

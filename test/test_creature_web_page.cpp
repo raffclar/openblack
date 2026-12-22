@@ -241,6 +241,30 @@ TEST(CreatureWebPage, FivePicturesWithFullScoresKeepNoNewOne)
 	EXPECT_EQ(pictures.size(), creature_web_page::k_MostPictures);
 }
 
+// In Creature Isle, a key takes a picture of the creature
+TEST(CreatureWebPage, AnAskedPictureGoesToTheNextSlotWithNoScore)
+{
+	std::vector<Picture> pictures {{.score = 0.5f, .action = 1}};
+	EXPECT_EQ(creature_web_page::KeepAsked(pictures, 12, 7), 1u);
+	ASSERT_EQ(pictures.size(), 2u);
+	EXPECT_FLOAT_EQ(pictures[1].score, 0.0f);
+	EXPECT_EQ(pictures[1].age, 12u);
+	EXPECT_EQ(pictures[1].action, 7u);
+}
+
+TEST(CreatureWebPage, AnAskedPictureAlwaysReplacesTheLowestInItsSlot)
+{
+	std::vector<Picture> pictures(creature_web_page::k_MostPictures, {.score = 1.0f});
+	pictures[2].score = 0.25f;
+	pictures[3].score = 0.25f;
+	EXPECT_EQ(creature_web_page::KeepAsked(pictures, 12, 9), 2u);
+	ASSERT_EQ(pictures.size(), creature_web_page::k_MostPictures);
+	EXPECT_FLOAT_EQ(pictures[2].score, 0.251f);
+	EXPECT_EQ(pictures[2].action, 9u);
+	// The next one replaces the other low picture
+	EXPECT_EQ(creature_web_page::KeepAsked(pictures, 12, 10), 3u);
+}
+
 TEST(CreatureWebPage, CaptionsByTheDesireOfThePlan)
 {
 	EXPECT_EQ(creature_web_page::CaptionText(0), 624u);
@@ -311,6 +335,23 @@ TEST(CreatureWebPage, FillsTheShippedMarks)
 	          " Your Creature is angry.||0.50|4");
 	EXPECT_EQ(creaturehtml::Fill("[$how_nice_player_has_been$] [$how_much_attention_player_has_given_me$]", values),
 	          "1136 1141");
+}
+
+// The text file of Creature Isle has the same texts at higher numbers
+TEST(CreatureWebPage, GivesTheTextNumbersOfTheEdition)
+{
+	const creature_web_page::PageFacts facts {
+	    .niceness = 1,
+	    .attention = 2,
+	    .spellOn = 3,
+	    .firstSpellText = 1050,
+	    .firstNicenessText = 1134,
+	    .firstAttentionText = 1141,
+	};
+	EXPECT_EQ(creaturehtml::Fill("[$how_nice_player_has_been$] [$how_much_attention_player_has_given_me$] "
+	                             "[$spell_received_1053$]",
+	                             creature_web_page::PageValues(facts)),
+	          "1135 1143 1");
 }
 
 TEST(CreatureWebPage, SaysWhichSpellIsOnTheCreature)

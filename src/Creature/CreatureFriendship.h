@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureLearning.h"
 
@@ -35,7 +36,23 @@ enum class RequestKind : uint8_t
 	/// To be shown something: a miracle, its home or its citadel
 	BeShown,
 	BeFriends,
+	/// In Creature Isle, to take food. A creature that is free always agrees.
+	TakeFood,
 };
+
+/// The rules of friendship that change with the edition
+struct FriendRule
+{
+	/// In Creature Isle, a creature agrees to be friends only when neither creature copies its player and neither has a
+	/// problem of the body. A creature then also does not want to be friends with such a creature.
+	bool bothMustBeWell {false};
+	/// In Creature Isle, a creature does not miss a friend that it sees
+	bool seenIsNotMissed {false};
+};
+/// The rule of a game
+[[nodiscard]] FriendRule FriendRuleOf(edition::Edition game);
+/// Whether a desire is about a creature as a friend: to be friends, to tell it something, to teach it or to miss it
+[[nodiscard]] bool IsAboutAFriend(creature_desires::Desire desire);
 
 /// What the asked creature is free for, before the kind of request counts
 enum class Availability : uint8_t
@@ -98,6 +115,8 @@ struct AnswerFacts
 	/// After any action that a script or the hand forced on a creature, every free creature agrees to play, to be
 	/// friends and to be shown something, until the land changes
 	bool alwaysAgree {false};
+	/// A rule of the game about the two creatures stops a friendship between them now
+	bool cannotBeFriends {false};
 	/// The height of the asked creature divided by the height of the asker
 	float heightRatio {1.0f};
 	/// How much the asked creature wants a desire about the asker, from 0 to 1
@@ -106,7 +125,8 @@ struct AnswerFacts
 /// The answer of the asked creature. A creature that is not free refuses. To fight, it agrees only for a height near
 /// its own. Asked to play, it agrees when it wants to play or to be friends with the asker more than it fears it or is
 /// angry with it; asked to be friends or to be shown something, when it wants that more than it fears the asker or is
-/// angry with it. A desire counts only when it is worth more than the desires before it in that order and more than
+/// angry with it. When a rule of the game stops the friendship, the asked creature refuses to be friends and gives no
+/// explanation. A desire counts only when it is worth more than the desires before it in that order and more than
 /// nothing.
 [[nodiscard]] Answer AnswerOf(const AnswerFacts& facts);
 
@@ -171,6 +191,8 @@ constexpr float k_MissedNiceness = 0.4f;
 constexpr float k_MissedAttention = 0.4f;
 /// How much the creature misses its friends: the sum, for each creature it finds nice enough and that gives it too
 /// little attention, of one less that attention; kept from 0 to 1. Its own feeling for itself counts as the others do.
-[[nodiscard]] float MissedFriends(std::span<const creature_learning::CreatureAttitude> attitudes);
+/// When there is a sight test, a creature that it sees does not count.
+[[nodiscard]] float MissedFriends(std::span<const creature_learning::CreatureAttitude> attitudes,
+                                  const std::function<bool(uint32_t)>& sees = nullptr);
 
 } // namespace openblack::creature_friendship

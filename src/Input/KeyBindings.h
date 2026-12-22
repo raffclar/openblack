@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
@@ -22,6 +23,7 @@
 #include <SDL_scancode.h>
 
 #include "BindableActions.h"
+#include "Common/Edition.h"
 #include "Common/Platform.h"
 
 namespace openblack::input
@@ -93,13 +95,51 @@ struct KeyBinding
 	[[nodiscard]] bool operator==(const KeyBinding&) const = default;
 };
 
+/// The rows of the controls list of the base game
 inline constexpr size_t k_KeyBindingCount = 33;
-using KeyBindingTable = std::array<KeyBinding, k_KeyBindingCount>;
+/// The rows of the controls list of Creature Isle: the rows of the base game, then two of its own
+inline constexpr size_t k_IsleKeyBindingCount = 35;
+
+/// The rows of a controls list, in the order that the options screen shows them. Each edition has its own count of rows.
+class KeyBindingTable
+{
+public:
+	template <size_t Count>
+	    requires(Count <= k_IsleKeyBindingCount)
+	explicit constexpr KeyBindingTable(const std::array<KeyBinding, Count>& rows) noexcept
+	    : _count(Count)
+	{
+		std::ranges::copy(rows, _rows.begin());
+	}
+
+	[[nodiscard]] constexpr size_t size() const noexcept { return _count; }
+	[[nodiscard]] constexpr const KeyBinding* begin() const noexcept { return _rows.data(); }
+	[[nodiscard]] constexpr KeyBinding* begin() noexcept { return _rows.data(); }
+	[[nodiscard]] constexpr const KeyBinding* end() const noexcept { return begin() + _count; }
+	[[nodiscard]] constexpr KeyBinding* end() noexcept { return begin() + _count; }
+	// The two functions have the name that the standard containers use
+	[[nodiscard]] constexpr const KeyBinding& at(size_t row) const // NOLINT(readability-identifier-naming): a standard name
+	{
+		return _rows.at(row);
+	}
+	[[nodiscard]] constexpr KeyBinding& at(size_t row) // NOLINT(readability-identifier-naming): a standard name
+	{
+		return _rows.at(row);
+	}
+	[[nodiscard]] constexpr const KeyBinding& operator[](size_t row) const { return at(row); }
+	[[nodiscard]] constexpr KeyBinding& operator[](size_t row) { return at(row); }
+
+	[[nodiscard]] bool operator==(const KeyBindingTable&) const = default;
+
+private:
+	std::array<KeyBinding, k_IsleKeyBindingCount> _rows {};
+	size_t _count;
+};
 
 // clang-format off
 /// The game's defaults, in the order its options screen lists them. Where the game names the right Ctrl or Shift, it
 /// treats either side's key as the same one.
-inline constexpr KeyBindingTable k_DefaultKeyBindings {{
+inline constexpr KeyBindingTable k_DefaultKeyBindings {std::array<KeyBinding, k_KeyBindingCount> {{
 	{BindableActionMap::HELP,                   "Help",                        BindCategory::Interface, KeyChord {SDL_SCANCODE_F1},     MouseInput::None,         BindStatus::Implemented},
 	{BindableActionMap::MOVE,                   "Move",                        BindCategory::Hand,      std::nullopt,                   MouseInput::LeftButton,   BindStatus::Implemented},
 	{BindableActionMap::ACTION,                 "Action",                      BindCategory::Hand,      std::nullopt,                   MouseInput::RightButton,  BindStatus::Implemented},
@@ -133,7 +173,7 @@ inline constexpr KeyBindingTable k_DefaultKeyBindings {{
 	{BindableActionMap::QUICK_LOAD,             "Quick Load",                  BindCategory::Game,      KeyChord {SDL_SCANCODE_L, Modifier::Ctrl}, MouseInput::None, BindStatus::Implemented},
 	{BindableActionMap::PREVIOUS_LEASH,         "Previous Leash",              BindCategory::Creature,  KeyChord {SDL_SCANCODE_V},      MouseInput::None,         BindStatus::OwnedByLeashWork},
 	{BindableActionMap::NEXT_LEASH,             "Next Leash",                  BindCategory::Creature,  KeyChord {SDL_SCANCODE_B},      MouseInput::None,         BindStatus::OwnedByLeashWork},
-}};
+}}};
 // clang-format on
 
 // clang-format off
@@ -149,7 +189,7 @@ inline constexpr KeyBindingTable k_DefaultKeyBindings {{
 /// - Quick Save: Alt+S, not Ctrl+S, which saves the page.
 /// - Quick Load: Alt+L, not Ctrl+L, which goes to the address bar.
 /// All the other keys are the same as the game's defaults.
-inline constexpr KeyBindingTable k_WebDefaultKeyBindings {{
+inline constexpr KeyBindingTable k_WebDefaultKeyBindings {std::array<KeyBinding, k_KeyBindingCount> {{
 	{BindableActionMap::HELP,                   "Help",                        BindCategory::Interface, KeyChord {SDL_SCANCODE_H},      MouseInput::None,         BindStatus::Implemented},
 	{BindableActionMap::MOVE,                   "Move",                        BindCategory::Hand,      std::nullopt,                   MouseInput::LeftButton,   BindStatus::Implemented},
 	{BindableActionMap::ACTION,                 "Action",                      BindCategory::Hand,      std::nullopt,                   MouseInput::RightButton,  BindStatus::Implemented},
@@ -183,7 +223,7 @@ inline constexpr KeyBindingTable k_WebDefaultKeyBindings {{
 	{BindableActionMap::QUICK_LOAD,             "Quick Load",                  BindCategory::Game,      KeyChord {SDL_SCANCODE_L, Modifier::Alt} , MouseInput::None, BindStatus::Implemented},
 	{BindableActionMap::PREVIOUS_LEASH,         "Previous Leash",              BindCategory::Creature,  KeyChord {SDL_SCANCODE_V},      MouseInput::None,         BindStatus::OwnedByLeashWork},
 	{BindableActionMap::NEXT_LEASH,             "Next Leash",                  BindCategory::Creature,  KeyChord {SDL_SCANCODE_B},      MouseInput::None,         BindStatus::OwnedByLeashWork},
-}};
+}}};
 // clang-format on
 
 /// The defaults for a mouse that has no wheel. Zoom In and Zoom Out get no mouse input, and Tilt/Rotate Around Mouse On
@@ -208,11 +248,45 @@ inline constexpr KeyBindingTable k_WebDefaultKeyBindings {{
 inline constexpr KeyBindingTable k_NoWheelDefaultKeyBindings = WithoutWheel(k_DefaultKeyBindings);
 inline constexpr KeyBindingTable k_WebNoWheelDefaultKeyBindings = WithoutWheel(k_WebDefaultKeyBindings);
 
-/// The default key bindings of the platform: the game's defaults on the desktop, and the web defaults in a web browser.
-/// When the mouse has no wheel, the defaults for a mouse with no wheel apply.
-[[nodiscard]] constexpr const KeyBindingTable& DefaultKeyBindings(Platform platform = k_Platform,
-                                                                  bool mouseHasWheel = true) noexcept
+/// The defaults of Creature Isle: the defaults of the base game, then the two rows that only Creature Isle has
+[[nodiscard]] constexpr KeyBindingTable WithIsleRows(const KeyBindingTable& base, SDL_Scancode screenshotKey) noexcept
 {
+	std::array<KeyBinding, k_IsleKeyBindingCount> rows {};
+	std::ranges::copy(base, rows.begin());
+	rows[k_KeyBindingCount] = {
+	    .action = BindableActionMap::ZOOM_TO_TYKE,
+	    .name = "Zoom To Tyke",
+	    .category = BindCategory::Creature,
+	    .key = KeyChord {SDL_SCANCODE_C, Modifier::Shift},
+	};
+	rows[k_KeyBindingCount + 1] = {
+	    .action = BindableActionMap::CREATURE_SCREENSHOT,
+	    .name = "Take A Creature Screenshot",
+	    .category = BindCategory::Creature,
+	    .key = KeyChord {screenshotKey},
+	};
+	return KeyBindingTable(rows);
+}
+
+inline constexpr KeyBindingTable k_IsleDefaultKeyBindings = WithIsleRows(k_DefaultKeyBindings, SDL_SCANCODE_I);
+/// In a web browser, the library already has the I key, so the picture of the creature has the X key
+inline constexpr KeyBindingTable k_IsleWebDefaultKeyBindings = WithIsleRows(k_WebDefaultKeyBindings, SDL_SCANCODE_X);
+inline constexpr KeyBindingTable k_IsleNoWheelDefaultKeyBindings = WithoutWheel(k_IsleDefaultKeyBindings);
+inline constexpr KeyBindingTable k_IsleWebNoWheelDefaultKeyBindings = WithoutWheel(k_IsleWebDefaultKeyBindings);
+
+/// The default key bindings of the platform: the game's defaults on the desktop, and the web defaults in a web browser.
+/// When the mouse has no wheel, the defaults for a mouse with no wheel apply. Each edition has its own defaults.
+[[nodiscard]] constexpr const KeyBindingTable& DefaultKeyBindings(Platform platform = k_Platform, bool mouseHasWheel = true,
+                                                                  edition::Edition edition = edition::Edition::Base) noexcept
+{
+	if (edition == edition::Edition::CreatureIsle)
+	{
+		if (platform == Platform::Web)
+		{
+			return mouseHasWheel ? k_IsleWebDefaultKeyBindings : k_IsleWebNoWheelDefaultKeyBindings;
+		}
+		return mouseHasWheel ? k_IsleDefaultKeyBindings : k_IsleNoWheelDefaultKeyBindings;
+	}
 	if (platform == Platform::Web)
 	{
 		return mouseHasWheel ? k_WebDefaultKeyBindings : k_WebNoWheelDefaultKeyBindings;

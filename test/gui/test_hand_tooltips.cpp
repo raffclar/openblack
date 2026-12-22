@@ -109,6 +109,13 @@ TEST(HandToolTips, TapsAndScrolls)
 	EXPECT_EQ(TapOffer(TapKind::Open).action, ToolTipAction::Apply);
 	EXPECT_EQ(ScrollOffer(false).index, k_Activate);
 	EXPECT_EQ(ScrollOffer(true).index, k_Reminder);
+	// In Creature Isle, the kind of scroll has a text. The scroll shows it until the script starts the scroll.
+	constexpr uint32_t k_FirstIsleText = 3707;
+	constexpr uint32_t k_SwapCreatureText = 3869;
+	EXPECT_EQ(ScrollOffer(false, k_SwapCreatureText, k_FirstIsleText).index, 162u);
+	EXPECT_EQ(ScrollOffer(true, k_SwapCreatureText, k_FirstIsleText).index, k_Reminder);
+	// A number that is not the text of a tooltip shows "Activate"
+	EXPECT_EQ(ScrollOffer(false, 0, k_FirstIsleText).index, k_Activate);
 }
 
 TEST(HandToolTips, HoldingAThingTheHandOffersToDropOrPlantItThenToThrowIt)
@@ -275,6 +282,10 @@ TEST(HandToolTips, AGlobeNamesItsMiracleOrElseItsSeed)
 	EXPECT_EQ(GlobeOffer(false, k_MiracleText, k_SeedText)->index, 50U);
 	// A text outside the tooltips gives no tooltip
 	EXPECT_FALSE(GlobeOffer(true, 0, k_SeedText).has_value());
+	// In Creature Isle, the tooltips start at another number. The number of "Fast Miracle" gives its own tooltip.
+	constexpr uint32_t k_FirstIsleText = 3707;
+	constexpr uint32_t k_FastMiracleText = 3868;
+	EXPECT_EQ(GlobeOffer(true, k_FastMiracleText, k_SeedText, k_FirstIsleText)->index, 161U);
 }
 
 TEST(HandToolTips, TheTipBubbleOffersToScrollItsWordsUpAndDown)

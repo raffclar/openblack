@@ -59,12 +59,12 @@ void EndHandInterfaceLock()
 
 void CinematicDirectorSystem::FadeTo(uint8_t red, uint8_t green, uint8_t blue, int8_t seconds)
 {
-	_fade.FadeTo(red, green, blue, seconds);
+	_fade.FadeTo(red, green, blue, seconds, _fadeRules);
 }
 
 void CinematicDirectorSystem::FadeBackToNormal(int8_t seconds)
 {
-	_fade.FadeBackToNormal(seconds);
+	_fade.FadeBackToNormal(seconds, _fadeRules);
 }
 
 void CinematicDirectorSystem::StartStory()

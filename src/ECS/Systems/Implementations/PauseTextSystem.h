@@ -26,6 +26,10 @@ namespace openblack::ecs::systems
 class PauseTextSystem final: public PauseTextSystemInterface
 {
 public:
+	explicit PauseTextSystem(gui::pause_text::LetterRules letterRules = {})
+	    : _letterRules(letterRules)
+	{
+	}
 	void SetInterface(const TempleScreenInterface* interface) override { _interface = interface; }
 	void Update(const gui::pause_text::Situation& situation, uint32_t milliseconds) override;
 	[[nodiscard]] std::optional<gui::pause_text::Shown> GetShown() const override { return _shown; }
@@ -33,6 +37,7 @@ public:
 	[[nodiscard]] const graphics::Texture2D* GetTextTexture() const override;
 
 private:
+	gui::pause_text::LetterRules _letterRules;
 	const TempleScreenInterface* _interface {nullptr};
 	gui::pause_text::Fader _fader;
 	std::optional<gui::pause_text::Shown> _shown;

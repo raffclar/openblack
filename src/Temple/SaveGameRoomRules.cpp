@@ -179,7 +179,9 @@ std::optional<save_game_room::PictureToolTip> save_game_room::PictureToolTipOf(c
 }
 
 std::optional<save_game_room::CloseLookWords> save_game_room::CloseLookWordsOf(uint32_t slot, std::optional<SaveWords> save,
-                                                                               uint32_t landNumber, const HelpTextFn& helpText)
+                                                                               uint32_t landNumber,
+                                                                               std::span<const uint32_t, k_LabelSlots> labels,
+                                                                               const HelpTextFn& helpText)
 {
 	if (save.has_value())
 	{
@@ -189,7 +191,7 @@ std::optional<save_game_room::CloseLookWords> save_game_room::CloseLookWordsOf(u
 	{
 		return std::nullopt;
 	}
-	const auto label = helpText(k_LabelTexts.at(slot - k_FirstLabelSlot));
+	const auto label = helpText(labels[slot - k_FirstLabelSlot]);
 	return CloseLookWords {.title = std::nullopt,
 	                       .details = openblack::fixed_format::WithNumber(label, static_cast<double>(landNumber))};
 }

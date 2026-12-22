@@ -190,6 +190,25 @@ void creature_mind_model::LearnSpread(Learnt& learnt, TreeKind kind, Desire desi
 	}
 }
 
+void creature_mind_model::TakeLessonsOf(Learnt& tyke, const Learnt& master,
+                                        const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed)
+{
+	constexpr auto k_Whole = static_cast<size_t>(TreeKind::Activity);
+	constexpr auto k_ActOn = static_cast<size_t>(TreeKind::ActOn);
+	for (size_t d = 0; d < k_DesireCount; ++d)
+	{
+		auto& episodes = tyke.episodes.at(k_Whole).at(d);
+		for (const auto kind : {k_Whole, k_ActOn})
+		{
+			for (const auto& episode : master.episodes.at(kind).at(d))
+			{
+				creature_tree::AddEpisode(episodes, episode);
+			}
+		}
+		tyke.trees.at(k_Whole).at(d) = creature_tree::Build(episodes, allowed.at(d));
+	}
+}
+
 void creature_mind_model::RebuildTrees(Learnt& learnt,
                                        const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed)
 {

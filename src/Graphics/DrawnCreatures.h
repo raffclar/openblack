@@ -23,6 +23,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Creature/CreatureMarkLooks.h"
 #include "Creature/TattooMenu.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureHair.h"
@@ -105,6 +106,10 @@ struct DrawnCreatures
 		std::optional<glm::vec3> position;
 		/// In Creature Isle, the layers of the creature spells over the body, in the order of the draw
 		std::vector<SpellLayer> spellLayers;
+		/// In Creature Isle, the matrix of the gold band of the Brotherhood, when the creature shows it
+		std::optional<glm::mat4> band;
+		/// In Creature Isle, the lights of the mark of a fighter, on the hands and behind them
+		std::vector<creature_mark_looks::Light> handLights;
 		/// What the game knows when it decides to mirror the body in the sea, except the height over the water. It is
 		/// empty when the game cannot mirror the body.
 		std::optional<creature_reflection::Situation> mirror;
