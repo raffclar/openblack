@@ -14,6 +14,8 @@
 #include <map>
 #include <optional>
 
+#include "Common/Edition.h"
+
 /// The rules for the things that a creature eats from (a field, the storage pit of a town, a tree), for the handful that
 /// it takes from them, for the decrease of its hunger after a meal, and for the counts of its meals.
 namespace openblack::creature_meals
@@ -35,6 +37,23 @@ constexpr float k_ThingsPerSize = 15.0f;
 /// store of food of the thing. A field and a tree have no store of food, thus a handful from them holds no food.
 constexpr float k_HandfulPerSize = 1000.0f;
 [[nodiscard]] uint32_t HandfulAmount(float size, uint32_t thingHolds);
+
+/// In Creature Isle, each new handful gets 100 more food after the limit of the store. Thus a handful from a field or a
+/// tree holds food, and the creature does not bring it up. The base game adds no food.
+[[nodiscard]] constexpr uint32_t HandfulExtraFood(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return 0;
+	case edition::Edition::CreatureIsle:
+		return 100;
+	}
+	return 0;
+}
+/// The amount of a handful after the extra food. A handful with a maximum holds its maximum when the sum is more than
+/// the maximum, also when the handful already held more. No extra food changes nothing.
+[[nodiscard]] uint32_t HandfulWithExtraFood(uint32_t amount, uint32_t extra, uint32_t maximum, bool capped);
 
 /// Where a new handful of a creature comes from
 enum class HandfulFrom

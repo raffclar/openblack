@@ -131,6 +131,22 @@ TEST(CreatureEatFromStores, AHandfulHoldsNoMoreThanTheThingHasInStore)
 	EXPECT_EQ(meals::HandfulAmount(1.0f, 0), 0u);
 }
 
+// In Creature Isle, each new handful gets 100 more food after the limit of the store. The base game adds none. A
+// handful with a maximum holds its maximum when the sum is more, also when it already held more.
+TEST(CreatureEatFromStores, InCreatureIsleAHandfulGetsExtraFood)
+{
+	EXPECT_EQ(meals::HandfulExtraFood(edition::Edition::Base), 0u);
+	EXPECT_EQ(meals::HandfulExtraFood(edition::Edition::CreatureIsle), 100u);
+	// A handful from a field holds no food before the extra food
+	EXPECT_EQ(meals::HandfulWithExtraFood(0, 100, 600, false), 100u);
+	EXPECT_EQ(meals::HandfulWithExtraFood(0, 100, 600, true), 100u);
+	EXPECT_EQ(meals::HandfulWithExtraFood(550, 100, 600, true), 600u);
+	EXPECT_EQ(meals::HandfulWithExtraFood(1000, 100, 600, true), 600u);
+	EXPECT_EQ(meals::HandfulWithExtraFood(1000, 100, 600, false), 1100u);
+	// No extra food changes nothing, also above the maximum
+	EXPECT_EQ(meals::HandfulWithExtraFood(1000, 0, 600, true), 1000u);
+}
+
 // A new handful uses the size that the body of the creature shows. A handful from a thing is 3.75 times that size,
 // and food from the sea is 1.5 times that size. In the pen of its temple a young creature shows a smaller size, so its
 // handful is smaller and holds less food.
