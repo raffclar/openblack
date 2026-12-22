@@ -490,6 +490,34 @@ TEST(InspectorAudio, SoundsWithoutAPlaceShowWithTheirNames)
 	EXPECT_FALSE(unplaced["items"][0].contains("position"));
 }
 
+TEST(InspectorAudio, RecentRequestsShowTheShortSoundsAndWhyNot)
+{
+	ecs::Registry registry;
+	audio::SoundStartLog log;
+	log.Record(7, 2, std::nullopt, {});
+	log.Record(8, 3, glm::vec3(1.0f, 2.0f, 3.0f), "too far");
+
+	Inspector inspector;
+	inspector.Add(MakeAudioProvider(
+	    {.world = {.registry = [&registry]() -> const ecs::Registry* { return &registry; },
+	               .info = []() -> const InfoConstants* { return nullptr; }},
+	     .soundName = [](entt::id_type id) -> std::string { return id == 2 ? "InGame.sad/222 FightOver_01.wav" : ""; },
+	     .recentStarts = [&log](uint64_t after) { return log.After(after); }}));
+	const auto recent = Ask(inspector, R"({"query": "audio.recent"})");
+	ASSERT_EQ(recent["total"], 2);
+	EXPECT_EQ(recent["items"][0]["serial"], 1);
+	EXPECT_EQ(recent["items"][0]["turn"], 7);
+	EXPECT_EQ(recent["items"][0]["name"], "InGame.sad/222 FightOver_01.wav");
+	EXPECT_EQ(recent["items"][0]["started"], true);
+	EXPECT_FALSE(recent["items"][0].contains("position"));
+	EXPECT_EQ(recent["items"][1]["started"], false);
+	EXPECT_EQ(recent["items"][1]["why_not"], "too far");
+	EXPECT_EQ(recent["items"][1]["position"], Json::array({1.0, 2.0, 3.0}));
+	const auto newer = Ask(inspector, R"({"query": "audio.recent", "params": {"after": 1}})");
+	ASSERT_EQ(newer["total"], 1);
+	EXPECT_EQ(newer["items"][0]["serial"], 2);
+}
+
 TEST(InspectorParticles, EmittersByOwner)
 {
 	std::vector<ParticleEffectInfo> effects(3);

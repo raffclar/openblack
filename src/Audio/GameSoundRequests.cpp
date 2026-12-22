@@ -562,4 +562,10 @@ const ecs::Registry* GameSoundRequests::GetEmitters()
 	return audio != nullptr ? audio->Emitters() : nullptr;
 }
 
+std::vector<SoundStart> GameSoundRequests::GetRecentStarts(uint64_t after)
+{
+	auto* const audio = Manager();
+	return audio != nullptr ? audio->RecentStarts(after) : std::vector<SoundStart> {};
+}
+
 } // namespace openblack::audio

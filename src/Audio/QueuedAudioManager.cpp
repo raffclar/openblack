@@ -117,6 +117,12 @@ ecs::Registry* QueuedAudioManager::Emitters()
 	return _audio->Emitters();
 }
 
+std::vector<SoundStart> QueuedAudioManager::RecentStarts(uint64_t after)
+{
+	Direct("RecentStarts");
+	return _audio->RecentStarts(after);
+}
+
 entt::entity QueuedAudioManager::CreateEmitter(entt::id_type id, std::optional<glm::vec3> worldPosition, PlayType playType,
                                                entt::entity owner)
 {

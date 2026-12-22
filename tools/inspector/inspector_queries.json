@@ -1322,6 +1322,18 @@
   "query": "audio.unplaced"
  },
  {
+  "description": "The last requests to start a sound, oldest first, also the short sounds that have stopped and the requests that did not start (why_not tells why). Give after: the serial of the last request that you saw, to get only the newer ones",
+  "kind": "list",
+  "parameters": [
+   {
+    "description": "Only the requests with a larger serial (0 by default)",
+    "name": "after",
+    "type": "integer"
+   }
+  ],
+  "query": "audio.recent"
+ },
+ {
   "description": "A debug tool, not a rule of the game: the game acts as if the machine lost its sound device (lost true), or has it again (lost false); answers whether the device counts as lost",
   "kind": "object",
   "parameters": [

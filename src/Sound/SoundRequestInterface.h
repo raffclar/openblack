@@ -30,6 +30,7 @@
 #include "Sound/ScriptSoundEffect.h"
 #include "Sound/SoundGroup.h"
 #include "Sound/SoundId.h"
+#include "Sound/SoundStartLog.h"
 #include "Sound/VoiceOwner.h"
 
 namespace openblack::pack
@@ -263,6 +264,9 @@ public:
 	virtual void SimulateDeviceLoss(bool lost) = 0;
 	/// The registry of the audio's emitters, null when the audio has none
 	[[nodiscard]] virtual const ecs::Registry* GetEmitters() = 0;
+	/// The last requests to start a sound with a number larger than this number, oldest first, for the tools. None
+	/// when the audio plays no sound.
+	[[nodiscard]] virtual std::vector<SoundStart> GetRecentStarts(uint64_t /*after*/) { return {}; }
 };
 
 } // namespace openblack::audio

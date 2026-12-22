@@ -69,6 +69,7 @@ public:
 	void DestroyEmitter(entt::entity emitter) override;
 	void ForgetSavedEmitters() override;
 	[[nodiscard]] ecs::Registry* Emitters() override { return &_emitters; }
+	[[nodiscard]] std::vector<SoundStart> RecentStarts(uint64_t after) override { return _starts.After(after); }
 	entt::entity CreateEmitter(entt::id_type id, std::optional<glm::vec3> worldPosition, PlayType playType,
 	                           entt::entity owner) override;
 	entt::entity CreateOwnSoundEmitter(entt::id_type id, std::optional<glm::vec3> worldPosition, PlayType playType) override;
@@ -254,6 +255,8 @@ private:
 	/// The entities of the sounds, apart from the world's
 	/// The emitters have no model, thus the renderer does not draw them
 	ecs::Registry _emitters {ecs::Registry::Drawn::No};
+	/// The last requests to start a sound, for the tools
+	SoundStartLog _starts;
 };
 
 } // namespace openblack::audio
