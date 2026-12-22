@@ -278,6 +278,15 @@ TEST(ComputerSettingsSystem, AChangeIsWrittenAndReadAtTheNextStart)
 	EXPECT_NE(ReadText(file).find("\"note\": 1"), std::string::npos);
 }
 
+TEST(ComputerSettingsSystem, TheFirstWriteMakesTheFolder)
+{
+	const TempFolder folder("first_start");
+	const auto file = folder.Path() / "profiles" / "settings.json";
+	ecs::systems::ComputerSettingsSystem system(file);
+	system.Keep({.creatureIslePlayCount = 1});
+	EXPECT_EQ(ecs::systems::ComputerSettingsSystem(file).GetSettings().creatureIslePlayCount, 1);
+}
+
 TEST(ComputerSettingsSystem, NothingNewWritesNothing)
 {
 	const TempFolder folder("unchanged");
@@ -340,6 +349,19 @@ TEST(ComputerSettings, TheSettingOfTheQuestionsOfTheStaffIsAWholeNumber)
 	EXPECT_FALSE(Parse(R"({"ignore_special": 4294967296})").settings.ignoreSpecial.has_value());
 	// The value stays when the game writes the file again
 	const auto written = Parse(Update(R"({"ignore_special": 5})", Settings {.detailLevel = 2}));
+	EXPECT_EQ(written.settings.ignoreSpecial, 5u);
+}
+
+TEST(ComputerSettings, TheCountOfThePlaysOfCreatureIsleIsAWholeNumberThatTheGameWrites)
+{
+	EXPECT_FALSE(Parse("{}").settings.creatureIslePlayCount.has_value());
+	const auto [settings, problems] = Parse(R"({"creature_isle_play_count": 4})");
+	EXPECT_TRUE(problems.empty());
+	EXPECT_EQ(settings.creatureIslePlayCount, 4u);
+	EXPECT_FALSE(Parse(R"({"creature_isle_play_count": -1})").settings.creatureIslePlayCount.has_value());
+	// The game writes the new count and keeps the other values
+	const auto written = Parse(Update(R"({"ignore_special": 5})", Settings {.creatureIslePlayCount = 5}));
+	EXPECT_EQ(written.settings.creatureIslePlayCount, 5u);
 	EXPECT_EQ(written.settings.ignoreSpecial, 5u);
 }
 

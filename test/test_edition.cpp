@@ -61,7 +61,6 @@ TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 	                                                            .questFolder = "CreatureIsles",
 	                                                            .startupCommand = true,
 	                                                            .startQuestion = false,
-	                                                            .films = false,
 	                                                            .shownVersion = 100}));
 }
 

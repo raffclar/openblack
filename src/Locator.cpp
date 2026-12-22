@@ -905,7 +905,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::tattooEditorSystem::emplace<TattooEditorSystem>();
 	Locator::tattooMenuSystem::emplace<TattooMenuSystem>();
 	Locator::filmCreatureSystem::emplace<FilmCreatureSystem>();
-	Locator::cinematicDirectorSystem::emplace<CinematicDirectorSystem>();
+	Locator::cinematicDirectorSystem::emplace<CinematicDirectorSystem>(gui::ScriptFadeRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::scriptControlSystem::emplace<ScriptControlSystem>();
 	Locator::dialogueControlSystem::emplace<DialogueControlSystem>();
 	Locator::helpSpeechSystem::emplace<HelpSpeechSystem>();
