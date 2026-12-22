@@ -85,6 +85,7 @@ public:
 	[[nodiscard]] bool DesiresChanged(entt::entity town) const override;
 	void ClaimTown(entt::entity town, PlayerNames player) override;
 	void BuildingLeft(entt::entity town) override;
+	void Remove(entt::entity town) override;
 	std::optional<TemporaryStore> TemporaryStorePile(entt::entity town, const map_coords::MapCoords& from,
 	                                                 ResourceType type) override;
 	void SetStoragePit(entt::entity town, entt::entity pit) override;

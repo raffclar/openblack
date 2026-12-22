@@ -1232,6 +1232,12 @@ void world_objects::Remove(entt::entity object)
 	{
 		Locator::fireSystem::value().Forget(object);
 	}
+	// A town that goes, for example when a script lets go of a town that it made, does the full removal of a town
+	if (registry.AllOf<Town>(object) && Locator::townSystem::has_value())
+	{
+		Locator::townSystem::value().Remove(object);
+		return;
+	}
 	// A puzzle game that goes leaves its pieces with no puzzle
 	if (registry.AllOf<PuzzleGame>(object) && Locator::puzzleGameSystem::has_value())
 	{

@@ -37,6 +37,7 @@
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "ECS/TownCensus.h"
+#include "ECS/WorldObjects.h"
 #include "Enums.h"
 #include "Locator.h"
 
@@ -493,4 +494,20 @@ TEST_F(IsleScriptFlockAttach, OnlyBuildingAttachedToItsOwnTownRemovesTheTownAndK
 	EXPECT_FALSE(registry.Valid(town));
 	EXPECT_FALSE(registry.Context().towns.contains(5));
 	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, ecs::components::k_NoTown);
+}
+
+TEST_F(IsleScriptFlockAttach, TownThatGoesFromTheWorldGoesWithItsBuildingsInIt)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	Locator::townSystem::emplace<ecs::systems::TownSystem>();
+	const auto town = CreateTown(6);
+	const auto building = CreateBuilding(town);
+
+	ecs::world_objects::Remove(town);
+
+	EXPECT_FALSE(registry.Valid(town));
+	EXPECT_FALSE(registry.Context().towns.contains(6));
+	// The building stays and keeps the number of the town that went
+	ASSERT_TRUE(registry.Valid(building));
+	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, 6u);
 }
