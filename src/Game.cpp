@@ -800,6 +800,8 @@ bool Game::Initialize() noexcept
 			// At each key that goes down, a repeat of a held key too, the game finds again whether a box has the keyboard
 			if (event.type == SDL_KEYDOWN)
 			{
+				// The scripts see each key that goes down, also a key that a box, a video or the menu takes
+				Locator::gameActionSystem::value().HoldKey(static_cast<int>(event.key.keysym.scancode));
 				Locator::gameActionSystem::value().BoxKeyDown(Locator::gameInterface::has_value() &&
 				                                              Locator::gameInterface::value().BoxTakesKeyboard());
 			}

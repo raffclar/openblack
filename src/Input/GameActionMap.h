@@ -119,6 +119,7 @@ public:
 	void Frame() final;
 	void ProcessEvent(const SDL_Event& event) final;
 	[[nodiscard]] bool IsKeyHeld(int scancode) const final;
+	void HoldKey(int scancode) final;
 	[[nodiscard]] bool WheelTurned() const final { return _wheelTurned; }
 	[[nodiscard]] uint32_t GetHeldMouseButtons() const final { return PointerState(nullptr); }
 	[[nodiscard]] bool WaitedMousePress(BindableActionMap action) const final;

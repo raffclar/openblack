@@ -1344,6 +1344,14 @@ bool GameActionMap::IsKeyHeld(int scancode) const
 	return scancode >= 0 && static_cast<size_t>(scancode) < _heldKeys.size() && _heldKeys.test(static_cast<size_t>(scancode));
 }
 
+void GameActionMap::HoldKey(int scancode)
+{
+	if (scancode >= 0 && static_cast<size_t>(scancode) < _heldKeys.size())
+	{
+		_heldKeys.set(static_cast<size_t>(scancode));
+	}
+}
+
 void GameActionMap::ProcessEvent(const SDL_Event& event)
 {
 	if (event.type == SDL_MOUSEMOTION && IsDeskMouseEvent(event))

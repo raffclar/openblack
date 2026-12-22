@@ -383,6 +383,12 @@ TEST(StreetLanternRules, NoLanternWithinHalfAMetreOfAStatic)
 	EXPECT_FALSE(ecs::street_lanterns::Refused(k_At, {}));
 }
 
+TEST(StreetLanternRules, InCreatureIsleOnlyALanternOfTheSameRowKeepsALanternAway)
+{
+	EXPECT_EQ(ecs::street_lanterns::KeepersOf(edition::Edition::Base), ecs::street_lanterns::Keepers::All);
+	EXPECT_EQ(ecs::street_lanterns::KeepersOf(edition::Edition::CreatureIsle), ecs::street_lanterns::Keepers::SameRow);
+}
+
 TEST_F(EffectReceivers, OnlyTheHelpReadsTheRowOfTheVortex)
 {
 	auto& registry = Locator::entitiesRegistry::value();

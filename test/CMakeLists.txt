@@ -244,6 +244,12 @@ openblack_setup_and_add_test(test_script_name_lists test_script_name_lists.cpp)
 openblack_setup_and_add_test(test_script_highlights test_script_highlights.cpp)
 openblack_setup_and_add_test(test_isle_native_rules test_isle_native_rules.cpp)
 openblack_setup_and_add_test(test_isle_cannon test_isle_cannon.cpp)
+openblack_setup_and_add_test(
+  test_isle_cannon_overlay test_isle_cannon_overlay.cpp
+)
+openblack_setup_and_add_test(
+  test_isle_script_lights test_isle_script_lights.cpp
+)
 openblack_setup_and_add_test(test_hand_hold_pose test_hand_hold_pose.cpp)
 openblack_setup_and_add_test(test_tribal_power_spin test_tribal_power_spin.cpp)
 openblack_setup_and_add_test(

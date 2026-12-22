@@ -53,6 +53,8 @@ TEST(HandVisibility, TheHandComesBackWhenTheOnlineFrontEndCloses)
 {
 	// The game starts on its land, with the hand out
 	EXPECT_TRUE(IsShown({.dialogOpen = false, .interfaceActive = true, .onlineFrontEnd = false}));
+	// The cannon view of Creature Isle has no hand
+	EXPECT_FALSE(IsShown({.cannonView = true}));
 }
 
 TEST(FrontEndPointer, ABoxTakesTheMouseForAllTheTimeThatItShows)

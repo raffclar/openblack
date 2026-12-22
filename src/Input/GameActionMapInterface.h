@@ -237,6 +237,9 @@ public:
 	[[nodiscard]] virtual uint16_t ScriptedModifiers() const { return 0; }
 	/// Whether a key is held, by its SDL scancode: it went down and its key-up has not come
 	[[nodiscard]] virtual bool IsKeyHeld([[maybe_unused]] int scancode) const { return false; }
+	/// A key went down. The scripts see the key as held also when the game takes the key before the action map, as the game
+	/// does with Escape in play. The key up comes to the action map as usual.
+	virtual void HoldKey([[maybe_unused]] int scancode) {}
 	/// Whether the mouse's wheel has turned since the game started
 	[[nodiscard]] virtual bool WheelTurned() const { return false; }
 	/// The mouse buttons that are down now, as SDL button masks, also while a dialog takes the mouse's events

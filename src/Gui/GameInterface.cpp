@@ -33,6 +33,7 @@
 #include "Audio/AudioManagerInterface.h"
 #include "Camera/Camera.h"
 #include "Camera/CameraDrag.h"
+#include "Camera/CannonAim.h"
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/FixedFormat.h"
@@ -74,6 +75,7 @@
 #include "Graphics/Texture2D.h"
 #include "Graphics/VideoOverlay.h"
 #include "Graphics/ZSort.h"
+#include "Gui/CannonOverlay.h"
 #include "Gui/ChatControlsRules.h"
 #include "Gui/CinemaBars.h"
 #include "Gui/CinemaHides.h"
@@ -2440,6 +2442,7 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 			_textInputArea = screenArea;
 		}
 	}
+	DrawCannonOverlay(resolution, milliseconds);
 	// A video on a screen wider than its picture has black bars at its sides, which go with the cinema bars
 	const auto sides = static_cast<float>(DrawVideo(resolution));
 	// The scripts' fade covers the picture between the cinema bars, which are black
@@ -2584,6 +2587,64 @@ void GameInterface::DrawIsleClock(glm::u16vec2 resolution)
 		const auto text = std::u16string_view(&glyph.character, 1);
 		_painter.DrawString(glyph.at + glm::vec2(layout->shadowOffset), text, glyph.size, toColour(layout->shadowColour));
 		_painter.DrawString(glyph.at, text, glyph.size, toColour(layout->colour));
+	}
+}
+
+void GameInterface::DrawCannonOverlay(glm::u16vec2 resolution, uint32_t milliseconds)
+{
+	const auto last = std::exchange(_lastCannonTicks, milliseconds);
+	if (!Locator::scriptControlSystem::has_value() || !Locator::camera::has_value() ||
+	    (Locator::temple::has_value() && Locator::temple::value().Active()))
+	{
+		return;
+	}
+	auto& camera = Locator::camera::value();
+	const auto* script = Locator::scriptControlSystem::value().GetScriptCamera(camera);
+	const auto aim = script != nullptr ? script->GetCannonAim() : std::nullopt;
+	const float seconds = static_cast<float>(milliseconds - last.value_or(milliseconds)) / 1000.0f;
+	_cannonShown = cannon_overlay::StepShown(_cannonShown, aim.has_value(), seconds);
+	if (_cannonShown <= 0.0f)
+	{
+		return;
+	}
+	if (aim.has_value())
+	{
+		_cannonStrength = aim->strength;
+	}
+	const auto view = openblack::script_camera::HeadingAndPitchFromPoints(camera.GetOrigin(), camera.GetFocus());
+	const auto layout =
+	    cannon_overlay::Lay(glm::ivec2(resolution), {.shown = _cannonShown,
+	                                                 .strength = _cannonStrength,
+	                                                 .heading = openblack::cannon_aim::WrapAngle(view.heading),
+	                                                 .pitch = openblack::cannon_aim::WrapAngle(view.pitch),
+	                                                 .cinemaBars = Locator::cinematicDirectorSystem::has_value() &&
+	                                                               Locator::cinematicDirectorSystem::value().IsWideScreenOn()});
+	const auto black = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+	for (const auto& shape : layout.surround)
+	{
+		_canvas.DrawShape(shape, {black, black, black, black});
+	}
+	if (layout.pieces.empty())
+	{
+		return;
+	}
+	const float alpha = static_cast<float>(layout.alpha) / 255.0f;
+	for (const auto& line : layout.cross)
+	{
+		_canvas.DrawLine(line.from, line.to, {0.0f, 0.0f, 0.0f, alpha});
+	}
+	if (!_cannonPicture)
+	{
+		_cannonPicture = LoadTexture("cannon", graphics::Wrapping::Repeat);
+	}
+	if (_cannonPicture)
+	{
+		const auto white = glm::vec4(1.0f, 1.0f, 1.0f, alpha);
+		const Canvas::CornersScope corners(_canvas, screen_pixels::Corners::BoxDraw);
+		for (const auto& piece : layout.pieces)
+		{
+			_canvas.DrawShape(piece.corners, piece.uvs, {white, white, white, white}, _cannonPicture.get());
+		}
 	}
 }
 

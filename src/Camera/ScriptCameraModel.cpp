@@ -141,6 +141,12 @@ float script_camera::FollowSeconds(float secondsSinceBegun, float zoomTimeScale)
 	return seconds * zoomTimeScale;
 }
 
+glm::vec3 script_camera::VelocityOfTurn(const glm::vec3& turnStart, const glm::vec3& now)
+{
+	constexpr float k_TurnsPerSecond = 10.0f;
+	return (now - turnStart) * k_TurnsPerSecond;
+}
+
 float script_camera::TurnTowardVelocity(float heading, const glm::vec3& velocity, int32_t frameMilliseconds, float& pitch)
 {
 	const float speed = std::sqrt((velocity.x * velocity.x) + (velocity.y * velocity.y) + (velocity.z * velocity.z));
