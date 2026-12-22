@@ -250,6 +250,13 @@ entt::entity MagicSystem::SpellEntity(const Spell& spell) const
 	return EntityRegistry().ToEntity(spell);
 }
 
+bool MagicSystem::ReactsToEvents(const Spell& spell) const
+{
+	const auto entity = SpellEntity(spell);
+	const auto& registry = EntityRegistry();
+	return !registry.Valid(entity) || !registry.AllOf<components::SpellWithoutEventReaction>(entity);
+}
+
 Spell* MagicSystem::FindSpell(entt::entity spell)
 {
 	auto& registry = EntityRegistry();
@@ -339,6 +346,10 @@ entt::entity MagicSystem::MakeSpell(MagicType type, const components::SpellCaste
 	spell.duration = cast.duration;
 	spell.magnitude = cast.magnitude;
 	spell.maxObjectsToCreate = cast.maxObjectsToCreate;
+	if (!cast.reactsToEvents)
+	{
+		registry.Assign<components::SpellWithoutEventReaction>(entity);
+	}
 	// The miracle keeps the map position where it was cast, and acts at the point of the world of that position
 	const auto point = _world.PointOf(place);
 	spell.place = place;

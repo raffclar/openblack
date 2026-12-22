@@ -506,8 +506,9 @@ void GameDeleteFire() // Creature Isle 465 GAME_DELETE_FIRE
 namespace
 {
 /// The work of SPELL_AT_THING after the values that only Creature Isle gives. The last magic type that the script may
-/// cast comes from the edition.
-void CastSpellAtThing(int lastMagic)
+/// cast comes from the edition. In Creature Isle, the script also tells whether the events of the miracle make a
+/// reaction of the living near it.
+void CastSpellAtThing(int lastMagic, bool reactsToEvents = true)
 {
 	const auto curl = Popf();
 	const auto duration = Popf();
@@ -534,8 +535,9 @@ void CastSpellAtThing(int lastMagic)
 	const auto type = static_cast<MagicType>(spell);
 	const auto& info = Locator::infoConstants::value();
 	// The miracle looks towards the map position of the thing
-	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants,
-	                                        ecs::thing_map_place::PointOf(registry, target), from, radius, duration, curl);
+	auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants,
+	                                  ecs::thing_map_place::PointOf(registry, target), from, radius, duration, curl);
+	cast.cast.reactsToEvents = reactsToEvents;
 	const auto seed = magic::FindFirstSpellSeedForMagicType(info, type);
 	const bool object = IsScriptObject(registry, target);
 	const bool onObject = object && seed.has_value() && magic::GetSpellSeedInfo(info, *seed).castOnObject != 0;
@@ -557,7 +559,7 @@ void CastSpellAtThing(int lastMagic)
 }
 
 /// The work of SPELL_AT_POS after the values that only Creature Isle gives
-void CastSpellAtPos(int lastMagic)
+void CastSpellAtPos(int lastMagic, bool reactsToEvents = true)
 {
 	const auto curl = Popf();
 	const auto duration = Popf();
@@ -575,8 +577,9 @@ void CastSpellAtPos(int lastMagic)
 	}
 	// The neutral player's miracle, spun by the script's curl
 	const auto type = static_cast<MagicType>(spell);
-	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(Locator::infoConstants::value(), type).initialChants,
-	                                        target, from, radius, duration, curl);
+	auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(Locator::infoConstants::value(), type).initialChants, target,
+	                                  from, radius, duration, curl);
+	cast.cast.reactsToEvents = reactsToEvents;
 	// The miracle keeps the map position of the point that the script gives
 	const auto entity = Locator::magicSystem::value().CastAtPoint(type, PlayerNames::NEUTRAL, target, cast.cast, cast.info);
 	if (entity == entt::null)
@@ -598,10 +601,10 @@ void SpellAtThing() // 195 SPELL_AT_THING
 
 void SpellAtThingOfIsle() // Creature Isle 188 SPELL_AT_THING
 {
-	// In Creature Isle, the script gives one more value on the top of the stack. The original Creature Isle keeps it with
-	// the cast, and a cast of a creature keeps 1 there. Its use is not known, so openblack does not use it.
-	static_cast<void>(Pop());
-	CastSpellAtThing(magic::k_LastIsleScriptMagicType);
+	// In Creature Isle, the script gives one more value on the top of the stack. When it is 0, the events of the miracle
+	// make no reaction of the living near it.
+	const bool reactsToEvents = Pop().intVal != 0;
+	CastSpellAtThing(magic::k_LastIsleScriptMagicType, reactsToEvents);
 }
 
 void SpellAtPos() // 196 SPELL_AT_POS
@@ -611,10 +614,10 @@ void SpellAtPos() // 196 SPELL_AT_POS
 
 void SpellAtPosOfIsle() // Creature Isle 189 SPELL_AT_POS
 {
-	// In Creature Isle, the script gives one more value on the top of the stack. The original Creature Isle keeps it with
-	// the cast. Its use is not known, so openblack does not use it.
-	static_cast<void>(Pop());
-	CastSpellAtPos(magic::k_LastIsleScriptMagicType);
+	// In Creature Isle, the script gives one more value on the top of the stack. When it is 0, the events of the miracle
+	// make no reaction of the living near it.
+	const bool reactsToEvents = Pop().intVal != 0;
+	CastSpellAtPos(magic::k_LastIsleScriptMagicType, reactsToEvents);
 }
 
 void SpellAtPoint() // 227 SPELL_AT_POINT

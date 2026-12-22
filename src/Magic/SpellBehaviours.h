@@ -72,6 +72,8 @@ public:
 	/// The living near the miracle react to it as its table says, as it is cast or as it acts, unless it already has a
 	/// reaction going
 	virtual void ReactToSpell(ecs::components::Spell& spell, bool onCast) = 0;
+	/// Whether the events of the miracle make a reaction of the living near it, as its table says
+	[[nodiscard]] virtual bool ReactsToEvents(const ecs::components::Spell& /*spell*/) const { return true; }
 	/// A further effect of the miracle's own at the point it is cast, such as the storm's swirl, which plays out by itself
 	/// and goes with the miracle. A synced effect takes its random numbers from the seed that all computers share. An
 	/// effect that is not synced takes them from the seed of this computer.

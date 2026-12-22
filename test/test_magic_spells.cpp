@@ -225,6 +225,7 @@ public:
 			reactions.push_back(onCast);
 		}
 	}
+	[[nodiscard]] bool ReactsToEvents(const Spell& /*spell*/) const override { return reactsToEvents; }
 	void StartCastEffect(Spell& /*spell*/, ParticleType type, bool synced) override
 	{
 		castEffects.push_back(type);
@@ -270,6 +271,7 @@ public:
 	std::vector<glm::vec3> strikes;
 	std::map<entt::entity, Spell*> spells;
 	std::vector<bool> reactions;
+	bool reactsToEvents {true};
 	std::vector<ParticleType> castEffects;
 	std::vector<bool> syncedCastEffects;
 	std::vector<std::pair<entt::entity, bool>> struck;
@@ -1230,6 +1232,27 @@ TEST(SpellBehaviours, AnEventMakesTheLivingReactOnceWhenItsTableSaysSo)
 	ASSERT_TRUE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Landed, {91.0f, 0.0f, 90.0f})));
 	ASSERT_EQ(services.reactions.size(), 1u);
 	EXPECT_FALSE(services.reactions[0]);
+}
+
+TEST(SpellBehaviours, AMiracleThatAScriptCastsQuietMakesNoReactionOnItsEvents)
+{
+	auto info = MakeTables();
+	auto& bolt = Effect(*info, MagicType::LightningBolt);
+	bolt.initialChants = 5000.0f;
+	bolt.effectHit = 0.1f;
+	bolt.reactionType = Reaction::FleeFromSpell;
+	bolt.createReactionOnEvent = 1;
+	FakeServices services(*info);
+	// In Creature Isle, a script cast with the value 0 makes such a miracle. The event still acts.
+	services.reactsToEvents = false;
+	auto spell = MakeSpell(MagicType::LightningBolt, 5000.0f);
+	ASSERT_TRUE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Landed, {90.0f, 0.0f, 90.0f})));
+	EXPECT_TRUE(services.reactions.empty());
+}
+
+TEST(SpellCastData, EachCastMakesTheEventReactionUnlessAScriptSaysNot)
+{
+	EXPECT_TRUE(magic::SpellCastData {}.reactsToEvents);
 }
 
 TEST(SpellBehaviours, AMiracleWithoutAnEffectStartsWithoutActing)
