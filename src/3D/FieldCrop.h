@@ -13,6 +13,8 @@
 
 #include <optional>
 
+#include "Common/Edition.h"
+
 /// A field's crop: once sown, it ages and fills with food every ten turns, faster on good land and differently in the
 /// rain, until it is ripe. It shows once it has grown a little, rising out of the ground as it fills, green while young,
 /// turning to its own colour as it ripens, and swaying once ripe.
@@ -94,6 +96,22 @@ void Pass(Crop& crop, const Type& type, uint32_t turn, uint32_t growthTurn, floa
 /// Whether a pass over a field in a turn grows its crop. Only such a pass uses the alignment of the land and the weather,
 /// thus the game can skip the measure of the alignment for each other pass.
 [[nodiscard]] bool GrowsInPass(const Crop& crop, const Type& type, uint32_t turn, uint32_t growthTurn);
+
+/// Which fields can grow their crop
+enum class WorkRule : uint8_t
+{
+	/// Each field that does not burn grows its crop
+	AnyField,
+	/// In Creature Isle, only a field that works grows its crop. A field works when it is built and its life is more than
+	/// the share at which it stops to work.
+	WorkingField,
+};
+
+/// The rule of the game about the fields that can grow their crop
+[[nodiscard]] WorkRule WorkRuleOf(edition::Edition edition) noexcept;
+
+/// Whether a field must work to grow its crop
+[[nodiscard]] bool MustWork(WorkRule rule) noexcept;
 
 /// A script sets the height of a field's crop, as a part of a ripe crop: the age and the food become that part of the
 /// age at which it is ripe and of the food in a ripe crop. The count of times it was sown does not change.

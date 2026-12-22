@@ -873,7 +873,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::artefactSystem::emplace<ArtefactSystem>();
 	Locator::heartbeatSystem::emplace<HeartbeatSystem>();
 	Locator::gameEndSystem::emplace<GameEndSystem>();
-	Locator::fieldSystem::emplace<FieldSystem>();
+	// Each game has its own rule about the fields that can grow their crop
+	Locator::fieldSystem::emplace<FieldSystem>(field_crop::WorkRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::fishFarmSystem::emplace<FishFarmSystem>();
 	Locator::workshopSystem::emplace<WorkshopSystem>();
 	// Each game has its own rule for whether an animal has played what a script gave it

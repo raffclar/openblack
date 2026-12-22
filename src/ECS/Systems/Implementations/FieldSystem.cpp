@@ -28,6 +28,7 @@
 #include "ECS/StatisticsRules.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
+#include "ECS/Systems/Implementations/VillagerHome.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
@@ -144,6 +145,11 @@ void FieldSystem::ProcessField(entt::entity field, uint32_t turn)
 	}
 	// A field that burns does not grow
 	if (Locator::fireSystem::has_value() && Locator::fireSystem::value().IsOnFire(field))
+	{
+		return;
+	}
+	// In Creature Isle, a field that does not work does not grow
+	if (field_crop::MustWork(_workRule) && !(registry.AllOf<Abode>(field) && ecs::villager_home::IsFunctional(field)))
 	{
 		return;
 	}

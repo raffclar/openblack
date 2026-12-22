@@ -293,3 +293,9 @@ TEST(FieldCrop, AScriptHeightSetsTheAgeAndTheFoodAsAPartOfARipeCrop)
 	EXPECT_TRUE(field_crop::LookOf(crop, k_Type, 0).has_value());
 	EXPECT_FLOAT_EQ(field_crop::LookOf(crop, k_Type, 0)->height, 0.0f);
 }
+
+TEST(FieldCrop, InCreatureIsleOnlyAFieldThatWorksGrows)
+{
+	EXPECT_FALSE(field_crop::MustWork(field_crop::WorkRuleOf(edition::Edition::Base)));
+	EXPECT_TRUE(field_crop::MustWork(field_crop::WorkRuleOf(edition::Edition::CreatureIsle)));
+}

@@ -144,6 +144,30 @@ bool GrowsInPass(const Crop& crop, const Type& type, uint32_t turn, uint32_t gro
 	return (turn + growthTurn) % k_TurnsPerGrowth == 0 && IsSown(crop, type) && !(crop.age > type.ageRipe);
 }
 
+WorkRule WorkRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return WorkRule::AnyField;
+	case edition::Edition::CreatureIsle:
+		return WorkRule::WorkingField;
+	}
+	return WorkRule::AnyField;
+}
+
+bool MustWork(WorkRule rule) noexcept
+{
+	switch (rule)
+	{
+	case WorkRule::AnyField:
+		return false;
+	case WorkRule::WorkingField:
+		return true;
+	}
+	return false;
+}
+
 std::optional<Look> LookOf(const Crop& crop, const Type& type, uint32_t leastFood)
 {
 	if (type.ageGrowth * k_ShowsFrom > crop.age || static_cast<float>(leastFood) > crop.food)
