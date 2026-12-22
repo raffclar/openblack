@@ -11,6 +11,8 @@
 
 #include <cstdint>
 
+#include "Common/Edition.h"
+
 /// How hot things get and how they burn. Anything hotter than the air has a temperature. Each kind of object has a
 /// combustion temperature, a heat capacity and a defence against burning. At or above its combustion temperature it
 /// burns: it slowly heats itself up to twice that temperature, loses life by how far above it is, chars as its life runs
@@ -197,5 +199,20 @@ struct Transfer
 /// Whether a burning thing spreads its fire about the land. A thing that is not held always spreads. A thing in the hand
 /// spreads only where the player who holds it has influence (more than none).
 [[nodiscard]] bool SpreadsFrom(bool held, float holderInfluence);
+
+/// What the life of a burning field is
+enum class FieldLifeRule : uint8_t
+{
+	/// A field keeps its full life while it burns, thus the fire never burns it down
+	FullLife,
+	/// In Creature Isle, the share of the food left in a field is its life. The fire burns down a field with no food.
+	FoodShare,
+};
+
+/// The rule of the game about the life of a burning field
+[[nodiscard]] FieldLifeRule FieldLifeRuleOf(edition::Edition edition) noexcept;
+
+/// The life of a burning field after the burn, from the share of the food left in it
+[[nodiscard]] float FieldLife(FieldLifeRule rule, float foodShare) noexcept;
 
 } // namespace openblack::fire

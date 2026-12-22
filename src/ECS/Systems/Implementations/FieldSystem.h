@@ -37,7 +37,7 @@ public:
 	void RemoveFarmer(entt::entity field, entt::entity villager) override;
 	bool PlantCrop(entt::entity field) override;
 	uint32_t RemoveFood(entt::entity field, float amount) override;
-	void BurnFood(entt::entity field, float damage) override;
+	float BurnFood(entt::entity field, float damage) override;
 
 private:
 	field_crop::WorkRule _workRule;

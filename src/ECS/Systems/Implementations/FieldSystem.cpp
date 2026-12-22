@@ -285,10 +285,11 @@ uint32_t FieldSystem::RemoveFood(entt::entity field, float amount)
 	return harvest.given;
 }
 
-void FieldSystem::BurnFood(entt::entity field, float damage)
+float FieldSystem::BurnFood(entt::entity field, float damage)
 {
 	const auto& data = Entities().Get<const Field>(field);
 	const auto& info = RowOf(data.type);
 	// The fire takes the food by the same rules as a farmer or the hand, but nobody gets the food
 	static_cast<void>(RemoveFood(field, damage * info.totalFoodInField));
+	return data.crop.food / info.totalFoodInField;
 }

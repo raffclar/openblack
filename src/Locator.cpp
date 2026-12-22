@@ -1004,7 +1004,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::miracleFxSystem::emplace<MiracleFxSystem>();
 	EmplaceChat(profiles.developer);
 	EmplaceGatheringBox(profiles.developer);
-	Locator::fireSystem::emplace<ecs::systems::FireSystem>();
+	// Each game has its own rule about the life of a burning field
+	Locator::fireSystem::emplace<ecs::systems::FireSystem>(
+	    fire::FieldLifeRuleOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::explosionSystem::emplace<ecs::systems::ExplosionSystem>();
 	Locator::rewardSystem::emplace<ecs::systems::RewardSystem>();
 	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>();

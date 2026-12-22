@@ -48,6 +48,8 @@ class FireSystem final: public FireSystemInterface
 {
 public:
 	FireSystem();
+	/// Each game has its own rule about the life of a burning field
+	explicit FireSystem(fire::FieldLifeRule fieldLife);
 	~FireSystem() override;
 
 	void ProcessTurn() override;
@@ -116,6 +118,7 @@ private:
 
 	/// The fires, newest first
 	std::vector<entt::entity> _fires;
+	fire::FieldLifeRule _fieldLife {fire::FieldLifeRule::FullLife};
 	/// The turn whose burn point has passed, none before the first
 	std::optional<uint32_t> _burnPointTurn;
 	/// The slots for the fires that crackle near the camera, and the sounds they make: only the first is ever filled
