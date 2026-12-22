@@ -79,10 +79,12 @@ bool IsPlaying(const SoundTag& tag)
 }
 
 /// Removes a tag from its object. A looping sound that plays finishes its loop, and a sound that plays one time
-/// finishes. The audio removes the emitter when the sound stops.
+/// finishes. The audio removes the emitter when the sound stops. A sound can loop because the tag loops it or because
+/// its sample loops by its bank data, as the crowd of a stadium does. Both kinds finish their loop.
 void LetGo(SoundTag& tag)
 {
-	if (tag.emitter != entt::null && Locator::sounds::has_value() && IsPlaying(tag) && tag.loops)
+	if (tag.emitter != entt::null && Locator::sounds::has_value() && IsPlaying(tag) &&
+	    (tag.loops || Locator::sounds::value().IsEmitterLooping(tag.emitter)))
 	{
 		Locator::sounds::value().ReleaseEmitterLoop(tag.emitter);
 	}
