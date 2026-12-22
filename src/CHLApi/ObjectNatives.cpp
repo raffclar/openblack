@@ -41,6 +41,7 @@
 #include <glm/vec3.hpp>
 #include <spdlog/spdlog.h>
 
+#include "3D/CreatureBody.h"
 #include "3D/DayNightClock.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
@@ -99,6 +100,7 @@
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DumbCreature.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/GroundPrint.h"
 #include "ECS/Components/HandGrab.h"
@@ -117,7 +119,6 @@
 #include "ECS/Components/Player.h"
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/Reward.h"
-#include "ECS/Components/RouteIgnoresThings.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
@@ -136,6 +137,7 @@
 #include "ECS/CreatureFromFile.h"
 #include "ECS/CreatureReactionNotice.h"
 #include "ECS/CreatureRemoval.h"
+#include "ECS/CreatureScriptWalkRule.h"
 #include "ECS/Dances.h"
 #include "ECS/DiscipleRules.h"
 #include "ECS/Map.h"
@@ -566,10 +568,13 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		return CreateScriptAbode(subtype, OnGround(position), yAngleRadians, scale);
 	case ObjectType::Creature:
 	case ObjectType::DumbCreature:
+	case ObjectType::FemaleCreature:
 	{
 		// A creature of the species the scripts number, which belongs to no one and has its home where it is made. It
 		// stands on the ground, as big as its species starts, named from the four creature names of the help texts.
-		const auto species = script::property_rules::CreatureTypeFromScript(subtype, CreatureSpeciesCount());
+		// A female creature of Creature Isle always has the body of the tiger, whatever kind the script gives.
+		const auto row = type == ObjectType::FemaleCreature ? script::create_rules::k_FemaleCreatureRow : subtype;
+		const auto species = script::property_rules::CreatureTypeFromScript(row, CreatureSpeciesCount());
 		if (!species.has_value())
 		{
 			break;
@@ -586,12 +591,17 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 			ecs::creature_reaction_notice::SetTakesNotice(Locator::entitiesRegistry::value(), created, false);
 		}
 		// In Creature Isle, a dumb creature is the pet of no player. The scripts see it as a dumb creature, and a script
-		// controls it from the start.
-		if (type == ObjectType::DumbCreature)
+		// controls it from the start. A female creature is a dumb creature with a mesh of its own.
+		if (type != ObjectType::Creature)
 		{
 			auto& registry = Locator::entitiesRegistry::value();
 			registry.Assign<ecs::components::DumbCreature>(created);
 			registry.AssignOrReplace<ecs::components::ScriptControlled>(created);
+			if (type == ObjectType::FemaleCreature)
+			{
+				registry.Assign<ecs::components::FemaleCreature>(created);
+				registry.AssignOrReplace<ecs::components::Mesh>(created, creature::k_FemaleMeshId);
+			}
 		}
 		return created;
 	}
@@ -629,7 +639,6 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	case ObjectType::Die:
 	case ObjectType::Dolphin:
 	case ObjectType::Cannon:
-	case ObjectType::FemaleCreature:
 		// The things of Creature Isle that openblack does not make yet
 		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "Creature Isle object type {} is not made yet", static_cast<int>(type));
 		return entt::null;
@@ -1090,7 +1099,7 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 	if (const auto* creature = Locator::entitiesRegistry::value().TryGet<const ecs::components::Creature>(object);
 	    creature != nullptr)
 	{
-		// One in the map walks there in two goes under the script's control; one in a hand or in the air stays put
+		// One in the map walks there under the script's control; one in a hand or in the air stays put
 		const auto& registry = Locator::entitiesRegistry::value();
 		const bool inMap =
 		    ecs::InMapCells(registry, object) &&
@@ -1098,9 +1107,10 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 		if (inMap && Locator::creatureMindSystem::has_value())
 		{
 			Locator::creatureMindSystem::value().CarryOutForScript(
-			    object, creature_mind::MoveForScript(
-			                ecs::thing_map_place::FlatOf(registry, object), position,
-			                script::property_rules::CreatureHeight(ecs::components::ShownSize(*creature)), radius));
+			    object,
+			    creature_mind::MoveForScript(ecs::thing_map_place::FlatOf(registry, object), position,
+			                                 script::property_rules::CreatureHeight(ecs::components::ShownSize(*creature)),
+			                                 radius, ecs::CreatureScriptWalkRules()));
 		}
 		return;
 	}
@@ -2715,14 +2725,7 @@ void SetObjectNavigation() // Creature Isle 479 SET_OBJECT_NAVIGATION
 	{
 		return;
 	}
-	if (navigation)
-	{
-		registry.Remove<ecs::components::RouteIgnoresThings>(object);
-	}
-	else if (!registry.AllOf<ecs::components::RouteIgnoresThings>(object))
-	{
-		registry.Assign<ecs::components::RouteIgnoresThings>(object);
-	}
+	ecs::SetCreatureNavigation(registry, object, navigation);
 }
 
 void ClearSpellsOnObject() // Creature Isle 523 CLEAR_SPELLS_ON_OBJECT

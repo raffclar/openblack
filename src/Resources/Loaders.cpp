@@ -904,7 +904,8 @@ std::vector<CreatureRig::HairGroup> LoadHair(std::span<const morph::HairGroup> g
 
 CreatureRigLoader::result_type CreatureRigLoader::operator()(FromBufferTag, const std::vector<uint8_t>& block,
                                                              const std::filesystem::path& specDirectory,
-                                                             const std::filesystem::path& meshDirectory) const
+                                                             const std::filesystem::path& meshDirectory,
+                                                             const std::filesystem::path& femaleMesh) const
 {
 	morph::MorphFile file;
 	const auto result = file.Open(block, specDirectory);
@@ -1065,6 +1066,18 @@ CreatureRigLoader::result_type CreatureRigLoader::operator()(FromBufferTag, cons
 			rig->eyes = LoadEyes(*eyes, meshes);
 		}
 		rig->hairGroups = LoadHair(file.GetHairGroups(), meshes);
+		// The mesh of a female creature has the triangles of the base mesh of the species in the same order
+		if (!femaleMesh.empty())
+		{
+			std::array<std::optional<l3d::L3DFile>, CreatureRig::k_MeshCount> femaleMeshes;
+			if (femaleMeshes.front().emplace().Open(fileSystem.ReadAll(femaleMesh)) == l3d::L3DResult::Success)
+			{
+				rig->female = CreatureRig::FemaleSurface {
+				    .eyes = eyes.has_value() ? LoadEyes(*eyes, femaleMeshes) : std::nullopt,
+				    .hairGroups = LoadHair(file.GetHairGroups(), femaleMeshes),
+				};
+			}
+		}
 		if (kiss.has_value())
 		{
 			if (const auto triangle = TriangleInMeshes(*kiss, meshes))

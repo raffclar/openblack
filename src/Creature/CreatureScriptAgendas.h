@@ -19,6 +19,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureIdleMind.h"
 
 /// The agendas of the actions scripts force on creatures to stage their scenes (the creatures of the glade looking,
@@ -101,18 +102,47 @@ constexpr uint32_t k_CutSceneConfusedLots = 3;
 /// The numbers of the game's steps that a saved game keeps for a walk to a point and for a turn to face a point
 constexpr uint32_t k_SavedTurnToFacePoint = 7;
 constexpr uint32_t k_SavedMoveToPoint = 8;
+/// In Creature Isle, the numbers of the steps that turn the navigation off and on
+constexpr uint32_t k_SavedNavigationOff = 151;
+constexpr uint32_t k_SavedNavigationOn = 152;
 /// Turning to face a point, watching it, as a script asks
 [[nodiscard]] std::vector<Step> FaceForScript(glm::vec3 point);
 /// Turning to face a thing, as a script asks: it turns, holding still two seconds once it does
 [[nodiscard]] std::vector<Step> FaceThingForScript(uint32_t thing);
 
+/// The rules for the walk of a creature that a script sends to a point
+struct ScriptWalkRules
+{
+	/// After the two walks, the creature walks to the point again with its navigation off, and then the navigation goes on.
+	/// Without this rule, a creature stops at the edge of a thing that stands on the point.
+	bool endsThroughThings {false};
+
+	bool operator==(const ScriptWalkRules&) const = default;
+};
+
+[[nodiscard]] constexpr ScriptWalkRules ScriptWalkRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.endsThroughThings = true};
+	}
+	return {};
+}
+
 /// A creature a script sends to a point walks there in two goes, watching the point. With no distance given, it first
 /// gets within a sixth of the way (at least its height, and no more than 0.7 of its height and 22), then within its
-/// height; with one, it gets within that distance twice.
-[[nodiscard]] std::vector<Step> MoveForScript(glm::vec2 from, glm::vec3 point, float height, float distance);
+/// height; with one, it gets within that distance twice. A game can add a last walk with the navigation off (see
+/// ScriptWalkRules).
+[[nodiscard]] std::vector<Step> MoveForScript(glm::vec2 from, glm::vec3 point, float height, float distance,
+                                              const ScriptWalkRules& rules);
 /// One walk of a creature that a script sends to a point: it walks until it is within the distance, and it looks at the
 /// point
 [[nodiscard]] Step WalkForScript(glm::vec3 point, float within);
+/// A step that turns the navigation of the creature on or off
+[[nodiscard]] Step NavigationForScript(bool on);
 constexpr float k_FirstLegShare = 1.0f / 6.0f;
 constexpr float k_FirstLegHeightShare = 0.7f;
 constexpr float k_FirstLegMost = 22.0f;

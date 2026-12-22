@@ -599,6 +599,10 @@ struct Step
 		/// In Creature Isle, the step's object, a town, starts the building that the creature planned, as the step
 		/// starts. With no plan or no town, the rest of the agenda is given up.
 		StartPlan,
+		/// In Creature Isle, the navigation of the creature goes off or on. With the navigation off, its route goes through
+		/// the things on the land. Each step ends at once.
+		NavigationOff,
+		NavigationOn,
 	};
 	Kind kind {Kind::Wait};
 	float seconds {0.0f};
@@ -1115,6 +1119,8 @@ struct Commands
 	bool actOnItself {false};
 	/// The plan uses the creature itself as its thing to use from this turn
 	bool useItself {false};
+	/// In Creature Isle, the navigation of the creature goes on or off from this turn
+	std::optional<bool> navigation;
 	/// What the head looks at this turn, for a step that gives it something to look at
 	std::optional<Gaze> gaze;
 	/// A swap of minds: bring every spell on it to its end, start the beam to the other creature, take on a turn more of

@@ -157,6 +157,20 @@ TEST(CreatureMorph, MissingMeshesFallBackOnTheBase)
 	EXPECT_EQ(meshes.weakStrong, base);
 }
 
+// In Creature Isle, all the looks of a female creature are its one mesh. Without that mesh, the species' own meshes stay.
+TEST(CreatureMorph, AFemaleCreatureHasOneMesh)
+{
+	const creature_morph::Morph morph {.evilGood = -0.5f, .thinFat = 0.5f, .weakStrong = 0.5f};
+	const auto meshes = creature_morph::MeshesOf(CreatureType::Tiger, true, morph, [](entt::id_type) { return true; });
+	for (const auto id : {meshes.base, meshes.evilGood, meshes.thinFat, meshes.weakStrong})
+	{
+		EXPECT_EQ(id, creature::k_FemaleMeshId);
+	}
+	const auto without = creature_morph::MeshesOf(CreatureType::Tiger, true, morph,
+	                                              [](entt::id_type id) { return id != creature::k_FemaleMeshId; });
+	EXPECT_EQ(without.base, creature::GetIdFromType(CreatureType::Tiger, A::Base));
+}
+
 TEST(CreatureMorph, ACreatureOfSizeOneIsFifteenUnitsTall)
 {
 	std::array<glm::mat4, 2> rest {glm::mat4(1.0f), glm::mat4(1.0f)};

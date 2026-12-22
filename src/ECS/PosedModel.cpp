@@ -28,6 +28,7 @@
 #include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/VillagerPose.h"
 #include "ECS/Registry.h"
@@ -124,7 +125,7 @@ public:
 			if (const auto* drawn = shape != nullptr ? shape : (own != nullptr ? &own->vertices : nullptr))
 			{
 				auto& meshes = Locator::resources::value().GetMeshes();
-				const auto ids = creature_morph::MeshesOf(creature->species, *drawn,
+				const auto ids = creature_morph::MeshesOf(creature->species, registry.AllOf<FemaleCreature>(entity), *drawn,
 				                                          [&meshes](entt::id_type id) { return meshes.Contains(id); });
 				const auto subMeshOf = [&meshes, index](entt::id_type id) -> const graphics::L3DSubMesh* {
 					const auto& subs = meshes.Handle(id)->GetSubMeshes();

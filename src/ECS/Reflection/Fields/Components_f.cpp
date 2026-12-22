@@ -15,6 +15,7 @@
 
 #include "ECS/Components/FallingRoots.h"
 #include "ECS/Components/Feature.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FilmCreature.h"
 #include "ECS/Components/Fire.h"
@@ -42,6 +43,7 @@ void openblack::ecs::reflection::RegisterFields_Components_f(entt::meta_ctx& con
 	Reflect<components::DropsRoots> {context};
 	Reflect<components::ShownRoots>(context).Field<&components::ShownRoots::place>("place");
 	Reflect<components::Feature>(context).Field<&components::Feature::type>("type");
+	Reflect<components::FemaleCreature> {context};
 	Reflect<components::Field>(context)
 	    .Field<&components::Field::town>("town")
 	    .Field<&components::Field::type>("type")

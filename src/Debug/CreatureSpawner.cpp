@@ -690,6 +690,12 @@ void CreatureSpawner::DrawMind(entt::entity entity) noexcept
 		case creature_mind::Step::Kind::UseItself:
 			ImGui::Text("Using itself from now on");
 			break;
+		case creature_mind::Step::Kind::NavigationOff:
+			ImGui::Text("Going through things from now on");
+			break;
+		case creature_mind::Step::Kind::NavigationOn:
+			ImGui::Text("Going round things from now on");
+			break;
 		case creature_mind::Step::Kind::Teleport:
 			ImGui::Text("Asking a teleport stone for a jump");
 			break;

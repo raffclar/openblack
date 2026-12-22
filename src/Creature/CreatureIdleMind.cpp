@@ -1155,6 +1155,8 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::GoNearPlan:
 	case Step::Kind::FacePlan:
 	case Step::Kind::StartPlan:
+	case Step::Kind::NavigationOff:
+	case Step::Kind::NavigationOn:
 		break;
 	}
 	return HandsNeed::Any;
@@ -1647,6 +1649,10 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::ConsiderActionCompleted;
 	case Step::Kind::UseItself:
 		return SubState::ClearObjectToUse;
+	case Step::Kind::NavigationOff:
+		return SubState::TurnOffNavigation;
+	case Step::Kind::NavigationOn:
+		return SubState::TurnOnNavigation;
 	case Step::Kind::Fight:
 		return SubState::Fight;
 	case Step::Kind::RaiseTotem:
@@ -1739,7 +1745,7 @@ namespace
 {
 /// Whether the step starts while the body is busy, because it does not examine the body. Each of these steps is done
 /// on its first turn: it uses up a thing, puts water on a thing, cools, shatters, mends, builds or heals, pulls a face,
-/// takes in a thing, acts on itself, counts the action as done or uses itself.
+/// takes in a thing, acts on itself, counts the action as done, uses itself or changes its navigation.
 bool StartsWhileBodyIsBusy(const Step& step)
 {
 	switch (step.kind)
@@ -1756,6 +1762,8 @@ bool StartsWhileBodyIsBusy(const Step& step)
 	case Step::Kind::PlanAbode:
 	case Step::Kind::PlanCivicBuilding:
 	case Step::Kind::StartPlan:
+	case Step::Kind::NavigationOff:
+	case Step::Kind::NavigationOn:
 	case Step::Kind::Observe:
 	case Step::Kind::Face:
 	case Step::Kind::Heal:
@@ -2158,6 +2166,11 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			commands.useItself = true;
 			FinishStep(mind);
 			break;
+		case Step::Kind::NavigationOff:
+		case Step::Kind::NavigationOn:
+			commands.navigation = step.kind == Step::Kind::NavigationOn;
+			FinishStep(mind);
+			break;
 		case Step::Kind::Observe:
 			// Taken in at once
 			commands.effect = Effect::Observed;
@@ -2551,6 +2564,8 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	case Step::Kind::PlanAbode:
 	case Step::Kind::PlanCivicBuilding:
 	case Step::Kind::StartPlan:
+	case Step::Kind::NavigationOff:
+	case Step::Kind::NavigationOn:
 	case Step::Kind::Heal:
 	case Step::Kind::Face:
 	case Step::Kind::UseUp:

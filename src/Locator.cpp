@@ -999,7 +999,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::fireSystem::emplace<ecs::systems::FireSystem>();
 	Locator::explosionSystem::emplace<ecs::systems::ExplosionSystem>();
 	Locator::rewardSystem::emplace<ecs::systems::RewardSystem>();
-	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>();
+	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>(ecs::script_objects::PlacesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::buildingDamageSystem::emplace<ecs::systems::BuildingDamageSystem>();
 	Locator::scriptHighlightSystem::emplace<ecs::systems::ScriptHighlightSystem>();
 	// The land loads and plays its turns for the game and for the dedicated server both

@@ -1042,7 +1042,7 @@ TEST(CreatureIdleMind, EachWalkToAPointGivesUpWhereTheCreatureCannotGo)
 	ASSERT_FALSE(leash.empty());
 	EXPECT_TRUE(leash.front().movement.giveUpIfUnreachable);
 	// The walks that a script orders do the same
-	for (const auto& leg : creature_mind::MoveForScript({0.0f, 0.0f}, {50.0f, 0.0f, 50.0f}, 10.0f, 0.0f))
+	for (const auto& leg : creature_mind::MoveForScript({0.0f, 0.0f}, {50.0f, 0.0f, 50.0f}, 10.0f, 0.0f, {}))
 	{
 		EXPECT_TRUE(leg.movement.giveUpIfUnreachable);
 	}
