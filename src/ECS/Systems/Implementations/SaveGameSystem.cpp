@@ -54,6 +54,7 @@
 #include "3D/LandReuse.h"
 #include "3D/MapCoords.h"
 #include "Commands/WaitingCommandsFile.h"
+#include "Common/Edition.h"
 #include "Common/GameRandom.h"
 #include "Common/MachineClock.h"
 #include "Common/PlayerProfiles.h"
@@ -91,6 +92,7 @@
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
@@ -180,6 +182,12 @@ std::optional<std::filesystem::path> PlayerFolder()
 std::optional<std::vector<uint8_t>> ReadFile(const std::filesystem::path& path)
 {
 	return ecs::save_files::ReadFile(path);
+}
+
+/// The id of the game that runs: the base game or Creature Isle
+std::string_view RunningEdition()
+{
+	return edition::Id(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base);
 }
 
 uint32_t LandNumber()
@@ -1120,6 +1128,8 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 		}
 	}
 	world.chunks.push_back(gamesave::ToChunk(game));
+	// Each save names its game, so that the other game refuses it
+	world.chunks.push_back(gamesave::ToEditionChunk(RunningEdition()));
 
 	const auto creatures = CreaturesInOrder();
 	std::vector<gamesave::SavedCreature> saved;
@@ -1379,7 +1389,13 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 			                   player_profiles::PathForLog(gamesave::LoadSlotFolder(slot, land)));
 			return false;
 		}
-		// A slot of the game itself: its world file in the game's layout
+		// A slot of the game itself: its world file in the game's layout. The reader knows only the saves of the base game.
+		if (RunningEdition() != gamesave::k_BaseEditionId)
+		{
+			SPDLOG_LOGGER_WARN(Log(), "Slot {} is a save of the original base game; {} does not load it", slot,
+			                   RunningEdition());
+			return false;
+		}
 		const bool loaded = LoadVanilla(slot, slotFolder, mindFolder, *vanillaBytes);
 		if (loaded)
 		{
@@ -1404,6 +1420,14 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 	{
 		SPDLOG_LOGGER_WARN(Log(), "Slot {} stopped the game {} times as it loaded; the game does not load it again", slot,
 		                   world->attempts);
+		StartLandAgain();
+		return false;
+	}
+	// A save of the other game does not load. A save with no name of its game is a save of the base game.
+	if (const auto saved = gamesave::EditionOf(*world); saved != RunningEdition())
+	{
+		SPDLOG_LOGGER_WARN(Log(), "Slot {} is a save of {}; {} does not load it", slot, saved.value_or("an unknown game"),
+		                   RunningEdition());
 		StartLandAgain();
 		return false;
 	}
