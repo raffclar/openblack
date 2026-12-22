@@ -98,8 +98,9 @@ struct RegistryContext
 	/// How far the bones of each species reach from its middle. The first request measures it from the model, and later
 	/// requests use the stored value. The value changes nothing in the game, thus it can change through a const context.
 	mutable std::array<std::optional<float>, static_cast<size_t>(CreatureType::_COUNT)> creatureBoneReach {};
-	/// The names of the game's table of named people already given to a villager on this land
-	std::array<bool, 0x30> namedVillagersUsed {};
+	/// The names of the game's table of named people already given to a villager on this land, one mark for each row. The
+	/// list starts with a mark for each row of the base game, and grows when a later row of Creature Isle is given.
+	std::vector<uint8_t> namedVillagersUsed = std::vector<uint8_t>(0x30, 0);
 	/// How many things have been made so far, the next one's place in the order they were made
 	uint32_t thingsMade {0};
 	/// How many living things (creatures, villagers and animals) the game made, the next one's place in the list of the

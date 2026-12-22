@@ -107,6 +107,7 @@
 #include "ECS/Dances.h"
 #include "ECS/PotCall.h"
 #include "ECS/Registry.h"
+#include "ECS/SpecialVillagers.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/AnimatedStaticSystemInterface.h"
@@ -366,9 +367,9 @@ void SetLifeAndPoison(entt::entity entity, const ObjectSetup& object)
 		auto& used = registry.Context().namedVillagersUsed;
 		if (const auto* named = registry.TryGet<ecs::components::NamedVillager>(entity))
 		{
-			used.at(named->row) = false;
+			ecs::special_villager::MarkGiven(used, named->row, false);
 		}
-		used.at(*object.nameRow) = true;
+		ecs::special_villager::MarkGiven(used, *object.nameRow, true);
 		registry.AssignOrReplace<ecs::components::NamedVillager>(entity, *object.nameRow);
 	}
 	if (object.immovable)

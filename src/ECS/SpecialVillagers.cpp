@@ -14,10 +14,9 @@
 namespace openblack::ecs::special_villager
 {
 
-std::optional<uint8_t> PickName(std::span<const Row> rows, const std::array<bool, k_NameCount>& used, SexType sex,
-                                uint32_t start)
+std::optional<uint8_t> PickName(std::span<const Row> rows, std::span<const uint8_t> used, SexType sex, uint32_t start)
 {
-	const auto count = std::min(rows.size(), used.size());
+	const auto count = rows.size();
 	if (count == 0)
 	{
 		return std::nullopt;
@@ -26,12 +25,22 @@ std::optional<uint8_t> PickName(std::span<const Row> rows, const std::array<bool
 	{
 		const auto index = (start + step) % count;
 		const auto& row = rows[index];
-		if ((sex == SexType::None || sex == row.sex) && !used.at(index) && row.hasName)
+		const bool given = index < used.size() && used[index] != 0;
+		if ((sex == SexType::None || sex == row.sex) && !given && row.hasName)
 		{
 			return static_cast<uint8_t>(index);
 		}
 	}
 	return std::nullopt;
+}
+
+void MarkGiven(std::vector<uint8_t>& used, size_t row, bool given)
+{
+	if (row >= used.size())
+	{
+		used.resize(row + 1, 0);
+	}
+	used[row] = given ? 1 : 0;
 }
 
 } // namespace openblack::ecs::special_villager
