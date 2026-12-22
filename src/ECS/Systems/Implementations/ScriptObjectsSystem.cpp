@@ -18,6 +18,7 @@
 #include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureRightHandOnly.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
@@ -338,7 +339,7 @@ public:
 
 	[[nodiscard]] bool IsDeletedWhenReleased(entt::entity object) const override
 	{
-		return Registry().AnyOf<ScriptMarker, ScriptTimer>(object);
+		return Registry().AnyOf<ScriptMarker, ScriptTimer, Die>(object);
 	}
 
 	[[nodiscard]] bool IsHighlight(entt::entity object) const override { return Registry().AllOf<ScriptHighlight>(object); }

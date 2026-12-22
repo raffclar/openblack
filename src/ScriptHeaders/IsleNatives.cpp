@@ -162,7 +162,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "CHANGE_LIGHTNING_PROPERTIES", .arguments = 5, .results = 0, .baseNumber = 124, .rule = Rule::Base},         // 118
     {.name = "CHANGE_TIME_FADE_PROPERTIES", .arguments = 3, .results = 0, .baseNumber = 125, .rule = Rule::Base},         // 119
     {.name = "CHANGE_CLOUD_PROPERTIES", .arguments = 4, .results = 0, .baseNumber = 126, .rule = Rule::Base},             // 120
-    {.name = "SET_HEADING_AND_SPEED", .arguments = 8, .results = 0, .baseNumber = 127, .rule = Rule::ExtraOnTop},         // 121
+    {.name = "SET_HEADING_AND_SPEED", .arguments = 8, .results = 0, .baseNumber = 127, .rule = Rule::Changed},            // 121
     {.name = "START_GAME_SPEED", .arguments = 0, .results = 0, .baseNumber = 128, .rule = Rule::Base},                    // 122
     {.name = "END_GAME_SPEED", .arguments = 0, .results = 0, .baseNumber = 129, .rule = Rule::Base},                      // 123
     {.name = "BUILD_BUILDING", .arguments = 4, .results = 0, .baseNumber = 130, .rule = Rule::Base},                      // 124
@@ -289,7 +289,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "CREATE_WITH_ANGLE_AND_SCALE", .arguments = 7, .results = 1, .baseNumber = 252, .rule = Rule::Base},         // 245
     {.name = "SET_HELP_SYSTEM", .arguments = 1, .results = 0, .baseNumber = 253, .rule = Rule::Base},                     // 246
     {.name = "SET_VIRTUAL_INFLUENCE", .arguments = 2, .results = 0, .baseNumber = 254, .rule = Rule::Base},               // 247
-    {.name = "SET_ACTIVE", .arguments = 2, .results = 0, .baseNumber = 255, .rule = Rule::Base},                          // 248
+    {.name = "SET_ACTIVE", .arguments = 2, .results = 0, .baseNumber = 255, .rule = Rule::Changed},                       // 248
     {.name = "THING_VALID", .arguments = 1, .results = 1, .baseNumber = 256, .rule = Rule::Base},                         // 249
     {.name = "VORTEX_FADE_OUT", .arguments = 1, .results = 0, .baseNumber = 257, .rule = Rule::Base},                     // 250
     {.name = "REMOVE_REACTION_OF_TYPE", .arguments = 2, .results = 0, .baseNumber = 258, .rule = Rule::Base},             // 251

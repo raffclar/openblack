@@ -525,6 +525,8 @@ bool creature_object_actions::MayPickUpKind(const KindFacts& kind, const PickUpF
 		return kind.handCanTake && kind.canBePickedUp && MayPickUp(facts);
 	case KindRule::ListedStatic:
 		return kind.listed && !facts.cannotBePickedUp;
+	case KindRule::ScriptedLiving:
+		return kind.canBePickedUp && (MayPickUp(facts) || (facts.cannotBePickedUp && facts.creatureScripted));
 	}
 	return false;
 }
@@ -538,6 +540,7 @@ creature_object_actions::PickUpFactsUsed creature_object_actions::PickUpFactsUse
 	case KindRule::Pile:
 		return kind.mayFly ? PickUpFactsUsed::Refusal : PickUpFactsUsed::None;
 	case KindRule::Whole:
+	case KindRule::ScriptedLiving:
 		return kind.canBePickedUp ? PickUpFactsUsed::All : PickUpFactsUsed::None;
 	case KindRule::Scaffold:
 		return kind.handCanTake && kind.canBePickedUp ? PickUpFactsUsed::All : PickUpFactsUsed::None;

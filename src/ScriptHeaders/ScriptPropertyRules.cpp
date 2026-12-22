@@ -243,6 +243,11 @@ float HeadingSpin(float draw)
 	return (draw - k_HeadingSpinMiddle) * k_HeadingSpinScale;
 }
 
+std::optional<glm::vec3> GivenSpin(const glm::vec3& spin)
+{
+	return spin != glm::vec3(0.0f) ? std::optional(spin) : std::nullopt;
+}
+
 glm::vec3 TargetVelocity(const glm::vec3& from, const glm::vec3& to, float seconds)
 {
 	// Each step rounds to a float, in the game's order. The game takes away a zero from the two parts across the land.

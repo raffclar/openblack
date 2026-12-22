@@ -45,6 +45,7 @@
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/CreatureCarried.h"
+#include "ECS/Dice.h"
 #include "ECS/Map.h"
 #include "ECS/OwnTemple.h"
 #include "ECS/RealWeatherLand.h"
@@ -873,6 +874,13 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 		if (Locator::puzzleGameSystem::has_value())
 		{
 			Locator::puzzleGameSystem::value().ProcessTurn();
+		}
+		break;
+	case Step::Dice:
+		// The base game has no dice, so nothing occurs there
+		if (Locator::dynamicsSystem::has_value())
+		{
+			ecs::dice::ProcessTurn(Locator::entitiesRegistry::value(), Locator::dynamicsSystem::value());
 		}
 		break;
 	case Step::Footpaths:

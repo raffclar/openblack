@@ -174,6 +174,8 @@ struct CreatureRig
 		float discardMs;
 		float eatMs;
 		float throwMs;
+		/// In Creature Isle, when the bowl lets go. The files of the base game do not have it.
+		float bowlMs {0.0f};
 		float putDownMs;
 		/// When the catching hand closes on what it catches
 		float catchMs;

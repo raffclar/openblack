@@ -244,6 +244,7 @@ openblack_setup_and_add_test(test_script_switches test_script_switches.cpp)
 openblack_setup_and_add_test(test_script_name_lists test_script_name_lists.cpp)
 openblack_setup_and_add_test(test_script_highlights test_script_highlights.cpp)
 openblack_setup_and_add_test(test_isle_native_rules test_isle_native_rules.cpp)
+openblack_setup_and_add_test(test_dice test_dice.cpp)
 openblack_setup_and_add_test(test_isle_cannon test_isle_cannon.cpp)
 openblack_setup_and_add_test(
   test_isle_cannon_overlay test_isle_cannon_overlay.cpp

@@ -145,6 +145,8 @@ enum class Step : uint8_t
 	/// The mists that a script fades take a step of their fades
 	Mists,
 	PuzzleGames,
+	/// In Creature Isle, the dice that fly count their half turns
+	Dice,
 	Footpaths,
 	ForestGrowth,
 	/// The parts of the creatures' turns that are not for one creature, before the turn of the living
@@ -342,6 +344,8 @@ inline constexpr std::array k_Turn = std::to_array<Place>({
     {.step = Step::Mists, .stage = Stage::Lists},
     // The puzzle games put back their pieces that moved, newest puzzle first
     {.step = Step::PuzzleGames, .stage = Stage::Lists},
+    // The dice of Creature Isle look at the turn that the physics gave them at the end of the last turn
+    {.step = Step::Dice, .stage = Stage::Lists},
     {.step = Step::Footpaths, .stage = Stage::Lists},
     {.step = Step::ForestGrowth, .stage = Stage::Forests},
     // Each living thing takes its own turn in the order of the game's list of the living. Each creature does the steps

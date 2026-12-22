@@ -212,6 +212,14 @@ TEST(GameTurnOrder, ThePuzzleGamesComeBeforeTheFootpaths)
 	EXPECT_TRUE(recorder.Before(Step::PuzzleGames, Step::Footpaths));
 }
 
+// The dice of Creature Isle look at the turn that the physics gave them at the end of the last turn
+TEST(GameTurnOrder, TheDiceComeInTheListsBeforeThePhysics)
+{
+	const auto recorder = PlayOneTurn();
+	EXPECT_TRUE(recorder.Before(Step::PuzzleGames, Step::Dice));
+	EXPECT_TRUE(recorder.Before(Step::Dice, Step::Physics));
+}
+
 TEST(GameTurnOrder, TheAnimalsTakeTheirTurnWithTheLivingBeforeTheFires)
 {
 	const auto recorder = PlayOneTurn();

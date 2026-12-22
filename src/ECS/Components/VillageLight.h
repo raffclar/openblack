@@ -39,6 +39,8 @@ struct VillageLight
 	float glowSize;
 	/// The lantern it burns on, when it goes with one: it goes when its lantern goes
 	entt::entity owner {entt::null};
+	/// Whether its two flames also burn by day
+	bool burnsByDay {false};
 };
 
 /// One of a village light's flames or its glow, a Sprite above the light

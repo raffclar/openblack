@@ -94,7 +94,8 @@ inline constexpr uint32_t k_FemaleCreatureRow = 2;
 
 /// The row of the mobile object info table that a script's CREATE makes for the type, none for a type that does not
 /// make a mobile object. A mobile object takes the row that the script gives, when the table has that row. A lump of
-/// poo and an ark always take their own rows.
+/// poo and an ark always take their own rows. The table has the rows of the base game, and in Creature Isle more rows
+/// after them.
 [[nodiscard]] std::optional<MobileObjectInfo>
 MobileObjectRowOf(ObjectType type, uint32_t subtype, std::size_t rows = static_cast<std::size_t>(MobileObjectInfo::_COUNT));
 

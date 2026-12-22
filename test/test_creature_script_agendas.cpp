@@ -9,10 +9,13 @@
 
 #include <optional>
 
+#include <glm/gtc/constants.hpp>
 #include <gtest/gtest.h>
 
+#include "Creature/CreatureActionAgendas.h"
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/CreatureScriptAgendas.h"
+#include "Creature/CreatureThrow.h"
 
 using namespace openblack;
 using namespace openblack::creature_mind;
@@ -84,6 +87,47 @@ TEST(CreatureScriptAgendas, HurlingTheHeldThingThrowsItAtTheThing)
 	EXPECT_TRUE(agenda[0].order.atObject);
 	EXPECT_EQ(agenda[0].face, creature_face::Cue::Anger);
 	EXPECT_TRUE(agenda[0].main);
+}
+
+// In Creature Isle, a creature bowls the thing that it holds: it lets go of it with the bowl animation, and does not
+// walk or turn first
+TEST(CreatureScriptAgendas, BowlingLetsGoOfTheHeldThingWithTheBowlAnimation)
+{
+	const auto agenda = Bowl();
+	ASSERT_EQ(agenda.size(), 1);
+	EXPECT_EQ(agenda[0].kind, Step::Kind::Object);
+	EXPECT_EQ(agenda[0].order.kind, ObjectOrder::Kind::Discard);
+	EXPECT_EQ(agenda[0].order.animation, creature_throw::k_Bowl);
+	EXPECT_EQ(creature_throw::LetGoOf(agenda[0].order.animation), creature_throw::LetGo::Bowl);
+}
+
+// The bowled thing rolls ahead of the creature at 30 units a second, along the ground
+TEST(CreatureScriptAgendas, ABowledThingRollsAheadAtAFixedSpeed)
+{
+	const auto ahead = creature_throw::BowlVelocity(GameHeading(0.0f));
+	EXPECT_FLOAT_EQ(ahead.x, 0.0f);
+	EXPECT_FLOAT_EQ(ahead.y, 0.0f);
+	EXPECT_FLOAT_EQ(ahead.z, -30.0f);
+	const auto turned = creature_throw::BowlVelocity(GameHeading(glm::half_pi<float>()));
+	EXPECT_NEAR(turned.x, 30.0f, 1e-4f);
+	EXPECT_NEAR(turned.z, 0.0f, 1e-4f);
+}
+
+// In Creature Isle, a creature that kicks a thing to a place runs first to the side of the thing away from the place. The
+// walk up to the thing, the turn and the kick follow, as in each kick.
+TEST(CreatureScriptAgendas, KickingToAPlaceStartsAtTheOtherSideOfTheThing)
+{
+	const auto agenda = KickThingTo(7, {10.0f, 20.0f});
+	ASSERT_EQ(agenda.size(), 4);
+	EXPECT_EQ(agenda[0].movement.kind, Movement::Kind::ToOtherSideOfObject);
+	EXPECT_EQ(agenda[0].movement.object, 7u);
+	EXPECT_EQ(agenda[0].movement.point, glm::vec2(10.0f, 20.0f));
+	EXPECT_TRUE(agenda[0].movement.run);
+	EXPECT_EQ(SubStateOf(agenda[0]), openblack::creature_sub_states::SubState::GoToOtherSideOfObject);
+	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::GoNearObject);
+	EXPECT_EQ(agenda[2].movement.kind, Movement::Kind::TurnToFaceObject);
+	EXPECT_EQ(agenda[3].order.kind, ObjectOrder::Kind::Kick);
+	EXPECT_EQ(agenda[3].order.object, 7u);
 }
 
 // Looking without going up to it, it watches the thing's foot for 1.1 seconds and a draw of up to 1.2 more, cut to

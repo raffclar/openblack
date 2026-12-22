@@ -192,6 +192,8 @@ enum class Build : uint8_t
 	StompAndEat,
 	StoneAndEat,
 	Kick,
+	/// In Creature Isle, kicking a thing from the side away from a place
+	KickToPlace,
 	ShowHate,
 	SitDown,
 	BeIdle,
@@ -289,6 +291,8 @@ enum class Build : uint8_t
 	ExamineHeld,
 	StrokeHeld,
 	HurlHeld,
+	/// In Creature Isle, a script makes a creature bowl the ball that it holds
+	Bowl,
 	LookButDontApproach,
 	LookAtCamera,
 	PointAtThing,

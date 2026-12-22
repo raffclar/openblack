@@ -439,6 +439,12 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 	}();
 	facts.thing = thing;
 	facts.rule = staticsByRow ? creature_object_actions::KindRule::ListedStatic : creature_object_actions::RuleOf(thing);
+	// In Creature Isle, a creature that a script controls also takes a person or an animal that a script locked
+	if ((thing == Thing::Villager || thing == Thing::Animal) && Locator::infoExtras::has_value() &&
+	    Locator::infoExtras::value().Layout().scriptedCreatureTakesLockedLiving)
+	{
+		facts.rule = creature_object_actions::KindRule::ScriptedLiving;
+	}
 	facts.canBePickedUp = creature_object_actions::CanBePickedUp(thing);
 	return facts;
 }
@@ -503,6 +509,7 @@ creature_object_actions::PickUpFacts CreatureObjectActionSystem::PickUpFactsOf(e
 	    .worshippingForCreaturesPlayer = worshipping,
 	    .inScript = registry.AllOf<InScript>(object),
 	    .computerCreatureNotScripted = ComputerCreatureNotScripted(creature),
+	    .creatureScripted = registry.Valid(creature) && registry.AllOf<ScriptControlled>(creature),
 	    .townArtefact = registry.AllOf<TownArtefact>(object),
 	    .inMapOrHeldByCreature = inMap || heldByThisCreature,
 	    .leashTiedToIt = leashTied,

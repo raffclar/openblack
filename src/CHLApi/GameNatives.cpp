@@ -941,7 +941,7 @@ void GameType() // 220 GAME_TYPE
 		Pushi(0);
 		return;
 	}
-	Pushi(static_cast<int32_t>(ecs::script_find::GameTypeOf(registry, object)));
+	Pushi(static_cast<int32_t>(ecs::script_find::GameTypeOf(registry, object, ObjectTypes().globe)));
 }
 
 void GameSubType() // 221 GAME_SUB_TYPE
@@ -956,7 +956,7 @@ void GameSubType() // 221 GAME_SUB_TYPE
 		Pushi(0);
 		return;
 	}
-	const auto kind = ecs::script_find::KindOf(registry, object);
+	const auto kind = ecs::script_find::KindOf(registry, object, ObjectTypes().globe);
 	if (!kind.has_value() || !kind->subtype.has_value())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Unknown type for search");

@@ -328,6 +328,16 @@ TEST(ScriptCreate, AMobileObjectTakesTheRowOfItsType)
 	EXPECT_EQ(static_cast<int32_t>(ScriptType::Ark), 27);
 }
 
+// In Creature Isle the table has nine more rows. The bowling trial makes the marker of row 40.
+TEST(ScriptCreate, TheMarkerOfTheBowlingTrialTakesAnExtraRow)
+{
+	constexpr size_t k_IsleRows = 41;
+	EXPECT_EQ(MobileObjectRowOf(ScriptType::MobileObject, 40, k_IsleRows), static_cast<MobileObjectInfo>(40));
+	EXPECT_FALSE(MobileObjectRowOf(ScriptType::MobileObject, 41, k_IsleRows).has_value());
+	EXPECT_TRUE(PhysicsStartOf(ScriptType::MobileObject, 40, {.mobileObjectRows = k_IsleRows}).has_value());
+	EXPECT_FALSE(PhysicsStartOf(ScriptType::MobileObject, 40).has_value());
+}
+
 TEST(ScriptCreate, AStoreIsAPileOfFoodOrWood)
 {
 	// The fifth land's crusaders make their pyre with "create 16 1": a store of wood

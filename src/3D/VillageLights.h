@@ -18,6 +18,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
+
 /// The lights a village keeps at night, the lanterns and campfires, and the hand's light: each lights the land around it
 /// by stamping a small image of brightness into the land's luminosity, with the warm colours of the land's light.
 namespace openblack::village_lights
@@ -111,6 +113,30 @@ struct FlameStep
 
 /// The fire's cell a flame shows, by how far along the loop the clock is and where the flame starts in it
 [[nodiscard]] uint8_t FlameCell(int32_t step, size_t flame, int32_t start);
+
+/// Whether a light that is on no lantern of the land burns by day, such as a light of the temple or of a gate. In
+/// Creature Isle these lights always burn. A lantern of the land burns by day only when a script sets it active.
+[[nodiscard]] constexpr bool LoneLightBurnsByDay(edition::Edition edition)
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+
+/// The alpha of the flames of a light that burns by day, of 255. It is the same at each hour.
+inline constexpr float k_DayFlameAlpha = 128.0f;
+
+/// The alpha of a sprite of a light, of 255, from its index and the alpha that the hour gives. The glow of a light that
+/// burns by day follows the hour.
+[[nodiscard]] constexpr float SpriteAlpha(size_t index, bool burnsByDay, float hourAlpha)
+{
+	return burnsByDay && index < k_Flames ? k_DayFlameAlpha : hourAlpha;
+}
 
 /// The top left of a cell of an 8 by 8 sprite texture
 [[nodiscard]] glm::vec2 SpriteCellUv(uint8_t cell);

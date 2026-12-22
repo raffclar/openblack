@@ -1263,3 +1263,17 @@ TEST(SavedSystemState, ALoadKeepsTheNameOfTheFlyByFile)
 	LoadInto(loaded, StateOf(saved));
 	EXPECT_EQ(loaded.GetFlyByFile(), "flyby.txt");
 }
+
+TEST(PlayerCameraBookmarks, ASlotIsOnAThingOnlyWhileItsBookmarkIsSet)
+{
+	const auto wolf = entt::entity {5};
+	ecs::systems::PlayerCameraBookmarks bookmarks;
+	bookmarks.slots.at(2) = {.number = 2, .set = true, .thing = wolf};
+	bookmarks.slots.at(3) = {.number = 3, .set = false, .thing = wolf};
+	bookmarks.slots.at(4) = {.number = 4, .set = true};
+	EXPECT_TRUE(bookmarks.IsOn(2, wolf));
+	EXPECT_FALSE(bookmarks.IsOn(3, wolf));
+	// A bookmark on the land is on no thing
+	EXPECT_FALSE(bookmarks.IsOn(4, wolf));
+	EXPECT_FALSE(bookmarks.IsOn(4, entt::null));
+}

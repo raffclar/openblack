@@ -16,13 +16,24 @@
 using namespace openblack;
 using namespace openblack::ecs;
 
+namespace
+{
+/// A row of the table: a row of the info struct, or an extra row of the loaded info file after them. The info of the
+/// base game has no extra rows.
+const GMobileObjectInfo* RowIn(const InfoConstants& info, size_t row)
+{
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	return info::MobileObjectRowIn(info, extras, row);
+}
+} // namespace
+
 std::optional<components::MobileObject> mobile_object_record::FromRow(const InfoConstants& info, int32_t row)
 {
 	if (row == k_FootballRow)
 	{
 		return components::MobileObject {.type = info.ball.mobileType, .footballRecord = true};
 	}
-	if (row < 0 || static_cast<size_t>(row) >= info.mobileObject.size())
+	if (row < 0 || RowIn(info, static_cast<size_t>(row)) == nullptr)
 	{
 		return std::nullopt;
 	}
@@ -40,6 +51,10 @@ const GMobileObjectInfo* mobile_object_record::Of(const InfoConstants& info, con
 	if (mobile.footballRecord)
 	{
 		return &info.ball;
+	}
+	if (static_cast<int32_t>(mobile.type) < 0)
+	{
+		return nullptr;
 	}
 	return openblack::info::MobileObjectRowIn(info, extras, static_cast<size_t>(mobile.type));
 }

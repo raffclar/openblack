@@ -266,6 +266,10 @@ public:
 	virtual void RecordHit([[maybe_unused]] entt::entity hit, [[maybe_unused]] entt::entity hitter) {}
 	[[nodiscard]] virtual entt::entity GetHitObject() const { return entt::null; }
 	[[nodiscard]] virtual entt::entity GetObjectWhichHit() const { return entt::null; }
+	/// The last thing whose body touched the land in a step, only while it still exists. Only the scripts of Creature
+	/// Isle read it. A script can make the physics forget it.
+	[[nodiscard]] virtual entt::entity GetLastObjectWhichHitLand() const { return entt::null; }
+	virtual void ClearHitLandObject() {}
 
 	/// Every body, read only
 	virtual void ForEachEntry([[maybe_unused]] const std::function<void(const PhysicsEntry&)>& visit) const {}

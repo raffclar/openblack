@@ -30,6 +30,7 @@
 #include "L3DMesh.h"
 #include "Locator.h"
 #include "MeshBounds.h"
+#include "MeshPartVertices.h"
 #include "SnowFaces.h"
 #include "VertexBlend.h"
 #include "Visual/RenderModes.h"
@@ -163,12 +164,18 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 {
 	const auto& header = l3d.GetSubmeshHeaders()[meshIndex];
 	const auto primitiveSpan = l3d.GetPrimitiveSpan(meshIndex);
-	const auto& verticesSpan = l3d.GetVertexSpan(meshIndex);
+	const auto source = VertexSource(l3d, meshIndex);
+	const auto& verticesSpan = l3d.GetVertexSpan(source);
 	const auto& indexSpan = l3d.GetIndexSpan(meshIndex);
 
 	Prepared prepared;
 	auto& data = prepared.data;
 	data.flags = header.flags;
+	// A part on the vertices of a part with bones moves with them
+	if (source != meshIndex)
+	{
+		data.flags.hasBones = 1;
+	}
 	// The file's second flag of the pair after the status marks the part's levels of detail as set
 	constexpr uint32_t k_LevelsMarked = 0b10;
 	const bool levelsMarked = (data.flags.unknown2 & k_LevelsMarked) != 0;
@@ -189,7 +196,7 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 	}
 
 	data.meshIndex = meshIndex;
-	data.boundingBox = BoundVertices(l3d, meshIndex, data.flags.hasBones);
+	data.boundingBox = BoundVertices(l3d, source, data.flags.hasBones);
 
 	if (nVertices == 0)
 	{
@@ -199,7 +206,7 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 	// The UV2 block's lightmap coordinates run over the vertices of every submesh in turn, and it has a lightmap for
 	// each submesh, without a skin where there is none
 	const auto& lightmapCoordinates = l3d.GetLightmapCoordinates();
-	const auto vertexOffset = static_cast<size_t>(verticesSpan.data() - l3d.GetVertices().data());
+	const auto vertexOffset = static_cast<size_t>(l3d.GetVertexSpan(meshIndex).data() - l3d.GetVertices().data());
 	data.hasLightmapCoordinates = !lightmapCoordinates.empty() && vertexOffset + nVertices <= lightmapCoordinates.size();
 	if (data.hasLightmapCoordinates && meshIndex < l3d.GetLightmaps().size() &&
 	    l3d.GetLightmaps()[meshIndex].material.skinID != 0)
@@ -684,6 +691,26 @@ AxisAlignedBoundingBox L3DSubMesh::BoundVertices(const l3d::L3DFile& l3d, uint32
 	return box;
 }
 
+uint32_t L3DSubMesh::VertexSource(const l3d::L3DFile& l3d, uint32_t meshIndex)
+{
+	const auto& headers = l3d.GetSubmeshHeaders();
+	if (meshIndex == 0 || headers[meshIndex].flags.hasBones)
+	{
+		return meshIndex;
+	}
+	std::vector<mesh_part_vertices::Part> parts;
+	parts.reserve(meshIndex + 1);
+	for (uint32_t i = 0; i <= meshIndex; ++i)
+	{
+		parts.push_back({
+		    .hasBones = headers[i].flags.hasBones != 0,
+		    .hasGroups = !l3d.GetVertexGroupSpan(i).empty(),
+		    .vertices = l3d.GetVertexSpan(i).size(),
+		});
+	}
+	return static_cast<uint32_t>(mesh_part_vertices::SourceOf(parts, meshIndex));
+}
+
 size_t L3DSubMesh::PackedSize(const l3d::L3DFile& l3d, uint32_t meshIndex, bool hasLightmapCoordinates)
 {
 	size_t nVertices = 0;
@@ -697,16 +724,22 @@ size_t L3DSubMesh::PackedSize(const l3d::L3DFile& l3d, uint32_t meshIndex, bool 
 std::vector<L3DSubMesh::PackedIndex> L3DSubMesh::PackedIndices(const l3d::L3DFile& l3d, uint32_t meshIndex, size_t count)
 {
 	std::vector<PackedIndex> indices(count, PackedIndex {-1, -1, 0, 0});
+	const auto source = VertexSource(l3d, meshIndex);
 
 	// Fill bone index
 	size_t vertexIndex = 0;
-	for (const auto& vertexGroupSpan : l3d.GetVertexGroupSpan(meshIndex))
+	for (const auto& vertexGroupSpan : l3d.GetVertexGroupSpan(source))
 	{
 		for (uint32_t i = 0; i < vertexGroupSpan.vertexCount && vertexIndex < count; ++i)
 		{
 			indices[vertexIndex][0] = static_cast<int16_t>(vertexGroupSpan.boneIndex);
 			vertexIndex++;
 		}
+	}
+
+	if (source != meshIndex)
+	{
+		return indices;
 	}
 
 	// The vertices blended towards others at the seams
@@ -750,9 +783,9 @@ AxisAlignedBoundingBox L3DSubMesh::PackVertices(const l3d::L3DFile& l3d, uint32_
 	AxisAlignedBoundingBox box;
 	box.maxima = glm::vec3(-FLT_MAX, -FLT_MAX, -FLT_MAX);
 	box.minima = glm::vec3(FLT_MAX, FLT_MAX, FLT_MAX);
-	const auto& verticesSpan = l3d.GetVertexSpan(meshIndex);
+	const auto& verticesSpan = l3d.GetVertexSpan(VertexSource(l3d, meshIndex));
 	const auto& lightmapCoordinates = l3d.GetLightmapCoordinates();
-	const auto vertexOffset = static_cast<size_t>(verticesSpan.data() - l3d.GetVertices().data());
+	const auto vertexOffset = static_cast<size_t>(l3d.GetVertexSpan(meshIndex).data() - l3d.GetVertices().data());
 	const auto stride = hasLightmapCoordinates ? sizeof(LightmappedL3DVertex) : sizeof(EnhancedL3DVertex);
 	const auto nVertices = static_cast<uint32_t>(bytes.size() / stride);
 	assert(indices.size() == nVertices);
@@ -803,11 +836,12 @@ void L3DSubMesh::UpdateVertices(const l3d::L3DFile& l3d) noexcept
 {
 	// The physics, the pick and the effects read the kept vertices. Thus they have the same shape as a mesh that loads
 	// this file, with or without buffers on the graphics device.
-	KeepVertices(_data, l3d.GetVertexSpan(_data.meshIndex), _data.bodyGeometry.positions.size());
+	const auto source = VertexSource(l3d, _data.meshIndex);
+	KeepVertices(_data, l3d.GetVertexSpan(source), _data.bodyGeometry.positions.size());
 	// A submesh that keeps only its data has no buffer to change
 	if (!_mesh)
 	{
-		_data.boundingBox = BoundVertices(l3d, _data.meshIndex, _data.flags.hasBones);
+		_data.boundingBox = BoundVertices(l3d, source, _data.flags.hasBones);
 		return;
 	}
 	const auto& device = Locator::graphicsDevice::value();
@@ -821,7 +855,7 @@ void L3DSubMesh::UpdateVertices(const l3d::L3DFile& l3d) noexcept
 	}
 	const auto box = PackVertices(l3d, _data.meshIndex, _data.hasLightmapCoordinates, device.Bytes(vertices), _packedIndices);
 	// Without bones, the box about the packed vertices is the box about the submesh
-	_data.boundingBox = _data.flags.hasBones ? BoundVertices(l3d, _data.meshIndex, true) : box;
+	_data.boundingBox = _data.flags.hasBones ? BoundVertices(l3d, source, true) : box;
 	if (_data.flags.hasBones && _blendSource)
 	{
 		CreateBlendSource(device.Bytes(vertices), _blendSourceWidth);
