@@ -11,8 +11,12 @@
 
 #include <cstdint>
 
+#include <span>
+
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+
+#include "Common/Edition.h"
 
 namespace openblack::graphics
 {
@@ -27,6 +31,9 @@ struct HandLight
 
 	/// Where the image's first brightness lies in the world's x and z
 	[[nodiscard]] static glm::vec2 GetOrigin(glm::vec3 handPosition);
+	/// The places of the lights that always stay at one point of a land, in the world's x and z. Each has the image and the
+	/// strength of the light of the hand. In Creature Isle, the island has nine of them. The base game has none.
+	[[nodiscard]] static std::span<const glm::vec2> FixedLights(edition::Edition edition, int32_t landNumber) noexcept;
 	/// How strongly the hand lights the world, 0 to 1, by the land's colour of the frame (0xRRGGBB): its light comes up
 	/// as the mean of the land's channels falls from 120 to 105, and is full below.
 	[[nodiscard]] static float GetStrength(uint32_t landColour);

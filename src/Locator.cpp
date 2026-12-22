@@ -883,8 +883,10 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
 	// Creature Isle has its own agenda for the help to build a house, and for the actions that plan a building
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
-	Locator::creatureMindSystem::emplace<CreatureMindSystem>(creature_build_help::RuleOf(mindEdition),
-	                                                         creature_planned_build::RuleOf(mindEdition));
+	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
+	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
+	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
+	    creature_mind::FoodMiracleFeedsCreatures(mindEdition));
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
@@ -903,7 +905,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::tattooEditorSystem::emplace<TattooEditorSystem>();
 	Locator::tattooMenuSystem::emplace<TattooMenuSystem>();
 	Locator::filmCreatureSystem::emplace<FilmCreatureSystem>();
-	Locator::cinematicDirectorSystem::emplace<CinematicDirectorSystem>();
+	Locator::cinematicDirectorSystem::emplace<CinematicDirectorSystem>(gui::ScriptFadeRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::scriptControlSystem::emplace<ScriptControlSystem>();
 	Locator::dialogueControlSystem::emplace<DialogueControlSystem>();
 	Locator::helpSpeechSystem::emplace<HelpSpeechSystem>();
@@ -950,7 +953,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::effectRequestSystem::emplace<ecs::systems::EffectRequestSystem>([]() -> ecs::systems::EffectServerInterface* {
 		return Locator::particleRuleSystem::has_value() ? &Locator::particleRuleSystem::value() : nullptr;
 	});
-	Locator::reactionSystem::emplace<ReactionSystem>();
+	Locator::reactionSystem::emplace<ReactionSystem>(creature_reaction::LookOverRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::teleportSystem::emplace<TeleportSystem>();
 	Locator::vortexSystem::emplace<VortexSystem>();
 	Locator::fixedOutlineSystem::emplace<FixedOutlineSystem>();

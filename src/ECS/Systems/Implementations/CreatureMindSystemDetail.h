@@ -40,6 +40,7 @@
 #include "Creature/CreaturePlanner.h"
 #include "Creature/CreaturePlayerAttention.h"
 #include "Creature/LeashRules.h"
+#include "Creature/TykeFollow.h"
 #include "Enums.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -342,6 +343,8 @@ void DrawAgendaLengths(const creature_plan_actions::Executor& executor, creature
 /// The belief is the belief of the creature about the thing, or null when it has none.
 [[nodiscard]] bool NoWayLately(const ecs::Registry& registry, const components::CreatureMindState& mind,
                                const creature_object_beliefs::Belief* belief, entt::entity thing);
+/// The parts of the body of a creature that can give it a problem. A creature with no needs has no problem.
+[[nodiscard]] creature_tyke::Body BodyOf(const ecs::Registry& registry, entt::entity creature);
 [[nodiscard]] bool LetsCreatureAct(const ecs::Registry& registry, entt::entity thing);
 /// The town of a thing: the town of a villager, a building, a field or a fish farm, of a pile in a storage pit, or of
 /// a village totem. None for any other thing. It finds what the thing belongs to only for a villager, a building or a

@@ -11,6 +11,9 @@
 
 #include "PauseTextSystem.h"
 
+#include <cmath>
+
+#include <algorithm>
 #include <string_view>
 
 #include <glm/mat4x4.hpp>
@@ -18,6 +21,7 @@
 
 #include "3D/TempleScreenInterface.h"
 #include "Camera/Camera.h"
+#include "Camera/CameraLens.h"
 #include "Gui/GameFont.h"
 #include "Gui/TextDatabase.h"
 
@@ -65,14 +69,19 @@ std::vector<OrientedTextVertex> PauseTextSystem::GetText(const Camera& camera, g
 	const float tilt = pause_text::Tilt(view, lens, size);
 	const auto layoutWidth = pause_text::LayoutWidth(size);
 	const auto alpha = pause_text::AlphaOf(_shown->eased);
+	// The view across the 4:3 middle of the screen gives the size of the letters
+	const float lensTangent =
+	    std::tan(camera.GetVerticalFieldOfView() / 2.0f) *
+	    std::min(static_cast<float>(screen.x) / static_cast<float>(screen.y), camera_lens::k_ReferenceAspect);
+	const float letterSize = pause_text::LetterSize(_letterRules, lensTangent);
 	for (size_t i = 0; i < text.size(); ++i)
 	{
 		const auto letter = pause_text::PlaceLetter(i, text.size(), *_shown, size, layoutWidth, tilt);
 		const auto frame = pause_text::FrameOf(letter, view, lens, size);
 		const auto character = text.substr(i, 1);
-		const float offset = pause_text::LetterOffset(font.Advance(character.front()));
-		AppendOrientedText(vertices, font, frame, 0, 1, character, {offset, pause_text::k_LetterRaise, 0.0f},
-		                   pause_text::k_LetterSize, 1.0f, {255, 255, 255, alpha});
+		const float offset = pause_text::LetterOffset(font.Advance(character.front()), letterSize);
+		AppendOrientedText(vertices, font, frame, 0, 1, character, {offset, letterSize * -0.5f, 0.0f}, letterSize, 1.0f,
+		                   {255, 255, 255, alpha});
 	}
 	return vertices;
 }

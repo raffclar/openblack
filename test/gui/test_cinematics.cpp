@@ -52,6 +52,68 @@ TEST(ScriptFade, NoTimeIsAtOnce)
 	EXPECT_EQ(fade.GetColour(), 0x00FF0000u);
 }
 
+TEST(ScriptFade, TheBaseGameStartsEachFadeThatAScriptAsksFor)
+{
+	const auto rules = openblack::gui::ScriptFadeRulesOf(openblack::edition::Edition::Base);
+	EXPECT_FALSE(rules.keepsMovingFade);
+	ScriptFade fade;
+	fade.FadeTo(0x10, 0x20, 0x30, 1, rules);
+	fade.ProcessTurn();
+	// A second fade starts again from clear, with the new colour
+	fade.FadeTo(0x40, 0x50, 0x60, 1, rules);
+	fade.ProcessTurn();
+	EXPECT_EQ(fade.GetColour(), 0x19405060u);
+}
+
+TEST(ScriptFade, CreatureIsleKeepsTheFadeThatMoves)
+{
+	const auto rules = openblack::gui::ScriptFadeRulesOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_TRUE(rules.keepsMovingFade);
+	ScriptFade fade;
+	fade.FadeTo(0x10, 0x20, 0x30, 1, rules);
+	fade.ProcessTurn();
+	// A fade to another colour while the fade moves does nothing
+	fade.FadeTo(0x40, 0x50, 0x60, 1, rules);
+	fade.ProcessTurn();
+	EXPECT_EQ(fade.GetColour(), 0x33102030u);
+	// The fade back starts while the fade to the colour moves
+	fade.FadeBackToNormal(1, rules);
+	fade.ProcessTurn();
+	EXPECT_EQ(fade.GetColour() >> 24u, 229u);
+}
+
+TEST(ScriptFade, CreatureIsleDoesNotFadeAgainToTheColourThatCoversThePicture)
+{
+	const auto rules = openblack::gui::ScriptFadeRulesOf(openblack::edition::Edition::CreatureIsle);
+	ScriptFade fade;
+	fade.FadeTo(0, 0, 0, 0, rules);
+	EXPECT_EQ(fade.GetColour(), 0xFF000000u);
+	// The same colour stays and nothing moves
+	fade.FadeTo(0, 0, 0, 2, rules);
+	EXPECT_TRUE(fade.IsFinished());
+	EXPECT_EQ(fade.GetColour(), 0xFF000000u);
+	// Another colour fades in from clear
+	fade.FadeTo(0xFF, 0, 0, 1, rules);
+	EXPECT_FALSE(fade.IsFinished());
+}
+
+TEST(ScriptFade, CreatureIsleFadesBackOnlyFromACoverOrAFadeThatMoves)
+{
+	const auto rules = openblack::gui::ScriptFadeRulesOf(openblack::edition::Edition::CreatureIsle);
+	ScriptFade clear;
+	// Nothing covers the picture: the fade back does nothing
+	clear.FadeBackToNormal(1, rules);
+	EXPECT_TRUE(clear.IsFinished());
+	EXPECT_EQ(clear.GetColour(), 0u);
+	ScriptFade covered;
+	covered.FadeTo(0, 0, 0, 0, rules);
+	covered.FadeBackToNormal(1, rules);
+	EXPECT_FALSE(covered.IsFinished());
+	// A fade back with no time is at once, as in the base game
+	covered.FadeBackToNormal(0, rules);
+	EXPECT_EQ(covered.GetColour(), 0u);
+}
+
 // The script values lose the fraction towards zero, and only the low byte stays
 TEST(ScriptFade, ScriptValuesBecomeBytes)
 {

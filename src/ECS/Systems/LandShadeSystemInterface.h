@@ -45,6 +45,8 @@ struct LandShadeFrame
 	uint8_t fullLightGreen {0xFF};
 	/// Where the hand is, when it shows
 	std::optional<glm::vec3> hand;
+	/// The places of the fixed lights of the land, in the world's x and z (see HandLight::FixedLights)
+	std::span<const glm::vec2> fixedLights;
 	/// The hour of script time, which the village lights follow
 	float scriptHour {12.0f};
 	/// The particles' stamps in the order that the frame before drew them, which come first in the game's list: a light

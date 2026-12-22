@@ -21,6 +21,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 #include "CreatureIdleMind.h"
 
 // How a creature casts a miracle at something. One time in five it first shows how it feels: angry before a lightning
@@ -115,6 +116,26 @@ inline constexpr std::array<uint32_t, 5> k_ImpressMiraclesItMayKnow {14, 10, 16,
 /// from the thing. It turns, draws the gesture (0 for none) and casts in the scatter pose. It stays further from a need
 /// flag of a worship site.
 [[nodiscard]] std::vector<Step> CastFoodAt(uint32_t magicType, uint32_t gesture, uint32_t object, bool needFlag = false);
+/// In Creature Isle, the creature casts food at a different creature from further away, and that creature eats:
+/// 1. It goes near, turns to the creature and asks it to be its partner.
+/// 2. It draws the gesture and casts the food.
+/// 3. It tells the creature to lift a handful of food that appears at its feet, and then to eat.
+/// 4. It lets the mind of the creature go free, and looks at the player for a moment.
+/// The order to eat names no thing, so the creature takes in the food without a swallow.
+[[nodiscard]] std::vector<Step> FeedCreatureByMiracle(uint32_t magicType, uint32_t gesture, uint32_t other);
+inline constexpr float k_LookAtPlayerAfterFeedSeconds = 1.1f;
+/// Whether the food miracle feeds a creature that it is cast at
+[[nodiscard]] constexpr bool FoodMiracleFeedsCreatures(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
 
 /// The creature casts a shield at a thing from where it stands. It turns to face the thing and casts.
 [[nodiscard]] std::vector<Step> CastShieldAt(uint32_t magicType, uint32_t object);

@@ -265,6 +265,8 @@ constexpr std::array k_Executors {
     Executor {
         .action = "GetAttentionFromFriend", .target = Target::CreatureNotFreeForJoint, .build = Build::GetAttentionFromFriend},
     Executor {.action = "TellCreatureToSodOff", .target = Target::CreatureFreeForJoint, .build = Build::TellCreatureToSodOff},
+    // Only the action table of Creature Isle has this action
+    Executor {.action = "TellCreatureToGoAway", .target = Target::CreatureFreeForJoint, .build = Build::TellCreatureToGoAway},
     Executor {.action = "ExamineOtherCreatureWithFriend",
               .target = Target::CreatureFreeForJoint,
               .use = Target::Creature,
@@ -324,7 +326,7 @@ constexpr std::array k_Executors {
     Executor {.action = "CastMakeCreatureIll", .target = Target::Creature, .build = Build::CastPlayful},
     Executor {.action = "CastMakeCreatureThirsty", .target = Target::Creature, .build = Build::CastPlayful},
     Executor {.action = "CastMakeCreatureItchy", .target = Target::Creature, .build = Build::CastPlayful},
-    // In Creature Isle, it can also cast these two spells on another creature
+    // Only the action table of Creature Isle has these two casts. They have the steps of the other casts on a creature.
     Executor {.action = "CastAntiSpell", .target = Target::Creature, .build = Build::CastPlayful},
     Executor {.action = "CastFastSpell", .target = Target::Creature, .build = Build::CastPlayful},
     // To amuse a creature that seems friendly, it casts a spell on creatures that it picks at random
@@ -925,6 +927,8 @@ std::optional<std::vector<creature_mind::Step>> FriendsAgenda(const Executor& ex
 	case Build::TellCreatureToSodOff:
 		return creature_mind::TellCreatureToSodOff(situation.self, friendly, situation.standing, situation.friendly->position,
 		                                           situation.friendly->height, random);
+	case Build::TellCreatureToGoAway:
+		return creature_mind::TellCreatureToGoAway(friendly, situation.friendly->height);
 	case Build::ExamineOtherCreatureWithFriend:
 		if (!situation.instrument.has_value())
 		{
@@ -1482,6 +1486,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::MopeAboutWithFriend:
 	case Build::ShowOffToFriend:
 	case Build::TellCreatureToSodOff:
+	case Build::TellCreatureToGoAway:
 	case Build::ExamineOtherCreatureWithFriend:
 	case Build::SitOnTopOfHillWithFriend:
 	case Build::EatFromFieldWithFriend:
@@ -1582,6 +1587,10 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::CastWater:
 		return creature_mind::PutOutFireWithWater(*object, cast->height);
 	case Build::CastFood:
+		if (cast->feedsCreature)
+		{
+			return creature_mind::FeedCreatureByMiracle(cast->magicType, cast->gesture, *object);
+		}
 		return creature_mind::CastFoodAt(cast->magicType, cast->gesture, *object, cast->targetNeedFlag);
 	case Build::CastShield:
 		// When the plan is about nothing, the creature idles and does not cast the shield

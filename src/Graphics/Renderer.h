@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +40,7 @@
 #include "3D/SkyDome.h"
 #include "3D/SnowCover.h"
 #include "Creature/CreatureHairLight.h"
+#include "Creature/CreatureMarkLooks.h"
 #include "Creature/CreatureSpellLooks.h"
 #include "Enums.h"
 #include "Graphics/DeviceRestore.h"
@@ -1243,6 +1245,18 @@ private:
 	/// Steps the looks of the creature spells by the time of the frame, and gives each drawn creature its layers. The
 	/// bones of the copies of Fast go after the bones of the creatures.
 	void StepCreatureSpellLooks(const DrawSceneDesc& drawDesc) const;
+	/// In Creature Isle, the lights of the mark of a fighter, for each creature that showed them. Only the frames keep
+	/// them, as the game does.
+	mutable std::unordered_map<entt::entity, creature_mark_looks::HandLights> _creatureHandLights;
+	/// The turns and the places of the lights on the hands. Only the frames read these random numbers.
+	mutable std::minstd_rand _handLightRandom;
+	/// Gives each drawn creature the marks that a script put on it: the band of the Brotherhood in its place, and the
+	/// lights of a fighter, moved by the time of the frame
+	void StepCreatureMarkLooks(const DrawSceneDesc& drawDesc) const;
+	/// Draws the band of the Brotherhood in the light of the creature. `bodyDesc` is the draw of the body.
+	void DrawCreatureBand(const glm::mat4& band, const L3DMeshSubmitDesc& bodyDesc) const;
+	/// Draws the lights of the mark of a fighter, added to what is behind them
+	void DrawCreatureHandLights(const DrawSceneDesc& desc, std::span<const creature_mark_looks::Light> lights) const;
 	/// A usual hair draw of the frame: the place of its creature, the camera that draws it and how much of the land's
 	/// light it takes. A hair with colours of its own does not use the place.
 	struct HairLightSource

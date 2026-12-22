@@ -227,6 +227,8 @@ enum class Build : uint8_t
 	ShowOffToFriend,
 	GetAttentionFromFriend,
 	TellCreatureToSodOff,
+	/// In Creature Isle, tell a different creature to go away
+	TellCreatureToGoAway,
 	ExamineOtherCreatureWithFriend,
 	SitOnTopOfHillWithFriend,
 	EatFromFieldWithFriend,
@@ -747,6 +749,8 @@ struct CastInfo
 	bool targetLiving {false};
 	/// Whether what it is cast at is a need flag of a worship site
 	bool targetNeedFlag {false};
+	/// In Creature Isle, whether the food miracle is cast at a creature, which then eats
+	bool feedsCreature {false};
 	/// For a fireball, and for water on itself: the middle of the clear area near the creature that it goes to first,
 	/// none when there is none
 	std::optional<glm::vec2> clearArea;

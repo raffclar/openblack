@@ -11,6 +11,7 @@
 
 #include <array>
 
+#include "Creature/CreatureReactionRules.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "Magic/TownBelief.h"
 #include "VillagerReactions.h"
@@ -30,6 +31,11 @@ namespace openblack::ecs::systems
 class ReactionSystem final: public ReactionSystemInterface
 {
 public:
+	explicit ReactionSystem(creature_reaction::LookOverRule lookOver = {})
+	    : _lookOver(lookOver)
+	{
+	}
+
 	uint32_t Create(const Source& source) override;
 	void CreateForNewCreature(entt::entity creature, PlayerNames owner, const glm::vec3& position) override;
 	void Move(uint32_t id, const glm::vec3& position, const glm::vec3& velocity, float strength) override;
@@ -74,6 +80,9 @@ public:
 	[[nodiscard]] std::vector<Active> ReactionsAt(const glm::vec3& point) const override;
 
 private:
+	/// How the creatures of this edition look each other over
+	creature_reaction::LookOverRule _lookOver;
+
 	/// A new reaction that spreads at once. The spread does not reach the thing given as not in the map's cells yet.
 	uint32_t Create(const Source& source, entt::entity notInMap);
 	/// The reaction spreads to the villagers and creatures in its reach, which can take it up. The spread does not reach

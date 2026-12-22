@@ -346,6 +346,34 @@ TEST(CreatureCastAgenda, FoodIsCastAtANeedFlagOfAWorshipSiteFromTwentyAway)
 	EXPECT_EQ(*agenda[3].cast.object, 7u);
 }
 
+// In Creature Isle, the creature at which the food is cast takes a handful of food and eats it
+TEST(CreatureCastAgenda, FoodCastAtACreatureFeedsItInCreatureIsle)
+{
+	EXPECT_FALSE(FoodMiracleFeedsCreatures(edition::Edition::Base));
+	EXPECT_TRUE(FoodMiracleFeedsCreatures(edition::Edition::CreatureIsle));
+	const auto agenda = FeedCreatureByMiracle(14, 3, 7);
+	ASSERT_EQ(agenda.size(), 11u);
+	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 20.0f);
+	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::TurnToFaceObject);
+	EXPECT_EQ(agenda[2].kind, Step::Kind::RequestPartner);
+	EXPECT_EQ(agenda[2].request, creature_friendship::RequestKind::TakeFood);
+	EXPECT_EQ(agenda[3].kind, Step::Kind::Gesture);
+	EXPECT_EQ(agenda[4].kind, Step::Kind::Cast);
+	ASSERT_NE(agenda[5].ordered, nullptr);
+	EXPECT_EQ(agenda[5].ordered->order.kind, ObjectOrder::Kind::FishFromSea);
+	EXPECT_EQ(agenda[6].kind, Step::Kind::WaitForFree);
+	ASSERT_NE(agenda[7].ordered, nullptr);
+	EXPECT_EQ(agenda[7].ordered->order.kind, ObjectOrder::Kind::Eat);
+	EXPECT_FALSE(agenda[7].ordered->order.swallows);
+	EXPECT_EQ(agenda[8].kind, Step::Kind::WaitForFree);
+	EXPECT_EQ(agenda[9].kind, Step::Kind::Remobilise);
+	EXPECT_EQ(agenda[10].kind, Step::Kind::Wait);
+	EXPECT_FLOAT_EQ(agenda[10].seconds, 1.1f);
+	EXPECT_TRUE(agenda[10].gaze->camera);
+	// No gesture, no gesture step
+	EXPECT_EQ(FeedCreatureByMiracle(14, 0, 7).size(), 10u);
+}
+
 TEST(CreatureCastAgenda, AShieldIsCastFromWhereItStands)
 {
 	const auto agenda = CastShieldAt(19, 7);
