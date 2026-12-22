@@ -82,7 +82,13 @@ ecs::Registry& EntityRegistry()
 // The system
 
 MagicSystem::MagicSystem()
-    : _handEffectLink(std::make_unique<HandEffectLink>(*this))
+    : MagicSystem(magic::flock::LostFlockRule::KeepsMaking)
+{
+}
+
+MagicSystem::MagicSystem(magic::flock::LostFlockRule lostFlock)
+    : _flocks(lostFlock)
+    , _handEffectLink(std::make_unique<HandEffectLink>(*this))
 {
 	for (size_t p = 0; p < _players.size(); ++p)
 	{

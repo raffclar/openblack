@@ -263,6 +263,12 @@ void FlockMiracle::Emit(SpellServicesInterface& services, Spell& spell)
 	{
 		return;
 	}
+	// In Creature Isle, a flock on the ground that is gone gets no more animals
+	if (!flock::MakesMore(_lostFlock, tables.ground,
+	                      registry.Valid(data.flock) && registry.AllOf<ecs::components::Flock>(data.flock)))
+	{
+		return;
+	}
 
 	// The turn's piece of the sweep, from where the hand was to where it is
 	const float before = data.emitted;

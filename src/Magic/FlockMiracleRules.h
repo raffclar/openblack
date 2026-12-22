@@ -18,6 +18,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 #include "Enums.h"
 
 // The rules of the flock miracles, the flying flock of doves or bats and the ground flock of wolves: how many animals a
@@ -54,6 +55,21 @@ inline constexpr float k_FullAlpha = 255.0f;
 /// How many animals a cast makes: the tables' number times the caster's tribal power, rounded to the nearest, a half
 /// to the even
 [[nodiscard]] int NumberToCreate(uint32_t number, float tribalPower);
+
+/// What a flock miracle does when its flock is gone before it made all its animals
+enum class LostFlockRule : uint8_t
+{
+	/// The miracle continues to make its animals
+	KeepsMaking,
+	/// In Creature Isle, a flock miracle on the ground stops to make animals
+	GroundStops,
+};
+
+/// The rule of the game about a flock miracle that lost its flock
+[[nodiscard]] LostFlockRule LostFlockRuleOf(edition::Edition edition) noexcept;
+
+/// Whether the miracle makes more animals in this turn
+[[nodiscard]] bool MakesMore(LostFlockRule rule, bool ground, bool flockExists) noexcept;
 /// The flying flock is bats for a caster more evil than the switch, doves otherwise
 [[nodiscard]] bool IsEvil(float alignment, float alignmentSwitch);
 /// The trail of the caster's hand stops in the turn after the turn that made the last animal. The end of the miracle does

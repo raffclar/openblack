@@ -148,6 +148,8 @@ class MagicSystem final: public MagicSystemInterface, private magic::SpellServic
 {
 public:
 	MagicSystem();
+	/// Each game has its own rule about a flock miracle that lost its flock
+	explicit MagicSystem(magic::flock::LostFlockRule lostFlock);
 	~MagicSystem() override;
 	MagicSystem(const MagicSystem&) = delete;
 	MagicSystem& operator=(const MagicSystem&) = delete;

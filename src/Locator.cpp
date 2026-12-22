@@ -1000,7 +1000,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// The miracles take the gestures the gesture system recognises; the system stays the owner
 	Locator::gestureEvents::reset(static_cast<GestureEventsInterface*>(&Locator::gestureSystem::value()),
 	                              [](GestureEventsInterface* /*unowned*/) {});
-	Locator::magicSystem::emplace<MagicSystem>();
+	// Each game has its own rule about a flock miracle that lost its flock
+	Locator::magicSystem::emplace<MagicSystem>(magic::flock::LostFlockRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::miracleFxSystem::emplace<MiracleFxSystem>();
 	EmplaceChat(profiles.developer);
 	EmplaceGatheringBox(profiles.developer);
