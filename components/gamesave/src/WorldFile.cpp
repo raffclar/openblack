@@ -145,6 +145,29 @@ Chunk openblack::gamesave::ToChunk(const GameChunk& game)
 	return {.tag = k_GameTag, .bytes = writer.Take()};
 }
 
+Chunk openblack::gamesave::ToEditionChunk(std::string_view edition)
+{
+	ByteWriter writer;
+	PutText(writer, edition);
+	return {.tag = k_EditionTag, .bytes = writer.Take()};
+}
+
+std::optional<std::string> openblack::gamesave::EditionOf(const WorldFile& file)
+{
+	const auto block = FindChunk(file, k_EditionTag);
+	if (!block.has_value())
+	{
+		return std::string(k_BaseEditionId);
+	}
+	ByteReader reader(*block);
+	auto edition = GetText(reader);
+	if (!edition.has_value() || reader.Failed())
+	{
+		return std::nullopt;
+	}
+	return edition;
+}
+
 std::optional<std::span<const uint8_t>> openblack::gamesave::FindChunk(const WorldFile& file, const Tag& tag)
 {
 	const auto found = std::ranges::find(file.chunks, tag, &Chunk::tag);

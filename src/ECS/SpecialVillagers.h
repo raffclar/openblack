@@ -14,6 +14,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Enums.h"
 
@@ -22,7 +23,8 @@
 namespace openblack::ecs::special_villager
 {
 
-/// The table holds this many named people
+/// The table of the base game holds this many named people. The table of Creature Isle holds more: its extra rows
+/// follow these rows.
 constexpr size_t k_NameCount = 0x30;
 /// A villager is made a named one on a draw below ten that is 0 or 1: two in ten
 constexpr uint32_t k_Draw = 10;
@@ -44,8 +46,12 @@ struct Row
 
 /// The name a villager of a sex gets, starting at a row drawn below the table's size and going round the table once:
 /// the first row of that sex (any sex for None) with a name and not yet given on this land. None when every one is.
-[[nodiscard]] std::optional<uint8_t> PickName(std::span<const Row> rows, const std::array<bool, k_NameCount>& used, SexType sex,
+/// A row with no mark in the list of given names is not given yet.
+[[nodiscard]] std::optional<uint8_t> PickName(std::span<const Row> rows, std::span<const uint8_t> used, SexType sex,
                                               uint32_t start);
+/// Mark the name of a row as given or not given on this land. The list of given names becomes longer when the row is
+/// after its end, as for the extra rows of Creature Isle.
+void MarkGiven(std::vector<uint8_t>& used, size_t row, bool given);
 
 /// The age a named villager is made at: its name's age, unless it is being born
 [[nodiscard]] constexpr uint32_t NamedAge(uint32_t age, uint32_t nameAge)

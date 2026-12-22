@@ -174,7 +174,7 @@ void RemoveLandTownsContents(ecs::Registry& registry)
 		}
 		ecs::world_objects::Remove(villager);
 	}
-	registry.Context().namedVillagersUsed = {};
+	std::ranges::fill(registry.Context().namedVillagersUsed, uint8_t {0});
 
 	// The file gives the scaffolds
 	std::vector<entt::entity> scaffolds;

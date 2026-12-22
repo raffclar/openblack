@@ -38,6 +38,9 @@ constexpr int32_t k_LowestScore = -1;
 	return gutils::Hypotenuse(place.x - point.x, place.z - point.z) < radius;
 }
 
+/// In Creature Isle, a script that puts out the fire of an object removes every fire within this distance of the object
+constexpr float k_PutOutRadius = 5.0f;
+
 /// The buttons of the mouse as the masks of SDL give them
 constexpr uint32_t k_LeftButtonMask = 1U;
 constexpr uint32_t k_RightButtonMask = 4U;
