@@ -134,6 +134,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/ScriptCast.h"
 #include "Physics/Body.h"
+#include "ScriptHeaders/IsleNativeRules.h"
 #include "ScriptHeaders/ScriptCastHistory.h"
 #include "ScriptHeaders/ScriptCreateRules.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -481,6 +482,32 @@ void SetOnFire() // 175 SET_ON_FIRE
 	{
 		Locator::fireSystem::value().PutOut(object);
 	}
+}
+
+void SetOnFireOfIsle() // Creature Isle 168 SET_ON_FIRE
+{
+	const auto burnSpeed = Popf();
+	const auto object = PopObject();
+	const auto enable = static_cast<bool>(Pop().intVal);
+	if (!Locator::fireSystem::has_value())
+	{
+		return;
+	}
+	if (enable)
+	{
+		Locator::fireSystem::value().SetOnFire(object, burnSpeed);
+		return;
+	}
+	// In Creature Isle, every fire near the object goes out, as GAME_DELETE_FIRE does. The temperature of the object does
+	// not change.
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* transform = registry.Valid(object) ? registry.TryGet<const ecs::components::Transform>(object) : nullptr;
+	if (transform == nullptr)
+	{
+		ScriptMessage("Thing not valid");
+		return;
+	}
+	Locator::fireSystem::value().RemoveFiresInRadius(transform->position, script::isle_native_rules::k_PutOutRadius);
 }
 
 void GameDeleteFire() // Creature Isle 465 GAME_DELETE_FIRE
