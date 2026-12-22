@@ -123,6 +123,19 @@ std::optional<uint32_t> creature_web_page::Keep(std::vector<Picture>& pictures, 
 	return slot;
 }
 
+uint32_t creature_web_page::KeepAsked(std::vector<Picture>& pictures, uint32_t age, uint32_t action)
+{
+	if (pictures.size() < k_MostPictures)
+	{
+		pictures.push_back({.score = 0.0f, .age = age, .action = action});
+		return static_cast<uint32_t>(pictures.size() - 1);
+	}
+	// The first of equal scores
+	const auto lowest = std::ranges::min_element(pictures, {}, &Picture::score);
+	*lowest = {.score = lowest->score + k_AskedPictureScoreStep, .age = age, .action = action};
+	return static_cast<uint32_t>(std::distance(pictures.begin(), lowest));
+}
+
 uint32_t creature_web_page::CaptionText(std::optional<size_t> desire)
 {
 	return k_FirstDesireText + static_cast<uint32_t>(desire.value_or(k_NoDesire));
@@ -251,12 +264,12 @@ std::vector<creaturehtml::Value> creature_web_page::PageValues(const PageFacts& 
 	}
 	if (facts.spellOn.has_value())
 	{
-		values.push_back({fmt::format("spell_received_{}", k_FirstSpellText + *facts.spellOn), "1"});
+		values.push_back({fmt::format("spell_received_{}", facts.firstSpellText + *facts.spellOn), "1"});
 	}
 	values.push_back(
-	    {"how_nice_player_has_been", fmt::format("{}", static_cast<int32_t>(k_FirstNicenessText) + facts.niceness)});
+	    {"how_nice_player_has_been", fmt::format("{}", static_cast<int32_t>(facts.firstNicenessText) + facts.niceness)});
 	values.push_back({"how_much_attention_player_has_given_me",
-	                  fmt::format("{}", static_cast<int32_t>(k_FirstAttentionText) + facts.attention)});
+	                  fmt::format("{}", static_cast<int32_t>(facts.firstAttentionText) + facts.attention)});
 	return values;
 }
 

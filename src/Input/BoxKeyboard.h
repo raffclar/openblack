@@ -23,6 +23,8 @@ struct Boxes
 	bool newPlayerBox {false};
 	bool skirmishBox {false};
 	bool landInfoBox {false};
+	/// The help page of Creature Isle
+	bool helpPageBox {false};
 	/// The boxes that save and load a game, and the question of a network game that is out of step
 	bool saveGameBoxes {false};
 	bool endGameBox {false};
@@ -41,8 +43,8 @@ struct Boxes
 /// go to the game. The chat takes the keyboard only while the player types in its line.
 [[nodiscard]] constexpr bool WantsKeys(const Boxes& boxes) noexcept
 {
-	return boxes.menu || boxes.skipBox || boxes.newPlayerBox || boxes.skirmishBox || boxes.landInfoBox || boxes.saveGameBoxes ||
-	       boxes.endGameBox || boxes.multiplayerBoxes || boxes.tattooEditor || boxes.chatTyping;
+	return boxes.menu || boxes.skipBox || boxes.newPlayerBox || boxes.skirmishBox || boxes.landInfoBox || boxes.helpPageBox ||
+	       boxes.saveGameBoxes || boxes.endGameBox || boxes.multiplayerBoxes || boxes.tattooEditor || boxes.chatTyping;
 }
 
 /// Whether a box has the keyboard. The game finds this again only when a key goes down, a repeat of a held key too. So a

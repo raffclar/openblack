@@ -421,7 +421,10 @@ bool GameInput::HasGesture(std::string_view name) const
 std::vector<std::string> GameInput::ActionNames() const
 {
 	std::vector<std::string> names;
-	for (const auto& binding : input::DefaultKeyBindings())
+	const auto bindings = Locator::gameActionSystem::has_value()
+	                          ? Locator::gameActionSystem::value().GetKeyBindings()
+	                          : std::span<const input::KeyBinding>(input::DefaultKeyBindings());
+	for (const auto& binding : bindings)
 	{
 		names.emplace_back(binding.name);
 	}

@@ -19,7 +19,7 @@ namespace openblack::input
 enum class BindableActionMap : uint64_t
 {
 	NONE                   = 0b000000000000000000000000000000000,
-	ALL                    = 0b111111111111111111111111111111111,
+	ALL                    = 0b11111111111111111111111111111111111,
 	HELP                   = 0b000000000000000000000000000000001, // F1
 	MOVE                   = 0b000000000000000000000000000000010, // LMB
 	ACTION                 = 0b000000000000000000000000000000100, // RMB
@@ -53,6 +53,9 @@ enum class BindableActionMap : uint64_t
 	QUICK_LOAD             = 0b001000000000000000000000000000000, // ctrl + l
 	PREVIOUS_LEASH         = 0b010000000000000000000000000000000, // v
 	NEXT_LEASH             = 0b100000000000000000000000000000000, // B
+	// Only the controls of Creature Isle have these two
+	ZOOM_TO_TYKE           = 0b1000000000000000000000000000000000, // shift + c
+	CREATURE_SCREENSHOT    = 0b10000000000000000000000000000000000, // i
 };
 enum class UnbindableActionMap : uint8_t
 {

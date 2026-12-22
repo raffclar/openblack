@@ -28,6 +28,8 @@ struct TykeMaster
 	bool follow {true};
 	/// The tyke does what it learned from an action of its master. The mark goes when its action ends.
 	bool copiesMaster {false};
+	/// The place of this link among the links of all tykes. A link that a script made earlier has a lower number.
+	uint32_t order {0};
 };
 
 /// In Creature Isle, the game turn when a master last saw to each problem of its tyke. Empty when it never did.

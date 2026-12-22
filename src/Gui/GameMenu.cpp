@@ -101,8 +101,8 @@ enum class Mouse
 	Both,
 };
 
-/// The names of the actions, in the order that the Controls page lists them
-constexpr std::array<std::string_view, openblack::input::k_KeyBindingCount> k_ActionTexts = {
+/// The names of the actions, in the order that the Controls page lists them. Only Creature Isle has the last two.
+constexpr std::array<std::string_view, openblack::input::k_IsleKeyBindingCount> k_ActionTexts = {
     "HELP_TEXT_ACTIONS_HELP",
     "HELP_TEXT_ACTIONS_SELECT",
     "HELP_TEXT_ACTIONS_APPLY",
@@ -136,6 +136,8 @@ constexpr std::array<std::string_view, openblack::input::k_KeyBindingCount> k_Ac
     "HELP_TEXT_TOOLTIP_154",
     "HELP_TEXT_ACTIONS_PREVIOUS_LEASH",
     "HELP_TEXT_ACTIONS_NEXT_LEASH",
+    "HELP_TEXT_ACTIONS_ZOOMTO_TYKE",
+    "HELP_TEXT_ACTIONS_CREATURE_SCREENSHOT",
 };
 
 /// The mouse that the Controls page draws beside a row: the row's own mouse input. A zoom action with no mouse input
@@ -207,15 +209,15 @@ GameMenu::GameMenu(const TextDatabase& texts, const GameFont& font, std::u16stri
     , _ok(texts.Get("HELP_TEXT_REQUESTER_BOXES_04"))
     , _back(texts.Get("HELP_TEXT_DIALOG_BACK"))
     , _restart(texts.Get("HELP_TEXT_FRONT_END_12"))
-    , _restartQuestion(texts.Get("HELP_TEXT_DIALOG_RESTART_WARNING"))
-    , _restartNotice(texts.Get("HELP_TEXT_DIALOG_RESTART"))
-    , _deleteQuestion(texts.Get("HELP_TEXT_DIALOG_AERYOUSUREDELETE"))
+    , _restartQuestion(texts.Get(texts.GetInterfaceNames().restartQuestion))
+    , _restartNotice(texts.Get(texts.GetInterfaceNames().restartNotice))
+    , _deleteQuestion(texts.Get(texts.GetInterfaceNames().deleteQuestion))
     , _newGameQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_20"))
     , _symbolNotice(texts.Get("HELP_TEXT_SYMBOL_EXTRA_02"))
-    , _quitQuestion(texts.Get("HELP_TEXT_DIALOG_QUIT_QUESTION"))
+    , _quitQuestion(texts.Get(texts.GetInterfaceNames().quitQuestion))
     , _quitGameQuestion(texts.Get("HELP_TEXT_DIALOG_AREYOUSUREQUIT"))
     , _leaveSkirmishQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_167"))
-    , _videoChange(texts.Get("HELP_TEXT_DIALOG_VIDEOCHANGE"))
+    , _videoChange(texts.Get(texts.GetInterfaceNames().videoChange))
     , _settings(std::move(settings))
     , _sources(std::move(sources))
     , _exitOnlineLabel(texts.Get("HELP_TEXT_FRONT_END_03"))
@@ -334,7 +336,7 @@ void GameMenu::BuildMain(const TextDatabase& texts)
 	};
 	auto& page = *(_pages[static_cast<size_t>(Page::Main)] = std::make_unique<Dialog>(std::move(tabs), 0));
 
-	_welcome = texts.Get("HELP_TEXT_DIALOG_WELCOME");
+	_welcome = texts.Get(texts.GetInterfaceNames().welcome);
 	if (const auto found = _welcome.find(u"%s"); found != std::u16string::npos)
 	{
 		_welcome.replace(found, 2, _playerName);
@@ -343,7 +345,7 @@ void GameMenu::BuildMain(const TextDatabase& texts)
 
 	// "Leave Skirmish Game" (HELP_TEXT_DIALOG_ADDITION_170) during a skirmish. "Exit Online Game."
 	// (HELP_TEXT_FRONT_END_03) during a network game (SetNetworkGame).
-	const std::array<std::pair<const char*, std::function<void()>>, k_ButtonCount> buttons = {{
+	const std::array<std::pair<std::string_view, std::function<void()>>, k_ButtonCount> buttons = {{
 	    {"HELP_TEXT_DIALOG_CONTINUEGAME", [this] { Settle(Action::Continue); }},
 	    {"HELP_TEXT_DIALOG_ADDITION_169",
 	     [this] {
@@ -365,7 +367,7 @@ void GameMenu::BuildMain(const TextDatabase& texts)
 		     Settle(_networkGame ? Action::ExitOnlineGame : Action::JoinOnline);
 	     }},
 	    {"HELP_TEXT_DIALOG_OPTIONS", [this] { ShowPage(Page::Options); }},
-	    {"HELP_TEXT_DIALOG_QUIT", [this] { Ask(_quitQuestion, Action::Quit); }},
+	    {texts.GetInterfaceNames().quitButton, [this] { Ask(_quitQuestion, Action::Quit); }},
 	}};
 	for (size_t i = 0; i < k_ButtonCount; ++i)
 	{
@@ -464,7 +466,8 @@ void GameMenu::BuildOptions(const TextDatabase& texts)
 	};
 	// Inside the temple there is no Quit arrow: the player leaves the options by Back or the World Room tab
 	_optionsQuit = &page.Add<BigButton>(_font, glm::ivec2(730, 530), k_BackSize,
-	                                    std::u16string(texts.Get("HELP_TEXT_DIALOG_QUIT")), LabelSide::Left, Look::RightArrow);
+	                                    std::u16string(texts.Get(texts.GetInterfaceNames().optionsQuit)), LabelSide::Left,
+	                                    Look::RightArrow);
 	// In a network game the arrow asks to leave the game, with the end box's question
 	_optionsQuit->onClick = [this] {
 		if (_networkGame)

@@ -205,6 +205,27 @@ public:
 		                      {"recipients", std::move(recipients)}};
 	}
 
+	[[nodiscard]] Json HelpTexts() const override
+	{
+		if (!Locator::gameInterface::has_value())
+		{
+			return nullptr;
+		}
+		const auto& texts = Locator::gameInterface::value().GetTexts();
+		const auto names = texts.GetHelpNames();
+		Json items = Json::array();
+		for (uint32_t number = 0; number < texts.GetHelpTextCount(); ++number)
+		{
+			const auto& help = texts.GetHelpText(number);
+			items.push_back({{"number", number},
+			                 {"name", number < names.size() ? names[number] : std::string()},
+			                 {"narrator", help.narrator},
+			                 {"important", help.important},
+			                 {"text", gui::ToUtf8(help.text)}});
+		}
+		return items;
+	}
+
 	void AddToolTip(Json& result) const override
 	{
 		if (!Locator::gameInterface::has_value())

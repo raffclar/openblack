@@ -1171,6 +1171,10 @@ void Game::CloseMenuForCinema()
 	{
 		Locator::gameInterface::value().GetLandInfoBox().Close();
 	}
+	if (Locator::gameInterface::has_value())
+	{
+		Locator::gameInterface::value().GetHelpPageBox().Close();
+	}
 }
 
 void Game::RefreshHeldView()

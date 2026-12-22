@@ -197,6 +197,18 @@ std::vector<WindowInfo> GameGui::Windows() const
 			landInfoWindow.lines.push_back(gui::ToUtf8(item.text));
 		}
 		windows.push_back(std::move(landInfoWindow));
+		// The help page of Creature Isle: its OK button and the paragraphs of its list
+		const auto& helpPage = Locator::gameInterface::value().GetHelpPageBox();
+		WindowInfo helpPageWindow {.name = std::string(k_HelpPageBox), .kind = "game", .open = helpPage.IsActive()};
+		for (const auto& control : DialogControls(helpPage.GetNamedControls()))
+		{
+			helpPageWindow.buttons.push_back(control.name);
+		}
+		for (const auto& item : helpPage.GetList().GetItems())
+		{
+			helpPageWindow.lines.push_back(gui::ToUtf8(item.text));
+		}
+		windows.push_back(std::move(helpPageWindow));
 		// The incoming message at the bottom left of the screen, open while its button shows
 		const auto& incoming = Locator::gameInterface::value().GetIncomingMessages();
 		WindowInfo message {.name = std::string(k_IncomingMessage), .kind = "game", .open = incoming.IsActive()};
@@ -434,6 +446,20 @@ std::string GameGui::Press(std::string_view window, const std::vector<ButtonPath
 		if (const auto* why = std::get_if<std::string>(&found); why != nullptr)
 		{
 			return "the skirmish box: " + *why + "; gui.windows lists them";
+		}
+		return Send(ClickAt(DialogPointOnScreen(std::get<glm::ivec2>(found))));
+	}
+	if (lower == k_HelpPageBox)
+	{
+		if (!Locator::gameInterface::has_value() || !Locator::gameInterface::value().GetHelpPageBox().IsActive())
+		{
+			return "the help page isn't open: F2 opens it in Creature Isle";
+		}
+		const auto controls = DialogControls(Locator::gameInterface::value().GetHelpPageBox().GetNamedControls());
+		const auto found = FindDialogControl(controls, path);
+		if (const auto* why = std::get_if<std::string>(&found); why != nullptr)
+		{
+			return "the help page: " + *why + "; gui.windows lists them";
 		}
 		return Send(ClickAt(DialogPointOnScreen(std::get<glm::ivec2>(found))));
 	}

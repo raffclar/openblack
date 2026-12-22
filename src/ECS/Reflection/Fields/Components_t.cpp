@@ -238,7 +238,8 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	Reflect<components::TykeMaster>(context)
 	    .Field<&components::TykeMaster::master>("master")
 	    .Field<&components::TykeMaster::follow>("follow")
-	    .Field<&components::TykeMaster::copiesMaster>("copiesMaster");
+	    .Field<&components::TykeMaster::copiesMaster>("copiesMaster")
+	    .Field<&components::TykeMaster::order>("order");
 	Reflect<components::TykeCare>(context)
 	    .Field<&components::TykeCare::healed>("healed")
 	    .Field<&components::TykeCare::fed>("fed")
