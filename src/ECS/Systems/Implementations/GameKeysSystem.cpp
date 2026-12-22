@@ -31,6 +31,7 @@
 #include "ECS/Systems/CameraBookmarkSystemInterface.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
+#include "ECS/Systems/CreatureWebPageSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
@@ -358,5 +359,12 @@ void GameKeysSystem::SubmitKeyCommands()
 		{
 			commands.Submit(player_commands::LeashKey {.key = *key});
 		}
+	}
+	// Only the controls of Creature Isle have the key that takes a picture of the creature
+	if (const auto action = BindableActionMap::CREATURE_SCREENSHOT;
+	    actions.GetChanged(action) && actions.Get(action) &&
+	    input::PressDoesAction(inTemple, input::PressedByMouse(actions, action)) && Locator::creatureWebPageSystem::has_value())
+	{
+		Locator::creatureWebPageSystem::value().AskForPicture();
 	}
 }

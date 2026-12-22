@@ -148,6 +148,16 @@ TEST(HelpQuery, CreatureTexts)
 	EXPECT_EQ(CreatureTexts({.first = 3092, .last = 3092}, 12, false).first, 3092u);
 }
 
+// In Creature Isle, the rhinoceros has one text for all players, and the chimp has two texts
+TEST(HelpQuery, CreatureTextsOfCreatureIsle)
+{
+	const auto numbers = openblack::help_numbers::NumbersOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_EQ(CreatureTexts({.first = 3100, .last = 3100}, 12, false, numbers).first, 3101u);
+	EXPECT_EQ(CreatureTexts({.first = 2429, .last = 2429}, 13, false, numbers).first, 2429u);
+	EXPECT_EQ(CreatureTexts({.first = 3126, .last = 3126}, 15, false, numbers).first, 3126u);
+	EXPECT_EQ(CreatureTexts({.first = 3126, .last = 3126}, 15, false).first, 3127u);
+}
+
 TEST(HelpQuery, FeaturePileAndSeedTexts)
 {
 	EXPECT_EQ(FeatureTexts(FeatureInfo::ArkDryDock, 1.0f, {.first = 1, .last = 1}).first, 2865u);

@@ -40,6 +40,7 @@
 #include "Hand/HandTricons.h"
 #include "Help/ControlIcons.h"
 #include "Help/SingAlong.h"
+#include "HelpPageBox.h"
 #include "IncomingMessageStrip.h"
 #include "Input/BoxKeyboard.h"
 #include "Input/TypedQueue.h"
@@ -186,7 +187,8 @@ public:
 	/// Whether a dialog is up taking the mouse: the menu, or the start-of-game question
 	[[nodiscard]] bool IsDialogOpen() const noexcept
 	{
-		return _menu->IsOpen() || _skipBox->IsActive() || _endGameBox->IsOpen() || _landInfoBox->IsActive();
+		return _menu->IsOpen() || _skipBox->IsActive() || _endGameBox->IsOpen() || _landInfoBox->IsActive() ||
+		       _helpPageBox->IsActive();
 	}
 	/// Whether the front end's pointer shows: a box of the front end takes the mouse. The player's hand is away while it
 	/// shows, also in the temple.
@@ -197,7 +199,7 @@ public:
 	{
 		return _menu->IsOpen() || _skipBox->IsActive() || _newPlayerBox->IsActive() || _saveGameBoxes->IsActive() ||
 		       _staffQuestionBox->IsActive() || _endGameBox->IsOpen() || _multiplayerBoxes->IsActive() ||
-		       _landInfoBox->IsActive() || (_tattooEditor->IsOpen() && _tattooEditor->IsFramed());
+		       _landInfoBox->IsActive() || _helpPageBox->IsActive() || (_tattooEditor->IsOpen() && _tattooEditor->IsFramed());
 	}
 	/// The boxes of the multiplayer front end over the temple's future room
 	[[nodiscard]] MultiplayerBoxes& GetMultiplayerBoxes() noexcept { return *_multiplayerBoxes; }
@@ -236,6 +238,10 @@ public:
 	void ApplyLandMessage(std::u16string text, bool starts);
 	/// The land information box takes the mouse and the keyboard while it shows; true when it took the event
 	bool ProcessLandInfoBoxEvent(const SDL_Event& event);
+	/// The help page shows. Its box takes the mouse and the keyboard while it shows.
+	void ShowHelpPage();
+	[[nodiscard]] HelpPageBox& GetHelpPageBox() noexcept { return *_helpPageBox; }
+	[[nodiscard]] const HelpPageBox& GetHelpPageBox() const noexcept { return *_helpPageBox; }
 	[[nodiscard]] LandInfoBox& GetLandInfoBox() noexcept { return *_landInfoBox; }
 	[[nodiscard]] const LandInfoBox& GetLandInfoBox() const noexcept { return *_landInfoBox; }
 	/// The end box of a skirmish or a network game opens. It closes the game's menu and a message with an OK.
@@ -656,6 +662,7 @@ private:
 	std::unique_ptr<NewPlayerBox> _newPlayerBox;
 	std::unique_ptr<SkirmishBox> _skirmishBox;
 	std::unique_ptr<LandInfoBox> _landInfoBox;
+	std::unique_ptr<HelpPageBox> _helpPageBox;
 	std::unique_ptr<SaveGameBoxes> _saveGameBoxes;
 	std::unique_ptr<StaffQuestionBox> _staffQuestionBox;
 	std::unique_ptr<EndGameBox> _endGameBox;

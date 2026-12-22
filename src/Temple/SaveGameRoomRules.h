@@ -14,6 +14,7 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -215,9 +216,8 @@ struct PictureToolTip
 
 /// The first slot that has a label of its own when it has no save
 inline constexpr uint32_t k_FirstLabelSlot = 14;
-/// The help texts of the labels of the slots from 14 when they have no save: "Previous Land", three times
-/// "Auto Save Land: %3.0f", "Next Land", "Quick Save" and "Auto Save On Exit"
-inline constexpr std::array<uint32_t, k_Slots - k_FirstLabelSlot> k_LabelTexts {6688, 6690, 6690, 6690, 6689, 6661, 6691};
+/// The number of slots that have a label of their own
+inline constexpr size_t k_LabelSlots = k_Slots - k_FirstLabelSlot;
 
 /// The date and the name of the save in a slot
 struct SaveWords
@@ -240,6 +240,7 @@ using HelpTextFn = std::function<std::u16string(uint32_t number)>;
 /// The words of the close look at a slot's picture. A slot with a save gives its date and its name. A slot from 14
 /// with no save gives its label, with the land's number for "%3.0f". Other slots with no save give no words.
 [[nodiscard]] std::optional<CloseLookWords> CloseLookWordsOf(uint32_t slot, std::optional<SaveWords> save, uint32_t landNumber,
+                                                             std::span<const uint32_t, k_LabelSlots> labels,
                                                              const HelpTextFn& helpText);
 
 /// The details are black and two pixels down first, then yellow

@@ -129,6 +129,8 @@ TEST(InfoLayout, CreatureIsleAddsColumnsToTheRows)
 	EXPECT_EQ(TableOf(layout, Table::MobileStatic).FileRowSize(), 288);
 	EXPECT_EQ(TableOf(layout, Table::MobileStatic).rows, 89);
 	EXPECT_EQ(TableOf(layout, Table::ScriptHighlight).FileRowSize(), 264);
+	EXPECT_EQ(TableOf(layout, Table::ScriptHighlight).Columns()[1],
+	          (Column {.at = 256, .size = 4, .kind = ColumnKind::ScrollToolTip}));
 	EXPECT_EQ(TableOf(layout, Table::FieldType).FileRowSize(), 332);
 	EXPECT_EQ(TableOf(layout, Table::MagicEffect).FileRowSize(), 272);
 	EXPECT_EQ(TableOf(layout, Table::MagicEffect).Columns()[0], (Column {.at = 248, .size = 4, .kind = ColumnKind::Unknown}));

@@ -155,6 +155,8 @@ enum class ColumnKind : uint8_t
 	Unknown,
 	/// One float for each species that only Creature Isle has: the chicken, then the crocodile
 	NewSpecies,
+	/// The help text of the tooltip over a scroll that is not started. In Creature Isle, each kind of scroll has its own.
+	ScrollToolTip,
 };
 
 /// A column that the file adds to each row of a table

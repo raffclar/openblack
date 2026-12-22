@@ -41,6 +41,7 @@
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/TipBubbleSystemInterface.h"
 #include "GameProviderShared.h"
+#include "GameSeamInterface.h"
 #include "Help/AdvisorModel.h"
 #include "Help/AdvisorVoices.h"
 #include "Help/DialogueText.h"
@@ -64,7 +65,7 @@ using namespace openblack::inspector::game_providers;
 namespace openblack::inspector::game_providers
 {
 
-std::unique_ptr<ProviderInterface> HelpProvider()
+std::unique_ptr<ProviderInterface> HelpProvider(const GameSeamInterface* seam)
 {
 	auto provider = std::make_unique<FunctionProvider>("help");
 	provider->Add(
@@ -160,6 +161,14 @@ std::unique_ptr<ProviderInterface> HelpProvider()
 		        }
 		        return result;
 	        }));
+	provider->Add(Query("texts",
+	                    "Each help text of the edition as the game shows it: its number, its name, who says it, whether it is "
+	                    "important and its words after the load changed them",
+	                    {}, ResultKind::List),
+	              [seam](const QueryContext& /*context*/) {
+		              auto texts = seam != nullptr ? seam->HelpTexts() : Json(nullptr);
+		              return QueryResult::Value(texts.is_null() ? Json::array() : std::move(texts));
+	              });
 	provider->Add(
 	    Query("voices",
 	          "Each help text that a sample says: the text, the bank file of the sample and its number in the "

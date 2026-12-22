@@ -42,6 +42,9 @@ public:
 	virtual void ProcessTurn() = 0;
 	/// In the creature's own turn, after what a land keeps of it: the same for this creature
 	virtual void CreatureTurn(entt::entity /*creature*/) {}
+	/// In Creature Isle, the player presses the key that takes a picture of their primary creature. The game keeps the
+	/// picture with the other pictures of the creature.
+	virtual void AskForPicture() {}
 	/// Writes the page of a creature of the player from the game's template. The game does this each time that it
 	/// writes the creature's files as the creature lives. The files go to the disk on a thread of their own.
 	virtual void WritePage(entt::entity creature) = 0;

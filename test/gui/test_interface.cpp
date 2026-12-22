@@ -440,6 +440,46 @@ TEST(GameMenu, GreetsThePlayer)
 	EXPECT_EQ(f.menu.GetSettings().creatureName, u"aaa");
 }
 
+TEST(GameMenu, CreatureIsleNamesItselfInTheGreetingAndTheQuitBoxes)
+{
+	// In Creature Isle, the menu reads the texts of the edition that give the name of the game
+	auto texts = MenuTexts();
+	std::u16string script;
+	const std::vector<std::pair<std::u16string, std::u16string>> isleTexts = {
+	    {u"HELP_TEXT_DIALOG_CI_WELCOME", u"Isle welcome %s"},
+	    {u"HELP_TEXT_CI_QUIT", u"Isle quit"},
+	    {u"HELP_TEXT_QUIT_CI_FULL", u"Quit the isle"},
+	    {u"HELP_TEXT_DIALOG_CI_QUIT_QUESTION", u"Quit the isle?"},
+	};
+	for (const auto& [name, text] : isleTexts)
+	{
+		script.append(u"ADD_TEXT(1, N, \"").append(name).append(u"\", \"").append(text).append(u"\")\n");
+	}
+	texts.AddScript(Utf16Script(script));
+	texts.SetInterfaceNames(openblack::gui::interface_texts::NamesOf(openblack::edition::Edition::CreatureIsle));
+	const auto font = LoadFont();
+	GameMenu menu {texts, font, u"aaa", MenuSettings {}, {}};
+	menu.Open();
+	EXPECT_EQ(menu.GetWelcome(), u"Isle welcome aaa");
+	EXPECT_EQ(menu.GetButtonLabel(4), u"Isle quit");
+	Click(menu, ButtonCentre(4));
+	ASSERT_TRUE(menu.IsAskingToQuit());
+	EXPECT_EQ(menu.GetQuestionText(), u"Quit the isle?");
+}
+
+TEST(GameMenu, EachEditionHasTheNamesOfItsInterfaceTexts)
+{
+	using namespace openblack::gui::interface_texts;
+	EXPECT_EQ(NamesOf(openblack::edition::Edition::Base), k_BaseNames);
+	EXPECT_EQ(NamesOf(openblack::edition::Edition::CreatureIsle), k_IsleNames);
+	// The base game shows the same text on the Quit button and on the Quit arrow of the Options page
+	EXPECT_EQ(k_BaseNames.quitButton, k_BaseNames.optionsQuit);
+	EXPECT_NE(k_IsleNames.quitButton, k_IsleNames.optionsQuit);
+	// A text database that the load did not change gives the base names
+	const TextDatabase texts;
+	EXPECT_EQ(texts.GetInterfaceNames(), k_BaseNames);
+}
+
 TEST(GameMenu, FadesInAndOut)
 {
 	const auto texts = MenuTexts();
