@@ -55,6 +55,9 @@ struct CreatureLeash
 		/// CreatureLeashRope).
 		float slackLength {32.5f};
 		float maxLength {77.0f};
+		/// In Creature Isle, each player has one leash, and it leads all the creatures of the player. Another creature of
+		/// the player wears this leash, and this creature has a copy of it. A copy has no rope, and a save does not keep it.
+		bool shared {false};
 	};
 	std::optional<Worn> worn;
 	/// The game turn that a leash of the creature was last tied to a thing. It stays while no leash is on, and a leash

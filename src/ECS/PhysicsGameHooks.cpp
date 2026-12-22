@@ -67,6 +67,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/Components/WaterCannon.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/CreatureListOrder.h"
 #include "ECS/GamePhysicsHooksWorld.h"
@@ -714,6 +715,12 @@ void PhysicsGameHooks::ReactToImpact(DynamicsSystemInterface& dynamics, PhysicsE
 	const auto hitter = impact.hitBy;
 	if (!registry.Valid(object))
 	{
+		return;
+	}
+	// In Creature Isle, a shot of a water cannon breaks on all but another shot. Its cannon removes it.
+	if (auto* shot = registry.TryGet<WaterCannonShot>(object); shot != nullptr)
+	{
+		shot->struck = shot->struck || !registry.Valid(hitter) || !registry.AllOf<WaterCannonShot>(hitter);
 		return;
 	}
 	if (registry.AllOf<Creature>(object))

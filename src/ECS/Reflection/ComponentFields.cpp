@@ -93,6 +93,7 @@ void RegisterFields_Values_p(entt::meta_ctx& context);
 void RegisterFields_Values_s(entt::meta_ctx& context);
 void RegisterFields_Values_t(entt::meta_ctx& context);
 void RegisterFields_Values_v(entt::meta_ctx& context);
+void RegisterFields_Values_w(entt::meta_ctx& context);
 
 } // namespace openblack::ecs::reflection
 
@@ -173,4 +174,5 @@ void openblack::ecs::reflection::RegisterComponentFields(entt::meta_ctx& context
 	RegisterFields_Values_s(context);
 	RegisterFields_Values_t(context);
 	RegisterFields_Values_v(context);
+	RegisterFields_Values_w(context);
 }

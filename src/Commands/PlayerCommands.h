@@ -510,6 +510,18 @@ struct LeashLength
 /// arrival of the camera and the grip of the hand on the land. The computer of the player sends it once a turn when the
 /// eye or the focus moved by more than 0.01 on an axis, or when a different field changed. The turns read it, in a game
 /// alone too. Thus the scripts get the same answers at all frame rates.
+/// The cursor of a player in the window, which a script of Creature Isle reads
+struct PointerReport
+{
+	/// The place of the cursor in pixels from the top left of the window
+	uint16_t x {0};
+	uint16_t y {0};
+	/// The buttons of the mouse that are down, as the masks of the game (the left button 1, the right button 4)
+	uint8_t buttons {0};
+
+	bool operator==(const PointerReport& other) const = default;
+};
+
 struct ViewReport
 {
 	/// The eye and the point that the camera looks at, as the frame draws them
@@ -548,6 +560,8 @@ struct ViewReport
 	uint32_t mouseButtons {0};
 	/// The player is inside their temple
 	bool insideTemple {false};
+	/// The cursor, only after a script asked for it. A game where no script asks sends no cursor.
+	std::optional<PointerReport> pointer;
 
 	bool operator==(const ViewReport& other) const = default;
 };

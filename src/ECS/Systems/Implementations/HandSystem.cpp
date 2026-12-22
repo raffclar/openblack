@@ -757,6 +757,43 @@ void HandSystem::ReportView(PlayerNames player, const player_commands::ViewRepor
 	reported.keysHeld = report.keysHeld;
 	reported.mouseButtons = report.mouseButtons;
 	reported.insideTemple = report.insideTemple;
+	// The cursor changes only with a report that carries it
+	if (report.pointer.has_value())
+	{
+		auto* found = registry.TryGet<ecs::components::ReportedPointer>(hand);
+		auto& pointer = found != nullptr ? *found : registry.Assign<ecs::components::ReportedPointer>(hand);
+		pointer.reported = true;
+		pointer.x = report.pointer->x;
+		pointer.y = report.pointer->y;
+		pointer.buttons = report.pointer->buttons;
+	}
+}
+
+std::optional<HandSystemInterface::ReportedPointer> HandSystem::AskForPointer(PlayerNames player)
+{
+	// The cursor belongs to the left hand of its player, as the view does
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto hands = GetHandsOf(player);
+	const auto hand = hands.has_value() ? (*hands)[static_cast<size_t>(Side::Left)] : entt::null;
+	if (!registry.Valid(hand))
+	{
+		return std::nullopt;
+	}
+	const auto* found = registry.TryGet<const ecs::components::ReportedPointer>(hand);
+	const auto& pointer = found != nullptr ? *found : registry.Assign<ecs::components::ReportedPointer>(hand);
+	if (!pointer.reported)
+	{
+		return std::nullopt;
+	}
+	return ReportedPointer {.place = glm::ivec2(pointer.x, pointer.y), .buttons = pointer.buttons};
+}
+
+bool HandSystem::PointerAsked(PlayerNames player) const noexcept
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto hands = GetHandsOf(player);
+	const auto hand = hands.has_value() ? (*hands)[static_cast<size_t>(Side::Left)] : entt::null;
+	return registry.Valid(hand) && registry.AllOf<ecs::components::ReportedPointer>(hand);
 }
 
 std::optional<HandSystemInterface::ReportedView> HandSystem::GetReportedView(PlayerNames player) const noexcept

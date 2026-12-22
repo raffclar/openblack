@@ -34,6 +34,8 @@ struct InHand;
 struct PhysicsDrawPose;
 struct Reward;
 struct Shark;
+struct ScriptDolphin;
+struct WaterCannon;
 struct TownDesireFlag;
 struct VillagerPose;
 } // namespace openblack::ecs::components
@@ -81,6 +83,8 @@ private:
 	ComponentLookup<components::InHand> _inHand;
 	ComponentLookup<components::Animal> _animal;
 	ComponentLookup<components::Shark> _shark;
+	ComponentLookup<components::ScriptDolphin> _dolphin;
+	ComponentLookup<components::WaterCannon> _waterCannon;
 	ComponentLookup<components::Reward> _chest;
 	ComponentLookup<components::TownDesireFlag> _flag;
 	ComponentLookup<components::Firefly> _firefly;

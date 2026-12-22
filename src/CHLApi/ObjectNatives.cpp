@@ -47,6 +47,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/Mists.h"
+#include "3D/PackNumbers.h"
 #include "3D/ScreenPick.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Animals/AnimalMove.h"
@@ -81,11 +82,13 @@
 #include "ECS/Archetypes/MobileObjectArchetype.h"
 #include "ECS/Archetypes/MobileStaticArchetype.h"
 #include "ECS/Archetypes/PuzzleTotemArchetype.h"
+#include "ECS/Archetypes/ScriptDolphinArchetype.h"
 #include "ECS/Archetypes/ScriptMarkerArchetype.h"
 #include "ECS/Archetypes/SharkArchetype.h"
 #include "ECS/Archetypes/StreetLanternArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
+#include "ECS/Archetypes/WaterCannonArchetype.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/ChallengeRecords.h"
 #include "ECS/Components/Abode.h"
@@ -175,6 +178,7 @@
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
 #include "ECS/Systems/DojoPlinthSystemInterface.h"
+#include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/HandDemoSystemInterface.h"
@@ -210,6 +214,7 @@
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WalkPathSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
@@ -237,6 +242,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/TownBelief.h"
 #include "Physics/Body.h"
+#include "Physics/WaterCannonRules.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptCreateRules.h"
@@ -295,6 +301,23 @@ namespace
 const info::InfoExtras* LoadedExtras()
 {
 	return Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+}
+
+/// In Creature Isle, the model of the dolphin: the mobile object row of the dolphin, the first row after the rows of the
+/// base game. Nothing when the info file has no such row.
+std::optional<MeshId> DolphinModel()
+{
+	const auto* extras = LoadedExtras();
+	if (extras == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto row = extras->ExtraRow<GMobileObjectInfo>(info::Table::MobileObject, 0);
+	if (!row.has_value())
+	{
+		return std::nullopt;
+	}
+	return row->meshId;
 }
 } // namespace
 
@@ -652,10 +675,28 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		return die;
 	}
 	case ObjectType::Dolphin:
+	{
+		// In Creature Isle, a dolphin with the model of its own mobile object row. The height of the script has no effect.
+		const auto model = DolphinModel();
+		if (!model.has_value())
+		{
+			break;
+		}
+		return ScriptDolphinArchetype::Create(position, *model, yAngleRadians, scale);
+	}
 	case ObjectType::Cannon:
-		// The things of Creature Isle that openblack does not make yet
-		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "Creature Isle object type {} is not made yet", static_cast<int>(type));
-		return entt::null;
+	{
+		// In Creature Isle, a water cannon on the land. It always has its own row and its own size.
+		constexpr auto k_CannonRow = static_cast<MobileStaticInfo>(86);
+		const auto* row = GMobileStaticInfo::FindRow(k_CannonRow);
+		if (row == nullptr)
+		{
+			break;
+		}
+		const auto& numbers = pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle);
+		const auto barrel = static_cast<MeshId>(pack_numbers::GameModel(numbers, water_cannon::k_BarrelPackModel));
+		return WaterCannonArchetype::Create(OnGround(position), row->meshId, barrel, yAngleRadians);
+	}
 	case ObjectType::Vortex:
 	{
 		// A vortex of the three kinds; the game makes nothing for any other
@@ -1130,6 +1171,12 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 	}
 	// A weather thing's storm sets off for the point at its speed
 	if (Locator::weatherSystem::has_value() && Locator::weatherSystem::value().MoveWeatherThing(object, position))
+	{
+		return;
+	}
+	// In Creature Isle, a dolphin swims to the point. A point off the map gives the edge of the map.
+	if (Locator::dolphinSystem::has_value() &&
+	    Locator::dolphinSystem::value().SwimTo(object, map_coords::HeldOnMap(map_coords::FromMetres({position.x, position.z}))))
 	{
 		return;
 	}
@@ -1898,6 +1945,43 @@ void IsOfType() // 192 IS_OF_TYPE
 	}
 	const auto kind = ecs::script_find::KindOf(registry, object, ObjectTypes().globe);
 	Pushb(kind.has_value() && ecs::script_find::Matches(*kind, static_cast<ObjectType>(type), subtype));
+}
+
+void SetDolphinMove() // Creature Isle 488 SET_DOLPHIN_MOVE
+{
+	// The dolphin swims to the first place, then to the second place and back, and it waits at each place
+	const auto to = PopVec();
+	const auto from = PopVec();
+	const auto object = PopObject();
+	const auto place = [](const glm::vec3& point) {
+		return map_coords::MapCoords {.x = map_coords::ToFixed(point.x), .z = map_coords::ToFixed(point.z), .altitude = 0.0f};
+	};
+	if (object == entt::null || !Locator::dolphinSystem::has_value() ||
+	    !Locator::dolphinSystem::value().StartTrip(object, place(from), place(to)))
+	{
+		ScriptMessage("That's not a dolphin");
+	}
+}
+
+void FireGun() // Creature Isle 494 FIRE_GUN
+{
+	const auto object = PopObject();
+	if (object == entt::null || !Locator::waterCannonSystem::has_value() || !Locator::waterCannonSystem::value().Fire(object))
+	{
+		ScriptMessage("That's not a cannon");
+	}
+}
+
+void GunAnglePitch() // Creature Isle 495 GUN_ANGLE_PITCH
+{
+	const auto down = Popf();
+	const auto across = Popf();
+	const auto object = PopObject();
+	if (object == entt::null || !Locator::waterCannonSystem::has_value() ||
+	    !Locator::waterCannonSystem::value().Aim(object, across, down))
+	{
+		ScriptMessage("That's not a cannon");
+	}
 }
 
 void ClearHitObject() // 193 CLEAR_HIT_OBJECT

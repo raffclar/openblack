@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "Animals/AnimalMove.h"
+#include "Animals/DolphinMoves.h"
 #include "Animals/GrazerRules.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "Sound/AnimEffectKeys.h"
@@ -33,6 +34,10 @@ void openblack::ecs::reflection::RegisterFields_Values_a(entt::meta_ctx& context
 	    .Field<&openblack::animals::Move::speed>("speed")
 	    .Field<&openblack::animals::Move::stage>("stage")
 	    .Field<&openblack::animals::Move::target>("target");
+	Reflect<openblack::animals::dolphin_moves::State>(context, ValueOnly {})
+	    .Field<&openblack::animals::dolphin_moves::State::move>("move")
+	    .Field<&openblack::animals::dolphin_moves::State::phase>("phase")
+	    .Field<&openblack::animals::dolphin_moves::State::msInMove>("msInMove");
 	Reflect<openblack::animals::grazers::Needs>(context, ValueOnly {})
 	    .Field<&openblack::animals::grazers::Needs::hunger>("hunger")
 	    .Field<&openblack::animals::grazers::Needs::sleep>("sleep")

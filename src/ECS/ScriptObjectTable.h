@@ -111,6 +111,8 @@ public:
 	void Clear();
 	/// A place takes the values that a saved game keeps for it. A place out of the table is not changed.
 	void Put(uint16_t place, const Place& entry);
+	/// Takes all the places of another table and keeps its own number of places
+	void TakeFrom(const Table& other);
 	/// The place where the next search for a free place starts
 	[[nodiscard]] uint16_t Next() const { return _next; }
 	void SetNext(uint16_t place) { _next = place; }

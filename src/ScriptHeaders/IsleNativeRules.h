@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 
 #include "Common/GUtilsDistance.h"
@@ -41,6 +42,13 @@ constexpr int32_t k_LowestScore = -1;
 /// In Creature Isle, a script that puts out the fire of an object removes every fire within this distance of the object
 constexpr float k_PutOutRadius = 5.0f;
 
+/// Whether a piece broken off a building is in the sphere of a radius round a point. The height counts. A piece at
+/// exactly the radius is in it.
+[[nodiscard]] inline bool InFragmentRadius(const glm::vec3& point, const glm::vec3& place, float radius)
+{
+	return glm::distance(place, point) <= radius;
+}
+
 /// The buttons of the mouse as the masks of SDL give them
 constexpr uint32_t k_LeftButtonMask = 1U;
 constexpr uint32_t k_RightButtonMask = 4U;
@@ -54,6 +62,17 @@ constexpr uint32_t k_RightButtonMask = 4U;
 		return (buttonMasks & k_LeftButtonMask) != 0 ? 1U : 0U;
 	}
 	return (buttonMasks & k_RightButtonMask) != 0 ? 2U : 0U;
+}
+
+/// The place of the cursor as a share of the window, as GET_MOUSE_ACROSS and GET_MOUSE_DOWN give it: the place in pixels
+/// over the size of the window. The left edge and the top edge give 0. A window of no size gives 0.
+[[nodiscard]] constexpr float PointerShare(int32_t place, int32_t size) noexcept
+{
+	if (size <= 0)
+	{
+		return 0.0f;
+	}
+	return static_cast<float>(static_cast<double>(place) / static_cast<double>(size));
 }
 
 /// In Creature Isle, a creature can know the miracles below this number

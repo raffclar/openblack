@@ -1757,9 +1757,9 @@ TEST(TurnCodec, AViewReportKeepsItsFieldsAndRefusesUnknownFlagsAndKeys)
 	// The flags, the camera icons, the count of the keys held, each key's number in order, then the count of mouse buttons
 	const std::vector<uint8_t> tail(bytes.end() - 10, bytes.end());
 	EXPECT_EQ(tail, (std::vector<uint8_t> {0x3E, 0x06, 0x06, 2, 0x1C, 0x39, 3, 0, 0, 0}));
-	// A flag after the sixth is refused
+	// A flag after the seventh is refused
 	auto wrongFlags = bytes;
-	*(wrongFlags.end() - 10) = 64;
+	*(wrongFlags.end() - 10) = 128;
 	EXPECT_EQ(Decode(wrongFlags).error, DecodeError::Value);
 	// A key number past the game's keys is refused
 	auto wrongKey = bytes;
@@ -1772,6 +1772,29 @@ TEST(TurnCodec, AViewReportKeepsItsFieldsAndRefusesUnknownFlagsAndKeys)
 	auto sameKey = bytes;
 	*(sameKey.end() - 5) = *(sameKey.end() - 6);
 	EXPECT_EQ(Decode(sameKey).error, DecodeError::Value);
+}
+
+TEST(TurnCodec, AViewReportWithTheCursorSetsTheSeventhFlagAndAddsTheCursorAtTheEnd)
+{
+	const ViewReport report {.screenWidth = 800,
+	                         .screenHeight = 600,
+	                         .mouseButtons = 3,
+	                         .pointer = PointerReport {.x = 0x0102, .y = 0x0304, .buttons = 5}};
+	const auto bytes = Encode(CommandBlock {.sequence = 0, .turn = 0, .actions = {report}});
+	const auto decoded = Decode(bytes);
+	ASSERT_EQ(decoded.error, DecodeError::None);
+	ASSERT_TRUE(decoded.frame.has_value());
+	EXPECT_EQ(std::get<ViewReport>(std::get<CommandBlock>(*decoded.frame).actions.at(0)), report);
+
+	// The flags, the camera icons, no keys, the count of mouse buttons, then the cursor
+	const std::vector<uint8_t> tail(bytes.end() - 13, bytes.end());
+	EXPECT_EQ(tail, (std::vector<uint8_t> {0x40, 0, 0, 0, 3, 0, 0, 0, 0x02, 0x01, 0x04, 0x03, 5}));
+	// A report with no cursor has the same bytes as before the cursor was added
+	auto withoutPointer = report;
+	withoutPointer.pointer.reset();
+	const auto shorter = Encode(CommandBlock {.sequence = 0, .turn = 0, .actions = {withoutPointer}});
+	EXPECT_EQ(shorter.size() + 5, bytes.size());
+	EXPECT_EQ(*(shorter.end() - 8), 0);
 }
 
 TEST(TurnCodec, ALineOfTheChatHasItsPlayersThenItsCharacters)

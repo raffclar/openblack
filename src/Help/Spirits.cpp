@@ -36,6 +36,8 @@ constexpr float k_HalfPi = 1.57079633f;
 constexpr float k_HoverSideMargin = 0.25f;
 constexpr float k_HoverClampY = 0.6f;
 constexpr float k_Third = 0.333333343f;
+/// Where on the screen an advisor starts an anim that plays in the world
+constexpr float k_WorldAnimHover = 0.5f;
 
 /// The anim names (0..9 fixed, 10..17 copied from the emotion names, 18.. written when the table is built)
 constexpr std::array<const char*, k_AnimSlots> k_AnimNames = {
@@ -769,6 +771,16 @@ void AdvisorSpirit::PlayAnim(float hx, float hy, uint32_t anim, float speed)
 	_animSpeed = speed;
 	_scriptAnim = anim;
 	SetState(dude_state::k_FlyToAnim, false);
+}
+
+void AdvisorSpirit::PlayAnimInWorld(const glm::vec3& position, uint32_t anim, float speed)
+{
+	// It leaves from a fixed place near the middle of the screen while it goes into the world
+	PlayAnim(k_WorldAnimHover, k_WorldAnimHover, anim, speed);
+	_inWorldTarget = 1.0f;
+	_worldSide = 0.0f;
+	_worldHeight = 0.0f;
+	_worldTarget.SetDestination(position, 0.5f);
 }
 
 void AdvisorSpirit::ScreenPoint(glm::ivec2 pixel)
@@ -1811,8 +1823,10 @@ void AdvisorSpirit::UpdateMotion(float dt, bool focus, float zMin, bool sfx)
 	_totalTime += dt;
 	_stateTime += dt;
 
-	// 2. the in-world blend toward (state & 8 ? the in-world target : 0) at 1/s
-	const float target = (_state & 8) != 0 ? _inWorldTarget : 0.0f;
+	// 2. the in-world blend at 1/s toward the in-world target while it points or plays a script's anim, else toward 0. The
+	// flight to an anim on the screen clears the target, so only an anim in the world takes the advisor there
+	const bool mayBeInWorld = (_state & 8) != 0 || _state == dude_state::k_FlyToAnim || _state == dude_state::k_ScriptedAnim;
+	const float target = mayBeInWorld ? _inWorldTarget : 0.0f;
 	if (target > _inWorld)
 	{
 		_inWorld += dt;
@@ -2933,6 +2947,30 @@ void AdvisorSpiritController::SpiritPlayAnim(int32_t type, float x, float y, uin
 	const int dude = DudeOf(type);
 	Eject(dude);
 	PlayAnim(dude, x * static_cast<float>(_frame.screen.width), y * static_cast<float>(_frame.screen.height), anim, speed);
+}
+
+void AdvisorSpiritController::SpiritPlayAnimInWorld(int32_t type, const glm::vec3& position, uint32_t anim, float speed)
+{
+	const int dude = DudeOf(type);
+	Eject(dude);
+	if (_state[dude] == ControlState::Home)
+	{
+		return;
+	}
+	AdvisorSpirit& d = *_dudes[dude];
+	if (anim == 0)
+	{
+		if (d.IsPlayingAnim())
+		{
+			d.SetState(dude_state::k_Hover, false);
+		}
+		return;
+	}
+	d.PlayAnimInWorld(position, anim, speed);
+	_pointMode[dude] = 0;
+	_pointInWorld[dude] = true;
+	_pointSide[dude] = 0.0f;
+	_pointHeight[dude] = 0.0f;
 }
 
 bool AdvisorSpiritController::SpiritPlayingAnim(int32_t type) const

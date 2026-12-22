@@ -629,6 +629,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_ThingJcSpecial = 342;
 		    constexpr uint32_t k_PlayJcSpecial = 319;
 		    constexpr uint32_t k_InWidescreen = 490;
+		    constexpr uint32_t k_DeleteFragmentsInRadius = 506;
+		    constexpr uint32_t k_GetObjectObjectLeashedTo = 526;
 		    constexpr uint32_t k_StartCountdownTimer = 458;
 		    constexpr uint32_t k_SetCreatureQueueFightMove = 385;
 		    constexpr uint32_t k_SetFightCameraExit = 412;
@@ -647,6 +649,11 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
 		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
 		    constexpr uint32_t k_MouseDown = 489;
+		    constexpr uint32_t k_GetMouseAcross = 486;
+		    constexpr uint32_t k_GetMouseDown = 487;
+		    constexpr uint32_t k_SetDolphinMove = 488;
+		    constexpr uint32_t k_FireGun = 494;
+		    constexpr uint32_t k_GunAnglePitch = 495;
 		    constexpr uint32_t k_StartCannonCamera = 470;
 		    constexpr uint32_t k_EndCannonCamera = 471;
 		    constexpr uint32_t k_GetLandingPos = 472;
@@ -656,6 +663,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetCannonStrength = 477;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    constexpr uint32_t k_SetOnFire = 168;
+		    constexpr uint32_t k_PlaySpiritAnimInWorld = 502;
 		    switch (number)
 		    {
 		    case k_SetWidescreen:
@@ -754,6 +762,10 @@ void CHLApi::UseIsleFunctions()
 			    return PlayJcSpecialOfIsle;
 		    case k_InWidescreen:
 			    return InWidescreen;
+		    case k_DeleteFragmentsInRadius:
+			    return DeleteFragmentsInRadius;
+		    case k_GetObjectObjectLeashedTo:
+			    return GetObjectObjectLeashedTo;
 		    case k_StartCountdownTimer:
 			    return StartCountdownTimerOfIsle;
 		    case k_SetCreatureQueueFightMove:
@@ -790,6 +802,18 @@ void CHLApi::UseIsleFunctions()
 			    return GetCreatureSpellSkill;
 		    case k_MouseDown:
 			    return MouseDown;
+		    case k_GetMouseAcross:
+			    return GetMouseAcross;
+		    case k_GetMouseDown:
+			    return GetMouseDown;
+		    case k_SetDolphinMove:
+			    return SetDolphinMove;
+		    case k_FireGun:
+			    return FireGun;
+		    case k_GunAnglePitch:
+			    return GunAnglePitch;
+		    case k_PlaySpiritAnimInWorld:
+			    return PlaySpiritAnimInWorld;
 		    case k_StartCannonCamera:
 			    return StartCannonCamera;
 		    case k_EndCannonCamera:

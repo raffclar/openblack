@@ -1198,6 +1198,44 @@ void SetProperty() // 022 SET_PROPERTY
 namespace
 {
 /// One property of one thing, as a script sets it on that thing, by the number of the property in the game's scripts
+namespace
+{
+/// Puts one coordinate of the map position of a thing at a value in metres. Only the map position changes: an object of
+/// the world stays where it is drawn until something moves it. A mark has no model, so it goes to the map position.
+void SetMapCoordinate(entt::entity object, bool alongX, float metres)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* transform = registry.TryGet<Transform>(object);
+	if (transform == nullptr)
+	{
+		return;
+	}
+	auto place = ecs::thing_map_place::OfWithAltitude(registry, object);
+	(alongX ? place.x : place.z) = map_coords::ToFixed(metres);
+	if (auto* animal = registry.TryGet<ecs::components::Animal>(object); animal != nullptr)
+	{
+		animal->move.position = {place.x, place.z};
+		return;
+	}
+	if (!registry.AllOf<ecs::components::Mesh>(object))
+	{
+		const float land =
+		    Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), place) : 0.0f;
+		transform->position = {map_coords::ToMetres(place.x), land + place.altitude, map_coords::ToMetres(place.z)};
+	}
+	const auto placedAt = glm::xz(transform->position);
+	if (registry.AllOf<ecs::components::MapPlace>(object))
+	{
+		registry.Write<ecs::components::MapPlace>(object, [&place, placedAt](ecs::components::MapPlace& kept) {
+			kept.place = place;
+			kept.placedAt = placedAt;
+		});
+		return;
+	}
+	registry.Assign<ecs::components::MapPlace>(object, ecs::components::MapPlace {.place = place, .placedAt = placedAt});
+}
+} // namespace
+
 void SetPropertyOf(entt::entity object, int32_t number, float value)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -1274,6 +1312,10 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 	}
 	switch (prop)
 	{
+	case script::ObjectPropertyType::XPos:
+	case script::ObjectPropertyType::ZPos:
+		SetMapCoordinate(object, prop == script::ObjectPropertyType::XPos, value);
+		return;
 	case script::ObjectPropertyType::CreatureFightHealth:
 		// Kept as given, even outside 0 to 1, until a fight starts it afresh
 		if (!registry.AllOf<ecs::components::Creature>(object))

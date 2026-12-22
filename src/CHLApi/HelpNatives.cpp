@@ -373,6 +373,23 @@ void PlaySpiritAnim() // 140 PLAY_SPIRIT_ANIM
 	}
 }
 
+void PlaySpiritAnimInWorld() // Creature Isle 502 PLAY_SPIRIT_ANIM_IN_WORLD
+{
+	const auto speed = Popf();
+	const auto position = PopVec();
+	const auto anim = Pop().intVal;
+	const auto spirit = ScriptHelpSpirit(Pop().intVal);
+	// The check doesn't stop it
+	if (anim < 0 || anim > k_LastSpiritAnim)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid enum");
+	}
+	if (auto* advisors = ScriptAdvisors(); advisors != nullptr)
+	{
+		advisors->SpiritPlayAnimInWorld(spirit, position, static_cast<uint32_t>(anim), speed);
+	}
+}
+
 void SpiritPlayed() // 165 SPIRIT_PLAYED
 {
 	const bool readsThisComputer = AdvisorsReadThisComputer();

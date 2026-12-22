@@ -174,6 +174,10 @@ public:
 	/// no person, the town goes from the game at once. It leaves its player and its worship site. Its building sites,
 	/// missionaries, stone hands, reward chests and desire flags go.
 	virtual void BuildingLeft(entt::entity town) = 0;
+	/// The town goes from the game at once, also when it has buildings. It leaves its player and its worship site. Its
+	/// building sites, missionaries, stone hands, reward chests and desire flags go. Its buildings keep the number of
+	/// the town that went.
+	virtual void Remove(entt::entity town) = 0;
 	/// Each frame of this real time: every village centre shows its players' symbols of belief over its totem, made with
 	/// the centre. They move on by a whole turn's time in each frame that draws the land, no more often than 60 times a
 	/// second, also while the game is paused.

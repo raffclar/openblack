@@ -90,6 +90,7 @@ void StartDialogue();
 void EndDialogue();
 void IsDialogueReady();
 void PlaySpiritAnim();
+void PlaySpiritAnimInWorld();
 void SpiritPlayed();
 void ClingSpirit();
 void FlySpirit();
@@ -526,6 +527,11 @@ void GetCreatureCurrentAction();
 void GetCreatureSpellSkill();
 void SetObjectLightbulb();
 void MouseDown();
+void GetMouseAcross();
+void GetMouseDown();
+void SetDolphinMove();
+void FireGun();
+void GunAnglePitch();
 void StartCannonCamera();
 void EndCannonCamera();
 void SetCannonStrength();
@@ -564,6 +570,10 @@ void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
 void SetOnFireOfIsle();
 void GameDeleteFire();
+// In CHLApi/EffectNatives.cpp. A script removes the pieces broken off buildings in a sphere.
+void DeleteFragmentsInRadius();
+// In CHLApi/CreatureNatives.cpp. A script asks for the thing that the leash of a player is tied to.
+void GetObjectObjectLeashedTo();
 // In CHLApi/CreatureNatives.cpp. The fights of Creature Isle: the queue, the lock, the queued moves only, the exit.
 void SetCreatureQueueFightMoveOfIsle();
 void CreatureClearFightQueue();

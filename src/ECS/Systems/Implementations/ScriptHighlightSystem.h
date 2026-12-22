@@ -98,6 +98,7 @@ private:
 	void MakeGlows();
 
 	void OnHighlightGone(entt::registry& registry, entt::entity entity);
+	void OnScoreboardGone(entt::registry& registry, entt::entity entity);
 
 	std::unique_ptr<script_highlights::ScriptHighlightWorldInterface> _world;
 	script_highlights::Pulse _pulse;

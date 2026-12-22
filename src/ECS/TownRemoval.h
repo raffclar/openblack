@@ -68,4 +68,10 @@ struct Dependants
 /// them.
 void Forget(Registry& registry, entt::entity town);
 
+/// The building joins the town as the newest building of the town, and gets the number of the town. A town that went
+/// from the game gets no building. This occurs in Creature Isle when a script moves a building to the town that it is
+/// in, and that town has nothing more. Then the building keeps no town.
+/// @return Whether the building joined the town
+[[nodiscard]] bool JoinIfStillThere(Registry& registry, entt::entity building, entt::entity town);
+
 } // namespace openblack::ecs::town_removal
