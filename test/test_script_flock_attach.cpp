@@ -20,6 +20,8 @@
 
 #include <LHVM.h>
 #include <gtest/gtest.h>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "3D/MapCoords.h"
 #include "CHLApi.h"
@@ -37,6 +39,10 @@
 #include "ECS/TownCensus.h"
 #include "Enums.h"
 #include "Locator.h"
+
+#define LOCATOR_IMPLEMENTATIONS 1
+#include "ECS/Systems/Implementations/TownSystem.h"
+#undef LOCATOR_IMPLEMENTATIONS
 
 using namespace openblack;
 
@@ -207,6 +213,11 @@ class IsleScriptFlockAttach: public ::testing::Test
 protected:
 	void SetUp() override
 	{
+		// The town system writes to the game log
+		if (spdlog::get("game") == nullptr)
+		{
+			spdlog::create<spdlog::sinks::null_sink_st>("game");
+		}
 		Locator::entitiesRegistry::emplace();
 		Locator::scriptObjects::emplace<AttachPassThroughScriptObjects>();
 		Locator::chlapi::emplace(edition::Edition::CreatureIsle);
@@ -219,6 +230,7 @@ protected:
 
 	void TearDown() override
 	{
+		Locator::townSystem::reset();
 		Locator::vm::reset();
 		Locator::chlapi::reset();
 		Locator::scriptObjects::reset();
@@ -453,3 +465,32 @@ TEST_F(IsleScriptFlockAttach, FirstScriptTownHasTheNumberZero)
 }
 
 } // namespace
+
+TEST_F(IsleScriptFlockAttach, BuildingAttachedToItsOwnTownBecomesItsNewestBuildingAgain)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	Locator::townSystem::emplace<ecs::systems::TownSystem>();
+	const auto town = CreateTown(3);
+	const auto building = CreateBuilding(town);
+	const auto newer = CreateBuilding(town);
+
+	Attach(building, town);
+
+	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, 3u);
+	EXPECT_EQ(registry.Get<ecs::components::Town>(town).abodes, (std::vector<entt::entity> {building, newer}));
+}
+
+TEST_F(IsleScriptFlockAttach, OnlyBuildingAttachedToItsOwnTownRemovesTheTownAndKeepsNoTown)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	Locator::townSystem::emplace<ecs::systems::TownSystem>();
+	const auto town = CreateTown(5);
+	const auto building = CreateBuilding(town);
+
+	const auto results = Attach(building, town);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_FALSE(registry.Valid(town));
+	EXPECT_FALSE(registry.Context().towns.contains(5));
+	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, ecs::components::k_NoTown);
+}

@@ -105,6 +105,7 @@
 #include "ECS/TempleConstruction.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/TownHomes.h"
+#include "ECS/TownRemoval.h"
 #include "ECS/WorldObjects.h"
 #include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
@@ -290,10 +291,12 @@ void MoveBuildingToTown(entt::entity building, entt::entity town)
 			}
 		}
 	}
-	auto& joined = registry.Get<ecs::components::Town>(town);
-	registry.Get<ecs::components::Abode>(building).townId = joined.id;
+	// When the building left this same town and the town had nothing more, the town went. Then the building keeps no town.
+	if (!ecs::town_removal::JoinIfStillThere(registry, building, town))
+	{
+		return;
+	}
 	registry.TownMembersChanged();
-	joined.abodes.insert(joined.abodes.begin(), building);
 	if (Locator::townSystem::has_value())
 	{
 		Locator::townSystem::value().StructuresChanged(town);

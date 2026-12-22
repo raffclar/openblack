@@ -11,6 +11,7 @@
 
 #include <algorithm>
 
+#include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Reward.h"
 #include "ECS/Components/Town.h"
@@ -21,6 +22,7 @@
 namespace openblack::ecs
 {
 
+using components::Abode;
 using components::Animal;
 using components::Reward;
 using components::Town;
@@ -98,6 +100,19 @@ void town_removal::Forget(Registry& registry, entt::entity town)
 	}
 	registry.Destroy(town);
 	registry.SetDirty();
+}
+
+bool town_removal::JoinIfStillThere(Registry& registry, entt::entity building, entt::entity town)
+{
+	auto* abode = registry.Valid(building) ? registry.TryGet<Abode>(building) : nullptr;
+	if (abode == nullptr || !registry.Valid(town) || !registry.AllOf<Town>(town))
+	{
+		return false;
+	}
+	auto& joined = registry.Get<Town>(town);
+	abode->townId = joined.id;
+	joined.abodes.insert(joined.abodes.begin(), building);
+	return true;
 }
 
 } // namespace openblack::ecs
