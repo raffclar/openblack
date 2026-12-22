@@ -878,9 +878,11 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::fishFarmSystem::emplace<FishFarmSystem>();
 	Locator::workshopSystem::emplace<WorkshopSystem>();
-	// Each game has its own rule for whether an animal has played what a script gave it
-	Locator::animalSystem::emplace<AnimalSystem>(animals::script_play::PlayedRuleOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Each game has its own rule for whether an animal has played what a script gave it, and for the needs of an animal
+	// that a script controls
+	const auto animalEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::animalSystem::emplace<AnimalSystem>(animals::script_play::PlayedRuleOf(animalEdition),
+	                                             animals::script_play::NeedsRuleOf(animalEdition));
 	Locator::snowSystem::emplace<SnowSystem>();
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
 	// Creature Isle has its own agenda for the help to build a house, and for the actions that plan a building
