@@ -54,6 +54,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/VillagerPose.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/Wonder.h"
@@ -79,6 +80,7 @@
 #include "Locator.h"
 #include "Magic/TeleportRules.h"
 #include "Particles/DrawnEffectSteps.h"
+#include "ScriptHeaders/ScriptDeadLiving.h"
 #include "Sound/SoundId.h"
 #include "VillagerFootpath.h"
 #include "VillagerReactions.h"
@@ -98,6 +100,23 @@ constexpr float k_TurnMilliseconds =
 ecs::Registry& EntityRegistry()
 {
 	return Locator::entitiesRegistry::value();
+}
+
+/// A villager is dead with the death mark, in the states of a death, and when its state goes to the dying state
+bool VillagerIsDead(const ecs::Registry& registry, entt::entity villager)
+{
+	script::dead_living::LivingFacts facts {
+	    .kind = script::dead_living::LivingFacts::Kind::Villager,
+	    .deathMark = registry.AllOf<VillagerDeath>(villager),
+	};
+	if (const auto* action = registry.TryGet<const LivingAction>(villager);
+	    action != nullptr && Locator::livingActionSystem::has_value())
+	{
+		const auto& living = Locator::livingActionSystem::value();
+		facts.topState = static_cast<uint8_t>(living.VillagerGetState(*action, LivingAction::Index::Top));
+		facts.finalState = static_cast<uint8_t>(living.VillagerGetFinalState(*action));
+	}
+	return script::dead_living::IsDead(facts);
 }
 
 float LandHeight(glm::vec2 xz)
@@ -625,7 +644,8 @@ bool TeleportSystem::TakesDrop(entt::entity villager, entt::entity stone, Player
 	}
 	// The hand that drops it must be the hand of the stone's player, whoever the villager belongs to
 	const auto& component = registry.Get<const TeleportStone>(stone);
-	return teleport::CanDropOnStone(dropper == component.player, GetStones(component.player).size());
+	return teleport::CanDropOnStone(dropper == component.player, GetStones(component.player).size()) &&
+	       teleport::TakesVillager(_dropRule, VillagerIsDead(registry, villager));
 }
 
 bool TeleportSystem::DropOnStone(entt::entity villager, entt::entity stone, PlayerNames dropper)

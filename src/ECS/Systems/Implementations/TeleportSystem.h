@@ -13,6 +13,7 @@
 
 #include "Common/FramePace.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
+#include "Magic/TeleportRules.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "ECS System implementations should only be included in Locator.cpp"
@@ -24,6 +25,11 @@ namespace openblack::ecs::systems
 class TeleportSystem final: public TeleportSystemInterface
 {
 public:
+	explicit TeleportSystem(magic::teleport::DropRule dropRule = magic::teleport::DropRule::AnyVillager)
+	    : _dropRule(dropRule)
+	{
+	}
+
 	entt::entity CreateStone(const map_coords::MapCoords& place, PlayerNames player, entt::entity spell) override;
 	entt::entity RestoreStone(glm::vec3 point, PlayerNames player, entt::entity spell) override;
 	void OrderStones(PlayerNames player, std::span<const entt::entity> headFirst) override;
@@ -64,6 +70,8 @@ private:
 	/// The stone no longer controls a creature whose plan has no step of the teleport left
 	void DropCreatures();
 
+	/// Which villagers the hand may drop onto a stone, as the game that the program plays says
+	magic::teleport::DropRule _dropRule {magic::teleport::DropRule::AnyVillager};
 	uint32_t _nextSerial {0};
 	/// When the pools take their next step
 	frame_pace::Pace _poolPace;

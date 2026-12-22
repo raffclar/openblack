@@ -164,6 +164,16 @@ TEST(TeleportRules, DroppedVillagersJumpOnlyFromTheirOwnPlayersNetwork)
 	EXPECT_FALSE(CanDropOnStone(false, 3));
 }
 
+TEST(TeleportRules, InCreatureIsleTheHandDropsOnlyALivingVillagerOntoAStone)
+{
+	EXPECT_EQ(DropRuleOf(openblack::edition::Edition::Base), DropRule::AnyVillager);
+	EXPECT_EQ(DropRuleOf(openblack::edition::Edition::CreatureIsle), DropRule::LivingVillager);
+	EXPECT_TRUE(TakesVillager(DropRule::AnyVillager, true));
+	EXPECT_TRUE(TakesVillager(DropRule::AnyVillager, false));
+	EXPECT_FALSE(TakesVillager(DropRule::LivingVillager, true));
+	EXPECT_TRUE(TakesVillager(DropRule::LivingVillager, false));
+}
+
 TEST(TeleportRules, AVillagerIsThereWithinAStep)
 {
 	// Within a step of half a metre, measured in the land's units

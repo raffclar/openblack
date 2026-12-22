@@ -955,7 +955,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	});
 	Locator::reactionSystem::emplace<ReactionSystem>(creature_reaction::LookOverRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	Locator::teleportSystem::emplace<TeleportSystem>();
+	// Each game has its own test of a villager that the hand drops onto a teleport stone
+	Locator::teleportSystem::emplace<TeleportSystem>(magic::teleport::DropRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::vortexSystem::emplace<VortexSystem>();
 	Locator::fixedOutlineSystem::emplace<FixedOutlineSystem>();
 	Locator::creatureFizzSystem::emplace<CreatureFizzSystem>();
