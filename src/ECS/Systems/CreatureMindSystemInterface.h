@@ -544,6 +544,9 @@ public:
 	/// back, its time at the stage starts again, and it drops the plan it was carrying out. At the stage it may leave
 	/// home from, a creature that its home keeps it near, with no leash on, is let go.
 	virtual void MoveToStage(entt::entity /*creature*/, uint32_t /*stage*/) {}
+	/// In Creature Isle, a creature becomes the tyke of a master: it gets what the master learned about things, and it
+	/// refuses the food that the master refuses
+	virtual void LearnFromMaster(entt::entity /*tyke*/, entt::entity /*master*/) {}
 	/// The creature knows every leash: each leash word of its mind becomes 1. A script that makes a creature from a mind
 	/// file does this after the creature takes up the file.
 	virtual void LearnEveryLeash(entt::entity /*creature*/) {}

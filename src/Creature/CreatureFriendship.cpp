@@ -65,8 +65,24 @@ bool creature_friendship::NearInHeightToFight(float heightRatio)
 	return heightRatio >= k_LeastFightHeightRatio && heightRatio <= k_MostFightHeightRatio;
 }
 
+FriendRule creature_friendship::FriendRuleOf(edition::Edition game)
+{
+	const bool isle = game == edition::Edition::CreatureIsle;
+	return {.bothMustBeWell = isle, .seenIsNotMissed = isle};
+}
+
+bool creature_friendship::IsAboutAFriend(Desire desire)
+{
+	return desire == Desire::BeFriends || desire == Desire::TellCreature || desire == Desire::EducateFriend ||
+	       desire == Desire::MissFriend;
+}
+
 Answer creature_friendship::AnswerOf(const AnswerFacts& facts)
 {
+	if (facts.kind == RequestKind::BeFriends && facts.cannotBeFriends)
+	{
+		return {};
+	}
 	if (facts.kind == RequestKind::Fight)
 	{
 		return {.agrees = NearInHeightToFight(facts.heightRatio) && facts.availability != Availability::Refuses};
@@ -81,6 +97,8 @@ Answer creature_friendship::AnswerOf(const AnswerFacts& facts)
 	}
 	switch (facts.kind)
 	{
+	case RequestKind::TakeFood:
+		return {.agrees = true};
 	case RequestKind::Play:
 	{
 		constexpr std::array k_Order {Desire::Play, Desire::BeFriends, Desire::Fear, Desire::Anger};
@@ -147,12 +165,14 @@ void creature_friendship::ChangeAttention(creature_learning::CreatureAttitude& a
 	attitude.attention = std::clamp(attitude.attention + change, 0.0f, 1.0f);
 }
 
-float creature_friendship::MissedFriends(std::span<const creature_learning::CreatureAttitude> attitudes)
+float creature_friendship::MissedFriends(std::span<const creature_learning::CreatureAttitude> attitudes,
+                                         const std::function<bool(uint32_t)>& sees)
 {
 	float missed = 0.0f;
 	for (const auto& attitude : attitudes)
 	{
-		if (attitude.howNice > k_MissedNiceness && attitude.attention < k_MissedAttention)
+		if (attitude.howNice > k_MissedNiceness && attitude.attention < k_MissedAttention &&
+		    (sees == nullptr || !sees(attitude.creature)))
 		{
 			missed += 1.0f - attitude.attention;
 		}

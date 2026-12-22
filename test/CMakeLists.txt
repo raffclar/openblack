@@ -452,6 +452,7 @@ openblack_setup_and_add_test(test_fight_view test_fight_view.cpp)
 openblack_setup_and_add_test(test_leash_rope test_leash_rope.cpp)
 openblack_setup_and_add_test(test_leash_rules test_leash_rules.cpp)
 openblack_setup_and_add_test(test_tyke_follow test_tyke_follow.cpp)
+openblack_setup_and_add_test(test_tyke_learning test_tyke_learning.cpp)
 openblack_setup_and_add_test(test_walk_regions test_walk_regions.cpp)
 openblack_setup_and_add_test(test_leash_computer_god_tie test_leash_computer_god_tie.cpp)
 openblack_setup_and_add_test(test_leash_town_centre_desire test_leash_town_centre_desire.cpp)
@@ -733,6 +734,8 @@ target_include_directories(
 openblack_setup_and_add_test(
   test_loading_screen_rules gui/test_loading_screen_rules.cpp
 )
+# The files of the start screens and the tips screen of each edition
+openblack_setup_and_add_test(test_edition_screens gui/test_edition_screens.cpp)
 # Full-screen pictures kept to their own shape on any screen
 openblack_setup_and_add_test(test_screen_fit gui/test_screen_fit.cpp)
 openblack_setup_and_add_test(test_story_land_change test_story_land_change.cpp)
@@ -1666,6 +1669,7 @@ set_tests_properties(
 )
 openblack_setup_and_add_test(test_creature_walk_planner test_creature_walk_planner.cpp)
 openblack_setup_and_add_test(test_creature_spell_looks test_creature_spell_looks.cpp)
+openblack_setup_and_add_test(test_creature_mark_looks test_creature_mark_looks.cpp)
 openblack_setup_and_add_test(
   test_oracle_creature_walk_planner oracle/test_oracle_creature_walk_planner.cpp
 )

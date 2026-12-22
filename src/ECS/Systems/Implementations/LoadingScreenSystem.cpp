@@ -37,6 +37,7 @@
 #include "Audio/MusicPlayer.h"
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
+#include "ECS/Systems/ComputerSettingsSystemInterface.h"
 #include "ECS/Systems/InspectorLoading.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
@@ -66,8 +67,6 @@ using namespace openblack::ecs::systems;
 
 namespace
 {
-constexpr std::string_view k_LogoFilm = "Data/logo.bik";
-constexpr std::string_view k_PreIntroFilm = "Data/pre_intro.bik";
 constexpr std::string_view k_TrailerMusic = "audio/music/intro/trailer.sad";
 /// The pre-intro waits this long at most for a frame to be due before it shows it anyway
 constexpr auto k_LongestFrameWait = std::chrono::seconds(25);
@@ -340,14 +339,18 @@ void LoadingScreenSystem::PlayStartupScreens(const StartupScreenOptions& options
 		return;
 	}
 	_loadingScreen->SetBuild(options.build);
-	_loadingScreen->SetTipPictures(options.films);
 	_loadingScreen->SetVersion(options.shownVersion);
 	_tipsScreenshot = options.tipsScreenshot;
-	if (!options.skipLogos && options.films)
+	if (options.screenFiles != nullptr)
+	{
+		_files = options.screenFiles;
+	}
+	_loadingScreen->SetScreenFiles(*_files);
+	if (!options.skipLogos)
 	{
 		PlayLogoScreens();
 	}
-	if (!QuitRequested() && options.films &&
+	if (!QuitRequested() && !_files->preIntroFilm.empty() &&
 	    startup::PlaysPreIntro({.requested = options.preIntro,
 	                            .hasProfiles = HasPlayerProfiles(),
 	                            .toolRun = options.skipLogos || options.scenario}))
@@ -371,16 +374,49 @@ void LoadingScreenSystem::PlayStartupScreens(const StartupScreenOptions& options
 
 void LoadingScreenSystem::PlayLogoScreens()
 {
-	if (!Locator::filesystem::value().Exists(std::filesystem::path(k_LogoFilm)))
+	const auto& fileSystem = Locator::filesystem::value();
+	// The film of the base game, or the stem of the picture files of an edition with no film
+	const std::filesystem::path film(_files->logoFilm);
+	std::string_view stem;
+	switch (_files->logoSource)
 	{
-		return;
+	case edition_screens::PictureSource::FilmFrames:
+		if (!fileSystem.Exists(film))
+		{
+			return;
+		}
+		break;
+	case edition_screens::PictureSource::NumberedFiles:
+	{
+		// The first stem whose first picture exists gives the pictures, else the last stem
+		const auto& stems = _files->logoStems;
+		if (stems.empty())
+		{
+			return;
+		}
+		const auto found = std::ranges::find_if(stems, [&fileSystem](std::string_view candidate) {
+			return fileSystem.Exists(std::filesystem::path(edition_screens::NumberedPicture(candidate, 1)));
+		});
+		stem = found != stems.end() ? *found : stems.back();
+		break;
+	}
 	}
 	// The game forgets the earlier keys and clicks before the first still and after the last
 	TakeStartupInput(_hooks);
 	startup::StartupKeys keys;
 	for (int32_t still = 0; still < startup::k_LogoStills && !QuitRequested(); ++still)
 	{
-		const auto picture = video::ReadStill(std::filesystem::path(k_LogoFilm), static_cast<uint32_t>(still));
+		std::optional<video::StillPicture> frame;
+		std::unique_ptr<graphics::Texture2D> file;
+		switch (_files->logoSource)
+		{
+		case edition_screens::PictureSource::FilmFrames:
+			frame = video::ReadStill(film, static_cast<uint32_t>(still));
+			break;
+		case edition_screens::PictureSource::NumberedFiles:
+			file = gui::LoadingScreen::ReadFilePicture(edition_screens::NumberedPicture(stem, still + 1));
+			break;
+		}
 		startup::LogoStill logo;
 		auto last = Milliseconds();
 		while (!logo.Ended() && !QuitRequested())
@@ -389,14 +425,17 @@ void LoadingScreenSystem::PlayLogoScreens()
 			TakeStartupInput(_hooks, &keys);
 			const auto alpha = logo.Frame(static_cast<int32_t>(now - last), keys);
 			last = now;
-			PresentStartupFrame([this, &picture, alpha](glm::u16vec2 resolution) {
-				if (picture)
+			PresentStartupFrame([this, &frame, &file, alpha](glm::u16vec2 resolution) {
+				// Over the screen's 4:3 box from a pixel before its top left corner, black round it
+				const auto box = gui::FitInside(gui::k_FourByThree, resolution.x, resolution.y);
+				const video::ScreenRect rect {.x = box.x - 1, .y = box.y - 1, .width = box.width, .height = box.height};
+				if (frame)
 				{
-					// Over the screen's 4:3 box from a pixel before its top left corner, black round it
-					const auto box = gui::FitInside(gui::k_FourByThree, resolution.x, resolution.y);
-					_loadingScreen->DrawPicture(resolution, picture->GetPlanes(),
-					                            {.x = box.x - 1, .y = box.y - 1, .width = box.width, .height = box.height},
-					                            alpha);
+					_loadingScreen->DrawPicture(resolution, frame->GetPlanes(), rect, alpha);
+				}
+				else if (file)
+				{
+					_loadingScreen->DrawPicture(resolution, *file, rect, alpha);
 				}
 			});
 		}
@@ -543,7 +582,7 @@ void LoadingScreenSystem::PlayLogoEffect()
 
 void LoadingScreenSystem::PlayPreIntro()
 {
-	auto film = video::VideoFile::Open(std::filesystem::path(k_PreIntroFilm));
+	auto film = video::VideoFile::Open(std::filesystem::path(_files->preIntroFilm));
 	if (!film)
 	{
 		return;
@@ -595,7 +634,23 @@ void LoadingScreenSystem::StartTipOfTheDay()
 		return;
 	}
 	const auto pictureStart = Milliseconds();
-	_loadingScreen->PrepareTip(pictureStart, HasPlayerProfiles());
+	// An edition that counts its plays adds one each time that it picks a tip, and keeps the count on this computer
+	uint32_t plays = 0;
+	if (_files->tips.countsPlays && !_loadingScreen->HasTipPicture() && Locator::computerSettingsSystem::has_value())
+	{
+		auto& settings = Locator::computerSettingsSystem::value();
+		plays = settings.GetSettings().creatureIslePlayCount.value_or(0) + 1;
+		settings.Keep({.creatureIslePlayCount = plays});
+	}
+	// The first read of the clock is the start of the picture. A pick that the game does again reads the clock again.
+	bool first = true;
+	_loadingScreen->PrepareTip(
+	    [&first, pictureStart]() {
+		    const auto now = first ? pictureStart : Milliseconds();
+		    first = false;
+		    return now;
+	    },
+	    HasPlayerProfiles(), plays);
 	if (_tipFadedIn)
 	{
 		return;

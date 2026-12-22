@@ -27,6 +27,7 @@
 #include "Creature/CreatureActivity.h"
 #include "Creature/CreatureBuildHelp.h"
 #include "Creature/CreatureCastMoves.h"
+#include "Creature/CreatureFriendship.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureMindModel.h"
 #include "Creature/CreatureMindTables.h"
@@ -34,6 +35,8 @@
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/CreaturePlannedBuild.h"
 #include "Creature/CreaturePlanner.h"
+#include "Creature/CreatureWatching.h"
+#include "Creature/TykeLearning.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureCasting.h"
@@ -61,9 +64,14 @@ class CreatureMindSystem final: public CreatureMindSystemInterface
 {
 public:
 	/// The edition gives the rule of the help to build a house
-	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {})
+	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
+	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
+	                            bool foodFeedsCreatures = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
+	    , _sightings(sightings)
+	    , _friends(friends)
+	    , _foodFeedsCreatures(foodFeedsCreatures)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -188,6 +196,7 @@ public:
 	[[nodiscard]] uint32_t GetActionCount(entt::entity creature, uint32_t action) const override;
 	void SetOnlyDesire(entt::entity creature, creature_desires::Desire desire, float seconds) override;
 	void ClearOnlyDesire(entt::entity creature) override;
+	void LearnFromMaster(entt::entity tyke, entt::entity master) override;
 	void MakeDesireDominant(entt::entity creature, creature_desires::Desire desire, float seconds, bool needsToo) override;
 	void SuppressDesire(entt::entity creature, creature_desires::Desire desire, float seconds) override;
 	void SetDesireActivated(entt::entity creature, creature_desires::Desire desire, bool activated) override;
@@ -677,6 +686,27 @@ private:
 	/// A player did a deed, maybe with a miracle (0 for none), that creatures can copy (CreatureMindLearning.cpp)
 	void NoticeDeed(size_t deed, const glm::vec3& point, std::optional<entt::entity> object, std::optional<PlayerNames> player,
 	                uint32_t magic);
+	/// The creature starts to copy the deed that it saw, and what it did stops as a failure. When it did not see the
+	/// miracle of the deed often enough, the deed can count as a sighting only (CreatureMindObservation.cpp).
+	void CopyDeed(entt::entity creature, size_t deed, std::optional<entt::entity> object, uint32_t magic);
+	/// The sightings of the miracle that the creature needs, by the rule of the edition (CreatureMindTyke.cpp)
+	[[nodiscard]] creature_watching::SightingsNeeded SightingsNeededOf(entt::entity creature, size_t miracle);
+	/// In Creature Isle, the first tyke of the creature. None for a creature that has no tyke (CreatureMindTyke.cpp).
+	[[nodiscard]] static std::optional<entt::entity> FirstTykeOf(entt::entity creature);
+	/// In Creature Isle, whether the first tyke of the creature sees what the creature learns now. The tyke then goes to
+	/// look at the thing that the creature reacts to (CreatureMindTyke.cpp).
+	std::optional<entt::entity> TykeThatSeesToo(entt::entity creature);
+	/// In Creature Isle, a creature completed an action. Its tykes stop their long look, and each tyke that sees the
+	/// creature learns from the action (CreatureMindTyke.cpp).
+	void TeachTykes(entt::entity master, const creature_planner::Plan& plan);
+	void TeachTyke(entt::entity tyke, entt::entity master, const creature_planner::Plan& plan);
+	/// In Creature Isle, a tyke completed an action. When its master would use another sort of thing, the master shows
+	/// that it is angry with the tyke, and the tyke learns from it. Whether the master did this (CreatureMindTyke.cpp).
+	bool ScoldTyke(entt::entity tyke, components::CreatureMindState& mind, const creature_planner::Plan& plan);
+	/// In Creature Isle, before a creature decides for itself, it sees to its tyke (CreatureMindTyke.cpp)
+	void CareForTyke(entt::entity master, components::CreatureMindState& mind);
+	/// The plan that the creature would make for the desire now, which it does not do (CreatureMindTyke.cpp)
+	[[nodiscard]] std::optional<creature_planner::Plan> PlanFor(entt::entity creature, creature_desires::Desire desire);
 	/// When it starts to copy a deed on a thing, the creature learns that the thing and its whole thing are good for the
 	/// desire that the player seemed to have, as half a stroke would teach it (CreatureMindLearning.cpp)
 	void LearnFromDeedSeen(entt::entity creature, components::CreatureMindState& mind, size_t deed, entt::entity thing,
@@ -727,6 +757,11 @@ private:
 	creature_build_help::Rule _buildHelp;
 	/// The rule of the edition for the actions that plan a building
 	creature_planned_build::Rule _plannedBuild;
+	/// The rule of the edition for the sightings of a miracle
+	creature_tyke::SightingRule _sightings;
+	creature_friendship::FriendRule _friends;
+	/// In Creature Isle, the food miracle that a creature casts at a creature feeds it
+	bool _foodFeedsCreatures;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

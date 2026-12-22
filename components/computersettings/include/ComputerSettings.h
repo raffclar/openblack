@@ -34,6 +34,8 @@
 ///   value would divide the light by zero)
 /// - "ignore_special": 0 to 4294967295; the value 5 makes the questions of the staff plain lines of the chat. The game
 ///   only reads it.
+/// - "creature_isle_play_count": 0 to 4294967295; Creature Isle adds one each time that it picks a tip for its loading
+///   screen. While the count is less than 5, it holds back four tips.
 /// - "game_files_folder": the folder, as UTF-8 text that is not empty, of the game files that the desktop game got from the
 ///   site when it has no install of its own (deviation 313)
 namespace openblack::computer_settings
@@ -86,6 +88,8 @@ struct Settings
 	std::optional<bool> footballAddOn;
 	/// The value 5 makes the questions of the staff on the ping server plain lines of the chat
 	std::optional<uint32_t> ignoreSpecial;
+	/// The count of the tips that Creature Isle picked on this computer
+	std::optional<uint32_t> creatureIslePlayCount;
 	/// The folder of the game files that the desktop game got from the site, as UTF-8 text
 	std::optional<std::string> gameFilesFolder;
 

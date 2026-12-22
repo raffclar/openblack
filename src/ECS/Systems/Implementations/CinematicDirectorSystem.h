@@ -25,6 +25,13 @@ namespace openblack::ecs::systems
 class CinematicDirectorSystem final: public CinematicDirectorSystemInterface
 {
 public:
+	CinematicDirectorSystem() = default;
+	/// The rules of the scripts' fade of the edition
+	explicit CinematicDirectorSystem(gui::ScriptFadeRules fadeRules)
+	    : _fadeRules(fadeRules)
+	{
+	}
+
 	void FadeTo(uint8_t red, uint8_t green, uint8_t blue, int8_t seconds) override;
 	void FadeBackToNormal(int8_t seconds) override;
 	void StartStory() override;
@@ -66,6 +73,7 @@ public:
 
 private:
 	gui::ScriptFade _fade;
+	gui::ScriptFadeRules _fadeRules;
 	gui::CinemaBars _bars;
 	uint32_t _wideScreenOwner {0};
 	bool _interfaceActive {true};

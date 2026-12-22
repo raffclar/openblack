@@ -56,6 +56,7 @@ bool TakeAll(openblack::computer_settings::Settings& kept, const openblack::comp
 	any = Take(kept.vsync, changed.vsync) || any;
 	any = Take(kept.footballAddOn, changed.footballAddOn) || any;
 	any = Take(kept.ignoreSpecial, changed.ignoreSpecial) || any;
+	any = Take(kept.creatureIslePlayCount, changed.creatureIslePlayCount) || any;
 	any = Take(kept.gameFilesFolder, changed.gameFilesFolder) || any;
 	return any;
 }
@@ -100,6 +101,9 @@ void ComputerSettingsSystem::Keep(const computer_settings::Settings& changed)
 		return;
 	}
 	auto text = computer_settings::Update(_text, changed);
+	// At the first start, the folder of the profiles does not exist yet. The write below tells about a folder that fails.
+	std::error_code error;
+	std::filesystem::create_directories(_file->parent_path(), error);
 	std::ofstream stream(*_file, std::ios::binary | std::ios::trunc);
 	stream << text;
 	stream.close();

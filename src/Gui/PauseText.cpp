@@ -63,6 +63,23 @@ glm::vec3 Unit(glm::vec3 v, bool zFirst)
 
 } // namespace
 
+LetterRules LetterRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.followsLens = false};
+	case edition::Edition::CreatureIsle:
+		return {.followsLens = true};
+	}
+	return {};
+}
+
+float LetterSize(const LetterRules& rules, float lensTangent) noexcept
+{
+	return rules.followsLens ? lensTangent * k_SizePerLensTangent : k_LetterSize;
+}
+
 Kind KindOf(bool paused, float speed)
 {
 	if (paused)
@@ -229,9 +246,9 @@ uint8_t AlphaOf(float eased)
 	return static_cast<uint8_t>(static_cast<int32_t>(eased * 255.0f));
 }
 
-float LetterOffset(float advance)
+float LetterOffset(float advance, float size)
 {
-	return ((advance * k_LetterSize) * k_FontUnit) * -0.5f;
+	return ((advance * size) * k_FontUnit) * -0.5f;
 }
 
 } // namespace openblack::gui::pause_text

@@ -29,7 +29,7 @@ bool PastWait(std::optional<uint32_t> saw, uint32_t turn)
 bool creature_reaction::BlocksInspecting(const Facts& facts)
 {
 	return facts.thingIsSelf || facts.thingGone || !facts.thingIsCreature || facts.planForced || facts.hasOpponent ||
-	       facts.planActsOnThing;
+	       facts.planActsOnThing || facts.thingIsMasterOrTyke || facts.leashTied;
 }
 
 bool creature_reaction::InspectDue(std::optional<uint32_t> inspected, uint32_t turn, uint32_t waitTurns)
@@ -211,12 +211,17 @@ bool creature_reaction::BodyFree(const BodyState& body)
 
 bool creature_reaction::PlanFree(const PlanState& plan)
 {
-	return !plan.forced || plan.ledByLeash;
+	return !plan.forced || plan.ledByLeash || plan.tyke;
 }
 
 bool creature_reaction::IgnoresNiceMiracle(bool hasGod, PlayerNames caster, PlayerNames creatureOwner, bool allied)
 {
 	return hasGod && caster != creatureOwner && !allied;
+}
+
+bool creature_reaction::TykeHeedsEachGod(bool tyke, bool masterCastsFood)
+{
+	return tyke && !masterCastsFood;
 }
 
 bool creature_reaction::MadeByIconWithoutSeed(bool madeBySpellIcon, bool seedLinked)

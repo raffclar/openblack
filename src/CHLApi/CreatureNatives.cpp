@@ -870,7 +870,9 @@ void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
 	registry.AssignOrReplace<ecs::components::DistanceFromHome>(tyke, std::numeric_limits<float>::max());
 	if (Locator::creatureMindSystem::has_value())
 	{
-		Locator::creatureMindSystem::value().MoveToStage(tyke, script::isle_marks::k_TykeStage);
+		auto& minds = Locator::creatureMindSystem::value();
+		minds.MoveToStage(tyke, script::isle_marks::k_TykeStage);
+		minds.LearnFromMaster(tyke, master);
 	}
 }
 

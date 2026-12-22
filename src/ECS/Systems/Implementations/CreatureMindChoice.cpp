@@ -260,6 +260,15 @@ constexpr float k_HalfOfMostOtherBelief = 0.5f;
 
 namespace openblack::ecs::systems::mind_detail
 {
+creature_tyke::Body BodyOf(const ecs::Registry& registry, entt::entity creature)
+{
+	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
+	return needs != nullptr ? creature_tyke::Body {.life = needs->needs.life,
+	                                               .energy = needs->needs.energy,
+	                                               .exhaustion = needs->needs.exhaustion}
+	                        : creature_tyke::Body {};
+}
+
 creature_activity::WholeFacts WholeFactsOf(const ecs::Registry& registry, entt::entity creature, entt::entity whole,
                                            creature_activity::Whole kind, const creature_mind_tables::Tables& tables,
                                            bool lookedAt)
@@ -785,6 +794,12 @@ bool CreatureMindSystem::SuitsDesireOfKind(entt::entity creature, CreatureMindSt
 	// The test of the kind comes first because it costs less. The other tests only read the world and the beliefs, but
 	// the test for hunger can change the beliefs. Any kind can suit hunger, thus that test stays in its sequence.
 	if (!creature_activity::KindMaySuit(desire, kind))
+	{
+		return false;
+	}
+	if (_friends.bothMustBeWell && creature_friendship::IsAboutAFriend(desire) &&
+	    (creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, creature)) ||
+	     creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, thing))))
 	{
 		return false;
 	}

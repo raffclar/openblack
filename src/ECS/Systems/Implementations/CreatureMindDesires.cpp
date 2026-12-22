@@ -47,6 +47,7 @@
 #include "Creature/CreatureEmergencies.h"
 #include "Creature/CreatureFace.h"
 #include "Creature/CreatureFeedback.h"
+#include "Creature/CreatureFriendAgendas.h"
 #include "Creature/CreatureFriendship.h"
 #include "Creature/CreatureGiving.h"
 #include "Creature/CreatureHelp.h"
@@ -101,6 +102,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/CreatureCarried.h"
@@ -403,7 +405,7 @@ creature_desire_sources::State SourceStateOf(entt::entity entity, const Creature
 /// The sources that follow the creature's state: its body's, and its mind's own
 std::optional<float> ReadSource(uint32_t type, const creature_desires::Desires& desires, const CreatureMindState& mind,
                                 const creature_physiology::Needs& needs, bool night,
-                                const creature_desire_sources::State& state)
+                                const creature_desire_sources::State& state, const std::function<bool(uint32_t)>& seesFriend)
 {
 	namespace sources = creature_desires::sources;
 	if (const auto value = creature_physiology::SourceValue(type, needs, night))
@@ -425,7 +427,7 @@ std::optional<float> ReadSource(uint32_t type, const creature_desires::Desires& 
 	case sources::k_TirednessFromSadness:
 		return creature_desires::SourceValue(desires[Desire::Sadness], sources::k_Sadness).value_or(0.0f);
 	case sources::k_MissedFriends:
-		return mind.learnt.has_value() ? creature_friendship::MissedFriends(mind.learnt->creatures) : 0.0f;
+		return mind.learnt.has_value() ? creature_friendship::MissedFriends(mind.learnt->creatures, seesFriend) : 0.0f;
 	default:
 		return std::nullopt;
 	}
@@ -649,7 +651,8 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 	auto& mind = registry.Get<CreatureMindState>(entity);
 	auto& animation = registry.Get<CreatureAnimation>(entity);
 	const auto& transform = registry.Get<const Transform>(entity);
-	const bool night = IsNight();
+	// In Creature Isle, the night does not make a tyke tired
+	const bool night = IsNight() && !registry.AllOf<Tyke>(entity);
 	auto* needs = registry.TryGet<CreatureNeeds>(entity);
 	const bool scripted = registry.AllOf<ScriptControlled>(entity);
 	// The asker of a joint action can make its mind stand still: its desires and its feelings for other
@@ -676,10 +679,19 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 	{
 		const auto body = needs != nullptr ? needs->needs : creature_physiology::Needs {};
 		const auto state = SourceStateOf(entity, creature, mind, body.age);
-		creature_desires::UpdateSources(*mind.desires,
-		                                [&mind, &body, night, &state](uint32_t type, const creature_desires::Desires& desires) {
-			                                return ReadSource(type, desires, mind, body, night, state);
-		                                });
+		std::function<bool(uint32_t)> seesFriend;
+		if (_friends.seenIsNotMissed)
+		{
+			seesFriend = [&registry, &transform](uint32_t other) {
+				const auto friendly = static_cast<entt::entity>(other);
+				const auto at = object_measures::PositionOf(registry, friendly);
+				return at.has_value() &&
+				       creature_mind::CanSeeObject(transform.position, *at, object_measures::Height(registry, friendly));
+			};
+		}
+		creature_desires::UpdateSources(*mind.desires, [&](uint32_t type, const creature_desires::Desires& desires) {
+			return ReadSource(type, desires, mind, body, night, state, seesFriend);
+		});
 		// What it saw to impress becomes less after the sources read it
 		mind.impressFromSeeing = creature_desire_sources::ImpressAfterTurn(mind.impressFromSeeing);
 		creature_desires::UpdateDesires(*mind.desires, k_TurnsPerSecond, DesireFloorOf(entity));
