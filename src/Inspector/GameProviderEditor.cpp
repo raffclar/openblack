@@ -356,7 +356,7 @@ QueryResult DebugAct(const Json& params)
 	if (kind == "world")
 	{
 		using player_commands::DebugWorld;
-		for (uint8_t i = 0; i <= static_cast<uint8_t>(DebugWorld::Act::BonusCreature); ++i)
+		for (uint8_t i = 0; i <= static_cast<uint8_t>(DebugWorld::Act::IsleEnding); ++i)
 		{
 			const auto candidate = static_cast<DebugWorld::Act>(i);
 			if (debug_acts::NameOf(candidate) != act)
@@ -369,7 +369,7 @@ QueryResult DebugAct(const Json& params)
 			                           .value = NumberParam(params, "value").value_or(0.0f)});
 			return QueryResult::Value({{"sent", debug_acts::SendsCommands()}, {"kind", kind}, {"act", act}});
 		}
-		return QueryResult::Error("editor.debug_act world needs time_of_day, player_alignment or bonus_creature");
+		return QueryResult::Error("editor.debug_act world needs time_of_day, player_alignment, bonus_creature or isle_ending");
 	}
 	if (kind == "console")
 	{

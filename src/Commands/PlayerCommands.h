@@ -1041,6 +1041,9 @@ struct DebugWorld
 		PlayerAlignment,
 		/// The bonus creature of the index is unlocked when the value is 1, and locked when it is 0
 		BonusCreature,
+		/// In Creature Isle, the island control plays the first version of the ending when the value is 1, and the live
+		/// ending when it is 0
+		IsleEnding,
 	};
 	Act act {Act::TimeOfDay};
 	/// The player of an alignment (PlayerNames)

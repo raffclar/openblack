@@ -96,6 +96,7 @@ struct FakeWorld final: WorldTarget
 	{
 		calls.push_back("bonus " + std::to_string(bonus) + " " + std::to_string(static_cast<int>(unlocked)));
 	}
+	void SetIsleEnding(bool first) override { calls.push_back("ending " + std::to_string(static_cast<int>(first))); }
 };
 
 } // namespace
@@ -180,8 +181,10 @@ TEST(DebugActs, TheChangesOfTheDebugMenusGoToTheWorld)
 	EXPECT_TRUE(ApplyWorldAct(world, {.act = DebugWorld::Act::PlayerAlignment, .player = 1, .value = -0.25f}));
 	EXPECT_TRUE(ApplyWorldAct(world, {.act = DebugWorld::Act::BonusCreature, .index = 2, .value = 1.0f}));
 	EXPECT_TRUE(ApplyWorldAct(world, {.act = DebugWorld::Act::BonusCreature, .index = 2, .value = 0.0f}));
+	EXPECT_TRUE(ApplyWorldAct(world, {.act = DebugWorld::Act::IsleEnding, .value = 1.0f}));
+	EXPECT_TRUE(ApplyWorldAct(world, {.act = DebugWorld::Act::IsleEnding, .value = 0.0f}));
 	EXPECT_EQ(world.calls, (std::vector<std::string> {"time 13.500000", "time 0.000000", "alignment 1 -0.250000", "bonus 2 1",
-	                                                  "bonus 2 0"}));
+	                                                  "bonus 2 0", "ending 1", "ending 0"}));
 }
 
 TEST(DebugActs, ARefusedChangeOfTheDebugMenusChangesNothing)
@@ -195,7 +198,8 @@ TEST(DebugActs, ARefusedChangeOfTheDebugMenusChangesNothing)
 	    {.act = DebugWorld::Act::PlayerAlignment, .player = static_cast<uint8_t>(PlayerNames::NEUTRAL), .value = 0.0f},
 	    {.act = DebugWorld::Act::BonusCreature, .index = 200, .value = 1.0f},
 	    {.act = DebugWorld::Act::BonusCreature, .index = 0, .value = 0.5f},
-	    {.act = static_cast<DebugWorld::Act>(3), .value = 0.0f},
+	    {.act = DebugWorld::Act::IsleEnding, .value = 0.5f},
+	    {.act = static_cast<DebugWorld::Act>(4), .value = 0.0f},
 	};
 	for (const auto& act : bad)
 	{

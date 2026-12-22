@@ -1049,6 +1049,8 @@ TEST(TurnCodec, TheDecoderRefusesABadActOfTheDebugWindows)
 	ASSERT_EQ(world.size(), k_FirstField + 7);
 	ASSERT_EQ(Decode(world).error, DecodeError::None);
 	world[k_FirstField] = 3;
+	EXPECT_EQ(Decode(world).error, DecodeError::None);
+	world[k_FirstField] = 4;
 	EXPECT_EQ(Decode(world).error, DecodeError::Value);
 
 	DebugConsoleLine line {.text = "abc"};
