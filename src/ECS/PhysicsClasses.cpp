@@ -292,6 +292,11 @@ float physics_classes::BodyMass(float weight)
 	return physics::shapes::AtLeastMinMass(weight);
 }
 
+MaterialRow physics_classes::VillagerMaterial(VillagerInfo kind)
+{
+	return kind == k_MuleManRow ? MaterialRow::MuleMan : MaterialRow::Villager;
+}
+
 namespace
 {
 physics_classes::ClassFacts ClassifyKind(const Registry& registry, entt::entity entity, const InfoConstants& info,
@@ -320,10 +325,10 @@ physics_classes::ClassFacts ClassifyKind(const Registry& registry, entt::entity 
 		        .interacts = true,
 		        .fixedMass = physics::shapes::k_CreatureMass};
 	}
-	if (registry.AllOf<Villager>(entity))
+	if (const auto* villager = registry.TryGet<const Villager>(entity))
 	{
 		return {.body = BodyKind::VillagerBox,
-		        .row = MaterialRow::Villager,
+		        .row = physics_classes::VillagerMaterial(villager->kind),
 		        .canBecomePhysicsObject = inputs.villagerReachable,
 		        .interacts = true,
 		        .animated = true,

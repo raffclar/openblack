@@ -141,6 +141,8 @@ public:
 	/// Copies the smokes of the chimneys, the mists, the clouds of the sky, the borders of influence, the flashes of
 	/// lightning, the walls under the vortices and the eyes of the villagers in high detail
 	void CollectMistsAndSmoke(DrawnEffects& effects, const DrawSceneDesc& drawDesc) const;
+	/// Gathers the glows and the bands along the race tracks that the scripts of Creature Isle lay
+	void CollectScriptLights(DrawnEffects& effects, const DrawSceneDesc& drawDesc) const;
 	/// Copies the mesh of the object of each glow shell of the particles' frames
 	static void CollectShellMeshes(DrawnEffects& effects, const ecs::Registry& registry);
 	/// Copies the mesh of the object of each glow shell of a particles' frame
@@ -243,6 +245,8 @@ private:
 	void DrawVortexDepthWalls(const DrawSceneDesc& desc, graphics::RenderPass viewId) const;
 	/// The puffs of mist, blended over the scene, the farthest first
 	void DrawMists(const DrawSceneDesc& desc) const;
+	/// The glows and the bands along the race tracks that the scripts of Creature Isle lay, added over the scene
+	void DrawScriptLights(const DrawSceneDesc& desc) const;
 	/// The moon and its glow in the sky, after the sky's dome
 	void DrawMoon(RenderPass viewId, const DrawnFrame& frame) const;
 	/// The creatures' footprints laid over the land, blended before the rest of what blends, in the main view and the

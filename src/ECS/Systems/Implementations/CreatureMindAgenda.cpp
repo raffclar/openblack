@@ -1746,6 +1746,8 @@ bool CreatureMindSystem::ForceActivity(entt::entity creature, const ForcedActivi
 	}
 	// A forced plan first stops the reaction that the creature has
 	EndReaction(creature);
+	// In Creature Isle, the action that stops also stops the long look of the first tyke of the creature
+	EndLongLookOfTyke(creature);
 	// A forced plan takes the place of a faint: a knocked-out creature gets up where it lies
 	if (Locator::creatureFightSystem::has_value())
 	{
