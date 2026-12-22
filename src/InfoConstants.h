@@ -2160,8 +2160,8 @@ namespace v120 // official patch 1.20
 {
 struct CreatureActionInfo: v100::CreatureActionInfo
 {
-	/// The row of the copy table that a creature uses to copy this action when it watches another creature do it. Only
-	/// code that the game never calls reads it
+	/// The row of the copy table that a creature uses to copy this action when it watches another creature do it. In the
+	/// base game, only code that the game never calls reads it. In Creature Isle, a tyke uses it to copy its master.
 	uint32_t mimicRow;
 };
 

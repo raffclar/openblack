@@ -75,6 +75,7 @@ Tables creature_mind_tables::Build(const InfoConstants& info, std::span<const Cr
 		    .creatureNicenessChange = row.creatureNicenessChange,
 		    .startingOpinion = row.startingOpinion,
 		    .fullRecovery = row.fullRecovery != 0,
+		    .deed = row.mimicRow,
 		    .needs = {.skills = {SkillNeeded(row.skillsNeeded[0]), SkillNeeded(row.skillsNeeded[1])},
 		              .miracle = row.magicType != k_NoMiracle ? std::optional<size_t>(row.magicType) : std::nullopt},
 		});

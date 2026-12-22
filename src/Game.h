@@ -1012,7 +1012,8 @@ private:
 	/// Escape in play with no dialog open: the menu opens, unless a script's cut scene is on, and a help script holding
 	/// the dialogue stops
 	void HandleEscapeInPlay(uint16_t keyModifiers);
-	/// F2 in play asks whether the player wants to go to the Gods' Playground, when the game may ask it
+	/// F2 in play asks whether the player wants to go to the Gods' Playground, when the game may ask it. In Creature Isle,
+	/// F2 shows the help page.
 	void HandleTripKey();
 	/// Once a frame: the answer to a question of the trip to the Gods' Playground, and what the answer starts
 	void FollowPlaygroundTrip();

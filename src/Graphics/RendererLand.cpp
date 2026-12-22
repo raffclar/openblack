@@ -55,6 +55,7 @@
 #include "ECS/PosedModel.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LandDetailSystemInterface.h"
 #include "ECS/Systems/LandShadeSystemInterface.h"
@@ -511,6 +512,9 @@ void Renderer::DrawLandLuminosityPass(const DrawSceneDesc& drawDesc) const
 	    .fullLightGreen =
 	        _landLightTable ? static_cast<uint8_t>((_landLightTable->GetTexels().back() >> 8u) & 0xFFu) : uint8_t {0xFF},
 	    .hand = std::nullopt,
+	    .fixedLights = HandLight::FixedLights(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+	                                                                        : edition::Edition::Base,
+	                                          drawDesc.entities.Context().mapScriptGlobals.landNumber),
 	    .scriptHour = Locator::skyClockSystem::value().GetClock().GetScriptTime(),
 	    .particleStamps = {},
 	    .flashes = 0,

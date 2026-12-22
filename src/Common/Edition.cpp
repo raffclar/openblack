@@ -87,7 +87,6 @@ StartFiles StartFilesOf(Edition edition) noexcept
 		        .questFolder = "CreatureIsles",
 		        .startupCommand = true,
 		        .startQuestion = false,
-		        .films = false,
 		        .shownVersion = 100};
 	}
 	return {.mapScript = "map.txt", .questFolder = "Quests"};

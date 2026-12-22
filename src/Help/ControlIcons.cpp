@@ -51,7 +51,7 @@ constexpr std::u16string_view k_LaterKey = u" / ";
 
 [[nodiscard]] std::optional<BindableActionMap> ActionOf(int action) noexcept
 {
-	if (action < 0 || action >= static_cast<int>(input::k_KeyBindingCount))
+	if (action < 0 || action >= static_cast<int>(input::k_IsleKeyBindingCount))
 	{
 		return std::nullopt;
 	}

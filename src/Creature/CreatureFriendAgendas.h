@@ -291,6 +291,15 @@ constexpr size_t k_LookAtMe = 69;
 /// The places are where the bodies of the two are.
 [[nodiscard]] std::vector<Step> TellCreatureToSodOff(uint32_t self, uint32_t other, glm::vec3 selfPlace, glm::vec3 otherPlace,
                                                      float otherHeight, const Random& random);
+/// In Creature Isle, tell a different creature to go away:
+/// 1. It asks the creature, as when it shows it a thing, and looks at it.
+/// 2. It points at the creature for a second and grimaces.
+/// 3. It tells the creature to get away from its own place, by four times the height of that creature. The original
+///    Creature Isle gives the creature itself as the thing to get away from, so that it always goes along +x.
+/// 4. It waits until the creature is free.
+[[nodiscard]] std::vector<Step> TellCreatureToGoAway(uint32_t other, float otherHeight);
+constexpr float k_PointAtUnwantedSeconds = 1.0f;
+constexpr float k_GoAwayHeights = 4.0f;
 constexpr float k_FaceToSodOffSeconds = 1.4f;
 constexpr float k_PointAwaySeconds = 3.0f;
 constexpr float k_GoAwayWithinHeights = 2.0f;

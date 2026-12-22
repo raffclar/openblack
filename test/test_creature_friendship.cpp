@@ -182,6 +182,34 @@ TEST(CreatureFriendship, AfterAForcedActionAFreeCreatureAlwaysAgrees)
 	EXPECT_TRUE(AnswerOf(facts).agrees);
 }
 
+TEST(CreatureFriendship, InCreatureIsleBothMustBeWellToBeFriends)
+{
+	EXPECT_FALSE(FriendRuleOf(openblack::edition::Edition::Base).bothMustBeWell);
+	EXPECT_TRUE(FriendRuleOf(openblack::edition::Edition::CreatureIsle).bothMustBeWell);
+	// The refusal comes before all other tests, and the creature gives no explanation
+	auto facts = Asked(RequestKind::BeFriends, {0.0f, 0.4f, 0.0f, 0.0f, 0.0f});
+	facts.cannotBeFriends = true;
+	facts.alwaysAgree = true;
+	EXPECT_FALSE(AnswerOf(facts).agrees);
+	EXPECT_FALSE(AnswerOf(facts).explanation.has_value());
+	facts.availability = Availability::AlreadyPartner;
+	EXPECT_FALSE(AnswerOf(facts).agrees);
+	// The other requests do not read it
+	auto play = Asked(RequestKind::Play, {0.3f, 0.0f, 0.0f, 0.0f, 0.0f});
+	play.cannotBeFriends = true;
+	EXPECT_TRUE(AnswerOf(play).agrees);
+}
+
+TEST(CreatureFriendship, FourDesiresAreAboutAFriend)
+{
+	EXPECT_TRUE(IsAboutAFriend(Desire::BeFriends));
+	EXPECT_TRUE(IsAboutAFriend(Desire::TellCreature));
+	EXPECT_TRUE(IsAboutAFriend(Desire::EducateFriend));
+	EXPECT_TRUE(IsAboutAFriend(Desire::MissFriend));
+	EXPECT_FALSE(IsAboutAFriend(Desire::Anger));
+	EXPECT_FALSE(IsAboutAFriend(Desire::Play));
+}
+
 TEST(CreatureFriendship, AttentionRisesForAnAgendaThatUsesTheCreature)
 {
 	const std::array<std::optional<uint32_t>, 1> askedStep {k_Asked};
@@ -218,6 +246,11 @@ TEST(CreatureFriendship, FeelingsFadeAndFriendsAreMissed)
 	EXPECT_FLOAT_EQ(MissedFriends(std::vector<CreatureAttitude> {{.howNice = 0.9f, .attention = 0.1f},
 	                                                             {.howNice = 0.6f, .attention = 0.3f}}),
 	                1.0f);
+	// In Creature Isle, a friend in sight is not missed
+	EXPECT_FLOAT_EQ(MissedFriends(std::vector<CreatureAttitude> {{.creature = 1, .howNice = 0.9f, .attention = 0.1f},
+	                                                             {.creature = 2, .howNice = 0.6f, .attention = 0.25f}},
+	                              [](uint32_t other) { return other == 1; }),
+	                0.75f);
 }
 
 TEST(CreatureFriendship, WavingAtAFriendIsAJointAction)

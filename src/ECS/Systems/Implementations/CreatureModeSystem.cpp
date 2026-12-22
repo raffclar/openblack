@@ -11,6 +11,8 @@
 
 #include "CreatureModeSystem.h"
 
+#include <limits>
+
 #include <glm/gtx/vec_swizzle.hpp>
 
 #include "3D/LandIslandInterface.h"
@@ -21,6 +23,7 @@
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/WorldCamera.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/FollowHeadingThing.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -57,6 +60,26 @@ std::optional<entt::entity> CreatureModeSystem::PlayersCreature() const
 	const auto player =
 	    Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer() : PlayerNames::PLAYER_ONE;
 	return Locator::playerSystem::value().GetPrimaryCreature(player);
+}
+
+std::optional<entt::entity> CreatureModeSystem::PlayersTyke() const
+{
+	const auto yours = PlayersCreature();
+	if (!yours.has_value() || !Locator::entitiesRegistry::has_value())
+	{
+		return std::nullopt;
+	}
+	std::optional<entt::entity> first;
+	auto firstOrder = std::numeric_limits<uint32_t>::max();
+	Locator::entitiesRegistry::value().Each<const components::TykeMaster>(
+	    [&](entt::entity tyke, const components::TykeMaster& link) {
+		    if (link.master == *yours && link.order < firstOrder)
+		    {
+			    first = tyke;
+			    firstOrder = link.order;
+		    }
+	    });
+	return first;
 }
 
 std::optional<creature_follow::View> CreatureModeSystem::GetView() const
@@ -200,11 +223,15 @@ void CreatureModeSystem::Leave()
 
 void CreatureModeSystem::PressCreatureKey()
 {
-	const auto yours = PlayersCreature();
-	switch (creature_mode::OnCreatureKey(_thing, yours))
+	PressKeyFor(PlayersCreature());
+}
+
+void CreatureModeSystem::PressKeyFor(std::optional<entt::entity> creature)
+{
+	switch (creature_mode::OnCreatureKey(_thing, creature))
 	{
 	case creature_mode::KeyAction::Enter:
-		Enter(*yours, creature_follow::StartDistance::KeepWhenClose);
+		Enter(*creature, creature_follow::StartDistance::KeepWhenClose);
 		break;
 	case creature_mode::KeyAction::Leave:
 		Leave();
@@ -250,17 +277,24 @@ void CreatureModeSystem::Update(std::chrono::microseconds dt, const Frame& frame
 		ReleaseCamera();
 	}
 
-	// C locks onto the player's creature, and lets go of it again. Inside the temple only a mouse button of the action
-	// does this, to the player's camera of the world behind the temple.
-	const bool inTemple = TempleActive();
+	// C locks onto the player's creature, and lets go of it again. In Creature Isle, Shift+C does the same with the
+	// creature's tyke. Inside the temple only a mouse button of the action does this, to the player's camera of the world
+	// behind the temple.
 	if (Locator::gameActionSystem::has_value())
 	{
 		using input::BindableActionMap;
 		const auto& actions = Locator::gameActionSystem::value();
-		if (actions.Get(BindableActionMap::ZOOM_TO_CREATURE) && actions.GetChanged(BindableActionMap::ZOOM_TO_CREATURE) &&
-		    input::PressDoesAction(inTemple, input::PressedByMouse(actions, BindableActionMap::ZOOM_TO_CREATURE)))
+		const auto pressed = [&actions, inTemple = TempleActive()](BindableActionMap action) {
+			return actions.Get(action) && actions.GetChanged(action) &&
+			       input::PressDoesAction(inTemple, input::PressedByMouse(actions, action));
+		};
+		if (pressed(BindableActionMap::ZOOM_TO_CREATURE))
 		{
 			PressCreatureKey();
+		}
+		if (pressed(BindableActionMap::ZOOM_TO_TYKE))
+		{
+			PressKeyFor(PlayersTyke());
 		}
 	}
 

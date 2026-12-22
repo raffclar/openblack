@@ -284,8 +284,9 @@ TEST(CreatureReactionRules, AnotherCreatureIsUrgentOnceDueALookOver)
 	facts.inspectDue = false;
 	EXPECT_EQ(rules::Priority(Reaction::ReactToCreature, facts, NoDraw), std::optional<uint8_t>(0));
 	facts.inspectDue = true;
-	for (auto busy : {&rules::Facts::thingIsSelf, &rules::Facts::planForced, &rules::Facts::hasOpponent,
-	                  &rules::Facts::planActsOnThing, &rules::Facts::thingGone})
+	for (auto busy :
+	     {&rules::Facts::thingIsSelf, &rules::Facts::planForced, &rules::Facts::hasOpponent, &rules::Facts::planActsOnThing,
+	      &rules::Facts::thingGone, &rules::Facts::thingIsMasterOrTyke, &rules::Facts::leashTied})
 	{
 		auto blocked = facts;
 		blocked.*busy = true;
@@ -393,6 +394,21 @@ TEST(CreatureReactionRules, AForcedPlanKeepsAllReactionsOffUnlessTheLeashLeadsIt
 	EXPECT_TRUE(creature_reaction::PlanFree({.forced = true, .ledByLeash = true}));
 	// The leash alone changes nothing for a plan that is not forced
 	EXPECT_TRUE(creature_reaction::PlanFree({.ledByLeash = true}));
+	// In Creature Isle, a tyke takes up reactions also with a forced plan
+	EXPECT_TRUE(creature_reaction::PlanFree({.forced = true, .tyke = true}));
+}
+
+TEST(CreatureReactionRules, ATykeHeedsTheNiceMiracleOfEachGodUnlessItsMasterCastsFood)
+{
+	EXPECT_FALSE(creature_reaction::TykeHeedsEachGod(false, false));
+	EXPECT_TRUE(creature_reaction::TykeHeedsEachGod(true, false));
+	EXPECT_FALSE(creature_reaction::TykeHeedsEachGod(true, true));
+}
+
+TEST(CreatureReactionRules, ATiedLeashStopsTheLookOverOnlyInCreatureIsle)
+{
+	EXPECT_FALSE(creature_reaction::LookOverRuleOf(edition::Edition::Base).tiedLeashStops);
+	EXPECT_TRUE(creature_reaction::LookOverRuleOf(edition::Edition::CreatureIsle).tiedLeashStops);
 }
 
 TEST(CreatureReactionRules, AForcedPlanBlocksLookingOverACreatureEvenWhenTheLeashLeadsIt)

@@ -139,6 +139,14 @@ constexpr size_t k_MaxPicturesWaiting = 5;
 /// and the files of the other slots stay as they were. None when the picture is not kept.
 [[nodiscard]] std::optional<uint32_t> Keep(std::vector<Picture>& pictures, const Picture& picture);
 
+/// How much more the score of an asked picture is than the score of the picture that it replaces
+constexpr float k_AskedPictureScoreStep = 0.001f;
+
+/// Keeps a picture that the player asked for with a key, and gives the slot of its file. The creature always keeps it.
+/// A creature with less than five pictures gets it in the next slot, with the score 0. Else the picture replaces the one
+/// with the lowest score, in the same slot, and its score is a small step above that score.
+[[nodiscard]] uint32_t KeepAsked(std::vector<Picture>& pictures, uint32_t age, uint32_t action);
+
 /// The help text of a picture's caption, for the desire of the plan; none counts as the desire after the last
 [[nodiscard]] uint32_t CaptionText(std::optional<size_t> desire);
 /// The caption of a picture from its help text: a space, then the text
@@ -198,6 +206,10 @@ struct PageFacts
 	/// The first spell in the order of the game's tables that is on the creature now (cast and not finished), none for
 	/// none
 	std::optional<uint32_t> spellOn;
+	/// The numbers of the first texts in the text file of the edition. The defaults are the numbers of the base game.
+	uint32_t firstSpellText {k_FirstSpellText};
+	uint32_t firstNicenessText {k_FirstNicenessText};
+	uint32_t firstAttentionText {k_FirstAttentionText};
 };
 
 /// The values for the template, in the order that the game makes them. The marks of the template that the game ships

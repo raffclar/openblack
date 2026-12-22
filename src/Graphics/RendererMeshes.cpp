@@ -1381,6 +1381,7 @@ void Renderer::UploadPosedBones(const DrawSceneDesc& drawDesc) const
 	}
 	// In Creature Isle, the copies of Fast follow the creatures
 	StepCreatureSpellLooks(drawDesc);
+	StepCreatureMarkLooks(drawDesc);
 	// A warm-up draws the creatures' bodies with bones from the texture, at no size. Thus the texture must exist.
 	if (_warmingUp && _posedBones.empty())
 	{

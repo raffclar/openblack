@@ -210,13 +210,40 @@ void CreatureWebPageSystem::CreatureTurn(entt::entity entity)
 	{
 		return;
 	}
-	const auto text = creature_web_page::CaptionText(plan.desire);
-	_captions.at(*slot) = creature_web_page::Caption(
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game took picture {} of creature {}: action {}, score {}", *slot,
+	                   entt::to_integral(entity), plan.action, score);
+	RequestPicture(entity, *slot, plan.desire);
+}
+
+void CreatureWebPageSystem::AskForPicture()
+{
+	if (!Locator::entitiesRegistry::has_value() || !Locator::playerSystem::has_value())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto creature = Locator::playerSystem::value().GetPrimaryCreature(OwnPlayer());
+	if (!creature.has_value() || !registry.Valid(*creature))
+	{
+		return;
+	}
+	auto& kept = registry.AllOf<CreaturePictures>(*creature) ? registry.Get<CreaturePictures>(*creature)
+	                                                         : registry.Assign<CreaturePictures>(*creature);
+	const auto plan = PlanOf(registry.TryGet<const CreatureMindState>(*creature));
+	const auto* needs = registry.TryGet<const CreatureNeeds>(*creature);
+	const auto slot = creature_web_page::KeepAsked(kept.pictures, needs != nullptr ? needs->needs.age : 0u, plan.action);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The player took picture {} of creature {}: action {}", slot,
+	                   entt::to_integral(*creature), plan.action);
+	RequestPicture(*creature, slot, plan.desire);
+}
+
+void CreatureWebPageSystem::RequestPicture(entt::entity entity, uint32_t slot, std::optional<size_t> desire)
+{
+	const auto text = creature_web_page::CaptionText(desire);
+	_captions.at(slot) = creature_web_page::Caption(
 	    Locator::helpTextSystem::has_value()
 	        ? Locator::helpTextSystem::value().GetWords(Locator::helpTextSystem::value().FromBase(text))
 	        : std::u16string {});
-	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game took picture {} of creature {}: action {}, score {}", *slot,
-	                   entt::to_integral(entity), plan.action, score);
 	// The code reads the name of the player only for a kept picture, because the read copies the whole profile
 	const auto player = _player ? _player() : std::nullopt;
 	if (!player.has_value() || !Locator::rendererRequests::has_value() || !creature_web_page::MayAskForPicture(_waiting.size()))
@@ -228,7 +255,7 @@ void CreatureWebPageSystem::CreatureTurn(entt::entity entity)
 	PostToMainThread(MainThreadApi::Renderer, [name] {
 		Locator::rendererRequests::value().RequestScreenPicture(name, &creature_web_page::TakePicture);
 	});
-	_waiting.push_back({.name = std::move(name), .player = *player, .slot = *slot});
+	_waiting.push_back({.name = std::move(name), .player = *player, .slot = slot});
 }
 
 bool CreatureWebPageSystem::AnyPictureWaiting() const
@@ -338,6 +365,14 @@ void CreatureWebPageSystem::WritePage(entt::entity creature)
 		{
 			facts.spellOn = static_cast<uint32_t>(std::distance(slots.begin(), on));
 		}
+	}
+	if (Locator::helpTextSystem::has_value())
+	{
+		// The page gives the numbers of the text file of the edition
+		const auto& texts = Locator::helpTextSystem::value();
+		facts.firstSpellText = texts.FromBase(creature_web_page::k_FirstSpellText);
+		facts.firstNicenessText = texts.FromBase(creature_web_page::k_FirstNicenessText);
+		facts.firstAttentionText = texts.FromBase(creature_web_page::k_FirstAttentionText);
 	}
 	auto values = creature_web_page::PageValues(facts);
 

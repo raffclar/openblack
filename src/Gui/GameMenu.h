@@ -412,7 +412,7 @@ private:
 	BigButton* _optionsQuit {nullptr};
 	List* _controls {nullptr};
 	input::KeyBindingTable _bindings {input::DefaultKeyBindings()};
-	std::array<std::u16string, input::k_KeyBindingCount> _actionNames;
+	std::array<std::u16string, input::k_IsleKeyBindingCount> _actionNames;
 	/// HELP_TEXT_DIALOG_KEYREMINDER, HELP_TEXT_DIALOG_LOADDEFAULTS and the Cancel of a box
 	std::u16string _keyReminder;
 	std::u16string _loadDefaults;

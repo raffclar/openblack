@@ -10,7 +10,10 @@
 #include "CreatureCastAgenda.h"
 
 #include <algorithm>
+#include <memory>
 
+#include "Creature/CreatureFriendAgendas.h"
+#include "Creature/CreatureFriendship.h"
 #include "Creature/CreatureLayers.h"
 
 using namespace openblack;
@@ -215,6 +218,33 @@ std::vector<Step> creature_mind::CastFoodAt(uint32_t magicType, uint32_t gesture
 		agenda.push_back({.kind = Step::Kind::Gesture, .animation = gesture});
 	}
 	agenda.push_back(CastFromPose(magicType, object, k_ScatterPose, k_CastHoldSeconds, creature_face::Cue::Grimace));
+	return agenda;
+}
+
+std::vector<Step> creature_mind::FeedCreatureByMiracle(uint32_t magicType, uint32_t gesture, uint32_t other)
+{
+	auto agenda = CastFoodAt(magicType, gesture, other, true);
+	agenda.insert(agenda.begin() + 2, {.kind = Step::Kind::RequestPartner,
+	                                   .object = other,
+	                                   .face = creature_face::Cue::Playfulness,
+	                                   .gaze = Gaze {.object = other},
+	                                   .request = creature_friendship::RequestKind::TakeFood});
+	const Step wait {.kind = Step::Kind::WaitForFree, .turns = k_WaitForFreeTurns, .object = other};
+	const auto order = [other](const ObjectOrder& ordered, Effect effect) {
+		return Step {.kind = Step::Kind::Order,
+		             .object = other,
+		             .ordered =
+		                 std::make_shared<const Step>(Step {.kind = Step::Kind::Object, .effect = effect, .order = ordered})};
+	};
+	agenda.push_back(order({.kind = ObjectOrder::Kind::FishFromSea}, Effect::None));
+	agenda.push_back(wait);
+	agenda.push_back(order({.kind = ObjectOrder::Kind::Eat, .swallows = false}, Effect::Eat));
+	agenda.push_back(wait);
+	agenda.push_back({.kind = Step::Kind::Remobilise, .object = other});
+	agenda.push_back({.kind = Step::Kind::Wait,
+	                  .seconds = k_LookAtPlayerAfterFeedSeconds,
+	                  .face = creature_face::Cue::AttitudeToPlayer,
+	                  .gaze = Gaze {.camera = true}});
 	return agenda;
 }
 

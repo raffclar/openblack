@@ -170,10 +170,18 @@ bool CreatureMindSystem::RequestPartner(entt::entity asker, entt::entity asked, 
 		    askedMind->desires->desires.at(d).value, ActivityUsefulness(asked, *askedMind, desire, asker),
 		    mind_detail::Nearness(registry, asked, asker, *place, tables->rules.at(d).distanceWeight));
 	};
+	const auto copiesPlayer = [](const CreatureMindState& mind) {
+		return mind.learnt.has_value() && mind.learnt->mimicry.has_value();
+	};
+	const bool cannotBeFriends =
+	    _friends.bothMustBeWell && (copiesPlayer(*askedMind) || copiesPlayer(*askerMind) ||
+	                                creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, asked)) ||
+	                                creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, asker)));
 	const auto answer = creature_friendship::AnswerOf({
 	    .kind = kind,
 	    .availability = availability,
 	    .alwaysAgree = registry.Context().partnersAlwaysAgree,
+	    .cannotBeFriends = cannotBeFriends,
 	    .heightRatio = ShownSize(*askedBody) / std::max(ShownSize(*askerBody), std::numeric_limits<float>::min()),
 	    .worthAbout = worthAbout,
 	});
@@ -595,6 +603,7 @@ void CreatureMindSystem::SituateFriend(entt::entity creature, const creature_pla
 	case Build::ShowOffToFriend:
 	case Build::GetAttentionFromFriend:
 	case Build::TellCreatureToSodOff:
+	case Build::TellCreatureToGoAway:
 	case Build::ExamineOtherCreatureWithFriend:
 	case Build::SitOnTopOfHillWithFriend:
 	case Build::EatFromFieldWithFriend:

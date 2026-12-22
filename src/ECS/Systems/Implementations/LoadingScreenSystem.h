@@ -82,6 +82,8 @@ private:
 	bool _tipFadedIn {false};
 	/// Developer tools: the file for a picture of the tips screen, until the game takes it
 	std::optional<std::filesystem::path> _tipsScreenshot;
+	/// The files of the screens of the edition
+	const edition_screens::ScreenFiles* _files {&edition_screens::ScreenFilesOf(edition::Edition::Base)};
 };
 
 } // namespace openblack::ecs::systems

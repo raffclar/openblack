@@ -35,3 +35,14 @@ TEST(HandLight, ComesUpAsTheLandDarkens)
 	EXPECT_FLOAT_EQ(HandLight::GetStrength(0x696969), 1.0f);
 	EXPECT_FLOAT_EQ(HandLight::GetStrength(0x000000), 1.0f);
 }
+
+TEST(HandLight, OnlyTheIslandOfCreatureIsleHasFixedLights)
+{
+	using openblack::edition::Edition;
+	EXPECT_TRUE(HandLight::FixedLights(Edition::Base, 10).empty());
+	EXPECT_TRUE(HandLight::FixedLights(Edition::CreatureIsle, 1).empty());
+	const auto lights = HandLight::FixedLights(Edition::CreatureIsle, 10);
+	ASSERT_EQ(lights.size(), 9u);
+	EXPECT_EQ(lights.front(), glm::vec2(1261.49f, 1032.73f));
+	EXPECT_EQ(lights.back(), glm::vec2(3581.06f, 2770.4f));
+}

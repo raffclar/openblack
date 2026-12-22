@@ -68,7 +68,6 @@ constexpr std::string_view k_RoomBackText = "HELP_TEXT_DIALOG_TATOOBACK";
 constexpr std::string_view k_ChooseTitle = "HELP_TEXT_MPFE_TITLE_CHOOSE_CONNECTION";
 constexpr std::string_view k_LanText = "HELP_TEXT_DIALOG_LANSTRING";
 constexpr std::string_view k_DefaultText = "HELP_TEXT_DIALOG_DEFAULT";
-constexpr std::string_view k_FindTitle = "HELP_TEXT_DIALOG_ADDITION_56";
 constexpr std::string_view k_OnInternetText = "HELP_TEXT_DIALOG_ADDITION_104";
 constexpr std::string_view k_OnLanText = "HELP_TEXT_DIALOG_ADDITION_105";
 constexpr std::string_view k_LoginTitle = "HELP_TEXT_DIALOG_ADDITION_86";
@@ -386,7 +385,7 @@ void MultiplayerBoxes::BuildFindGames(Dialog& dialog)
 	    [this] { _frontEnd->Back(); };
 	dialog.Add<BigButton>(_font, k_NextPosition, k_ArrowSize, Text(k_NextText), LabelSide::Left, Look::RightArrow).onClick =
 	    [this] { _frontEnd->Next(); };
-	dialog.Add<StaticText>(k_Title, Text(k_FindTitle), Layout::Centre, k_Big);
+	dialog.Add<StaticText>(k_Title, Text(_texts.GetInterfaceNames().findGames), Layout::Centre, k_Big);
 	// The local network above the internet; a click on one takes the tick from the other
 	_lanBox =
 	    &dialog.Add<CheckBox>(_font, glm::ivec2 {260, 250}, k_ArrowSize, Text(k_OnLanText), LabelSide::Below, false, true);

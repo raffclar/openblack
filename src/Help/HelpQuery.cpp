@@ -9,6 +9,8 @@
 
 #include "HelpQuery.h"
 
+#include <algorithm>
+
 using namespace openblack;
 using namespace openblack::help_query;
 namespace messages = openblack::help_messages;
@@ -130,12 +132,10 @@ Texts help_query::VillagerTexts(uint32_t activityText, std::optional<VillagerDis
 	return kind;
 }
 
-Texts help_query::CreatureTexts(Texts species, uint32_t speciesRow, bool players)
+Texts help_query::CreatureTexts(Texts species, uint32_t speciesRow, bool players, const help_numbers::Numbers& numbers)
 {
-	constexpr uint32_t k_ChimpRow = 12;
-	constexpr uint32_t k_OgreRow = 13;
 	auto text = species.first;
-	if (speciesRow != k_ChimpRow && speciesRow != k_OgreRow && !players)
+	if (!players && std::ranges::find(numbers.oneTextCreatures, speciesRow) == numbers.oneTextCreatures.end())
 	{
 		++text;
 	}
