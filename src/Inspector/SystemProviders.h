@@ -30,6 +30,7 @@
 #include "ECS/Systems/FixedOutlineSystemInterface.h"
 #include "ECS/Systems/LandShadeSystemInterface.h"
 #include "EntityDescription.h"
+#include "Sound/SoundStartLog.h"
 
 namespace openblack::creature_desires
 {
@@ -307,11 +308,14 @@ struct AudioSources
 	/// The bank file, the sample number and the wave file of a sound, as "Scriptsfx.sad/102 CreatureFrozenMoan_01.wav".
 	/// It is empty for a sound that the game does not know.
 	std::function<std::string(entt::id_type sound)> soundName;
+	/// The last requests to start a sound with a number larger than this number, oldest first
+	std::function<std::vector<audio::SoundStart>(uint64_t after)> recentStarts;
 };
 
 ///   audio.state                          the volumes, the music, how many sounds play and where they're heard from
 ///   audio.sounds near, radius            the sounds playing about a point, nearest first
 ///   audio.unplaced                       the sounds playing without a place
+///   audio.recent after                   the last requests to start a sound, also short sounds that have stopped
 ///   audio.lose_device lost               (writes) act as if the machine lost the sound device, or has it again
 [[nodiscard]] std::unique_ptr<ProviderInterface> MakeAudioProvider(AudioSources sources);
 

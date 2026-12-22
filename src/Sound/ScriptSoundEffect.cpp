@@ -20,18 +20,48 @@ namespace openblack::audio
 namespace
 {
 constexpr std::array<std::string_view, static_cast<size_t>(ScriptSoundBank::Count)> k_BankFiles = {
-    "",                    // none
-    "InGame.sad",          // the game's sound effects
-    "editor.sad",          // the land editor's
-    "spells.sad",          // the miracles'
-    "creature.sad",        // every creature's
-    "Scriptsfx.sad",       // the story's
-    "HelpSprites.sad",     // the advisors' speech
-    "villagers.sad",       // the villagers' speech
-    "VillagersBanter.sad", // the villagers' chatter (the game ships without it)
-    "SpellDialogue.sad",   // the miracles' announcer
-    "Guidance.sad",        // the guidance voice
+    "",                     // none
+    "InGame.sad",           // the game's sound effects
+    "editor.sad",           // the land editor's
+    "spells.sad",           // the miracles'
+    "creature.sad",         // every creature's
+    "Scriptsfx.sad",        // the story's
+    "HelpSprites.sad",      // the advisors' speech
+    "villagers.sad",        // the villagers' speech
+    "VillagersBanter.sad",  // the villagers' chatter (the game ships without it)
+    "SpellDialogue.sad",    // the miracles' announcer
+    "Guidance.sad",         // the guidance voice
+    "CI_Villagers.sad",     // the speech of the people of Creature Isle
+    "CI_HelpSprites.sad",   // the new speech of the advisors in Creature Isle
+    "CI_SpellDialogue.sad", // the names of the new miracles of Creature Isle
 };
+
+/// Whether a bank holds speech that is heard while the scripts have the game's sound off: the lines of the advisors and
+/// of the people. In Creature Isle, the two banks of its own advisors and people are heard too.
+constexpr bool IsSpeechHeardWithGameSoundOff(ScriptSoundBank bank)
+{
+	switch (bank)
+	{
+	case ScriptSoundBank::HelpSprites:
+	case ScriptSoundBank::Villagers:
+	case ScriptSoundBank::IsleVillagers:
+	case ScriptSoundBank::IsleHelpSprites:
+		return true;
+	case ScriptSoundBank::None:
+	case ScriptSoundBank::InGame:
+	case ScriptSoundBank::Editor:
+	case ScriptSoundBank::Spells:
+	case ScriptSoundBank::CreatureGeneric:
+	case ScriptSoundBank::ScriptSfx:
+	case ScriptSoundBank::VillagersBanter:
+	case ScriptSoundBank::SpellDialogue:
+	case ScriptSoundBank::Guidance:
+	case ScriptSoundBank::IsleSpellDialogue:
+	case ScriptSoundBank::Count:
+		return false;
+	}
+	return false;
+}
 
 constexpr bool Is(uint16_t userParam, SoundEffectUse use)
 {
@@ -75,7 +105,7 @@ bool SoundEffectHeard(const SoundEffectConditions& conditions, ScriptSoundBank b
 	{
 		return false;
 	}
-	if (!conditions.gameSoundOn && bank != ScriptSoundBank::HelpSprites && bank != ScriptSoundBank::Villagers)
+	if (!conditions.gameSoundOn && !IsSpeechHeardWithGameSoundOff(bank))
 	{
 		return false;
 	}

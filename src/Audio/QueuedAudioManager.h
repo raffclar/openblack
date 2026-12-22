@@ -55,6 +55,7 @@ public:
 	void DestroyEmitter(entt::entity emitter) override;
 	void ForgetSavedEmitters() override;
 	[[nodiscard]] ecs::Registry* Emitters() override;
+	[[nodiscard]] std::vector<SoundStart> RecentStarts(uint64_t after) override;
 	entt::entity CreateEmitter(entt::id_type id, std::optional<glm::vec3> worldPosition, PlayType playType,
 	                           entt::entity owner) override;
 	entt::entity CreateOwnSoundEmitter(entt::id_type id, std::optional<glm::vec3> worldPosition, PlayType playType) override;

@@ -235,6 +235,11 @@ TEST(CreatureAudio, VoiceBank)
 	EXPECT_EQ(VoiceBank("", CreatureType::GiantApe), "bape.sad");
 	EXPECT_EQ(VoiceBank("", CreatureType::Ogre), "bgreek.sad");
 	EXPECT_EQ(VoiceBank("", CreatureType::Unknown), "");
+	// In Creature Isle, the file of the chicken names its own bank and the file of the crocodile names the tortoise's
+	EXPECT_EQ(VoiceBank("bchicken", CreatureType::Chicken), "bchicken.sad");
+	EXPECT_EQ(VoiceBank("btort", CreatureType::Crocodile), "btort.sad");
+	EXPECT_EQ(VoiceBank("", CreatureType::Chicken), "bchicken.sad");
+	EXPECT_EQ(VoiceBank("", CreatureType::Crocodile), "btort.sad");
 }
 
 TEST(CreatureAudio, EverySpeciesHasAVoiceBankOfTheList)

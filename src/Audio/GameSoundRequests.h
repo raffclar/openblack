@@ -97,6 +97,7 @@ public:
 	[[nodiscard]] std::vector<MusicChannelState> GetMusicChannelStates() const override;
 	void SimulateDeviceLoss(bool lost) override;
 	[[nodiscard]] const ecs::Registry* GetEmitters() override;
+	[[nodiscard]] std::vector<SoundStart> GetRecentStarts(uint64_t after) override;
 };
 
 /// The options of the music player for a music request of the world. The bank stays empty: the player finds the bank

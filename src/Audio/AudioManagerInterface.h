@@ -30,6 +30,7 @@
 #include "Sound/ScriptSoundEffect.h"
 #include "Sound/SoundGroup.h"
 #include "Sound/SoundRequestInterface.h"
+#include "Sound/SoundStartLog.h"
 #include "Sound/VoiceOwner.h"
 
 namespace openblack
@@ -84,6 +85,9 @@ public:
 	/// registry of the world: two computers, or a server with no sound, keep the same entities in the world. None when
 	/// the manager plays no sound.
 	[[nodiscard]] virtual ecs::Registry* Emitters() { return nullptr; }
+	/// The last requests to start a sound with a number larger than this number, oldest first, for the tools. None
+	/// when the manager plays no sound.
+	[[nodiscard]] virtual std::vector<SoundStart> RecentStarts(uint64_t /*after*/) { return {}; }
 	/// An emitter for a loaded sound, ready to play. With a world position it is 3D audio sounding from there,
 	/// otherwise 2D audio centred on the listener. Repeat loops it forever, otherwise the bank header's loop count
 	/// applies. It gets a voice by the restart play type for its owner, unless its bank header gives another.
