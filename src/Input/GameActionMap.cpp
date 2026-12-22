@@ -89,9 +89,10 @@ glm::ivec2 WindowPointToPixels(glm::ivec2 point)
 
 } // namespace
 
-GameActionMap::GameActionMap(bool systemSaysWheel)
+GameActionMap::GameActionMap(bool systemSaysWheel, edition::Edition edition)
     : _systemSaysWheel(systemSaysWheel)
-    , _bindings(DefaultKeyBindings(k_Platform, systemSaysWheel))
+    , _edition(edition)
+    , _bindings(DefaultKeyBindings(k_Platform, systemSaysWheel, edition))
 {
 	ApplyMouseBindings();
 }
@@ -144,7 +145,7 @@ void GameActionMap::ResetKeyBindings()
 const KeyBindingTable& GameActionMap::GetDefaultKeyBindings() const
 {
 	// The mouse has a wheel when the system says so, or when the wheel has turned since the game started
-	return DefaultKeyBindings(k_Platform, _systemSaysWheel || _wheelTurned);
+	return DefaultKeyBindings(k_Platform, _systemSaysWheel || _wheelTurned, _edition);
 }
 
 void GameActionMap::SetKeyBindings(const KeyBindingTable& bindings)

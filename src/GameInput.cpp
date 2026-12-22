@@ -100,6 +100,7 @@
 #include "Graphics/RendererInterface.h"
 #include "Gui/EscapeKeyRules.h"
 #include "Gui/GameInterface.h"
+#include "Gui/HelpPageRules.h"
 #include "Gui/JoinOnlineEntry.h"
 #include "Gui/LoadingScreen.h"
 #include "Gui/MultiplayerFrontEnd.h"
@@ -482,6 +483,22 @@ void Game::HandleTripKey()
 	}
 	const auto& context = Locator::entitiesRegistry::value().Context();
 	const auto& director = Locator::cinematicDirectorSystem::value();
+	auto& interface = Locator::gameInterface::value();
+	// In Creature Isle, F2 shows the help page and there is no trip. The game does not pause under the page.
+	if (interface.GetHelpPageBox().HasPage())
+	{
+		if (gui::help_page::MayShow({
+		        .skirmish = context.skirmish,
+		        .networkGame = InNetworkGame(),
+		        .inTemple = Locator::temple::has_value() && Locator::temple::value().Active(),
+		        .boxTakesKeys = interface.BoxTakesKeyboard(),
+		        .scriptHoldsCinemaBars = director.IsWideScreenOn() && director.GetWideScreenOwner() != 0,
+		    }))
+		{
+			interface.ShowHelpPage();
+		}
+		return;
+	}
 	const playground_trip::GoSituation situation {
 	    .skirmish = context.skirmish,
 	    .networkGame = InNetworkGame(),

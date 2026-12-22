@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "Help/HelpNumbers.h"
+#include "InterfaceTexts.h"
 #include "TextSpelling.h"
 
 namespace openblack::gui
@@ -68,6 +69,11 @@ public:
 	/// The help text that the code gives by its number in the base game
 	[[nodiscard]] const HelpText& GetBaseHelpText(uint32_t baseText) const { return GetHelpText(FromBase(baseText)); }
 
+	/// Sets the names of the texts that the menus and the boxes of the edition show
+	void SetInterfaceNames(const interface_texts::Names& names) noexcept { _interfaceNames = names; }
+	/// The names of the texts that the menus and the boxes show: the base texts until the load sets others
+	[[nodiscard]] const interface_texts::Names& GetInterfaceNames() const noexcept { return _interfaceNames; }
+
 private:
 	size_t Add(std::span<const uint8_t> script, std::vector<std::string>* names, std::vector<HelpText>* helpTexts);
 
@@ -75,6 +81,7 @@ private:
 	std::vector<std::string> _helpNames;
 	std::vector<HelpText> _helpTexts;
 	help_numbers::Numbers _numbers;
+	interface_texts::Names _interfaceNames {interface_texts::k_BaseNames};
 };
 
 /// The blank a '~' in the scripts becomes: a place to break a line that takes no room and is never drawn

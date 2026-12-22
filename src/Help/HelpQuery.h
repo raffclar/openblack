@@ -127,9 +127,13 @@ constexpr Texts k_TempleEntranceTexts {.first = 2000, .last = 2000};
 [[nodiscard]] Texts VillagerTexts(uint32_t activityText, std::optional<VillagerDisciple> disciple, Texts kind,
                                   const help_numbers::Numbers& numbers = {});
 
-/// A creature's text: its species' first text, the next one when it belongs to another player (the chimp's and the
-/// ogre's only text serves everyone)
-[[nodiscard]] Texts CreatureTexts(Texts species, uint32_t speciesRow, bool players);
+/// A creature's text: its species' first text, the next one when it belongs to another player. Each edition has two
+/// species with one text for everyone.
+[[nodiscard]] Texts CreatureTexts(Texts species, uint32_t speciesRow, bool players, const help_numbers::Numbers& numbers = {});
+
+/// In Creature Isle, the text of a tyke whose master is the creature of the player who asks: "Your Creature's youngster".
+/// The number is of the text file of Creature Isle, because the base game has no such text.
+constexpr uint32_t k_OwnTykeText = 8762;
 
 /// A feature's texts: a finished ark dry dock tells of the ark, others their kind's
 [[nodiscard]] Texts FeatureTexts(FeatureInfo type, float built, Texts kind, const help_numbers::Numbers& numbers = {});

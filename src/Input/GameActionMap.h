@@ -46,7 +46,7 @@ class GameActionMap final: public GameActionInterface
 
 public:
 	/// The defaults for a mouse with no wheel apply from the start when the system says that the mouse has no wheel
-	explicit GameActionMap(bool systemSaysWheel = true);
+	explicit GameActionMap(bool systemSaysWheel = true, edition::Edition edition = edition::Edition::Base);
 	GameActionMap(const GameActionMap&) = delete;
 	GameActionMap& operator=(const GameActionMap&) = delete;
 
@@ -158,6 +158,8 @@ private:
 	/// What each of the options screen's actions is bound to, starting as the game's defaults
 	/// The computer's system says that the mouse has a wheel
 	bool _systemSaysWheel;
+	/// The edition that gives the default controls
+	edition::Edition _edition;
 	KeyBindingTable _bindings;
 	/// The keys down, as pressed, so their letting go can be made up when it goes elsewhere
 	std::bitset<SDL_NUM_SCANCODES> _heldKeys;
