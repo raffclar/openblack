@@ -62,6 +62,7 @@
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/Hand.h"
 #include "ECS/Components/HandGlow.h"
 #include "ECS/Components/HandGrab.h"
@@ -898,10 +899,11 @@ void Renderer::DrawPassPlacedModels(const DrawSceneDesc& desc, auto& draws, temp
 	});
 }
 
-DrawnCreatures::Shape Renderer::ShapeOf(CreatureType species, const creature_morph::Morph& morph)
+DrawnCreatures::Shape Renderer::ShapeOf(CreatureType species, bool female, const creature_morph::Morph& morph)
 {
 	const auto& meshes = Locator::resources::value().GetMeshes();
-	const auto ids = creature_morph::MeshesOf(species, morph, [&meshes](entt::id_type id) { return meshes.Contains(id); });
+	const auto ids =
+	    creature_morph::MeshesOf(species, female, morph, [&meshes](entt::id_type id) { return meshes.Contains(id); });
 	return DrawnCreatures::Shape {
 	    .meshes = {&*meshes.Handle(ids.evilGood), &*meshes.Handle(ids.thinFat), &*meshes.Handle(ids.weakStrong)},
 	    .weights = glm::abs(glm::vec3(morph.evilGood, morph.thinFat, morph.weakStrong)),
@@ -958,7 +960,8 @@ void Renderer::CollectDrawnCreatures(DrawnFrame& frame, const DrawSceneDesc& dra
 		                         : entities.TryGet<const ecs::components::CreatureMorph>(drawn.entity);
 		if (creature != nullptr && morph != nullptr)
 		{
-			drawn.shape = ShapeOf(creature->species, morph->vertices);
+			drawn.shape =
+			    ShapeOf(creature->species, entities.AllOf<ecs::components::FemaleCreature>(drawn.entity), morph->vertices);
 			// A copy with a skin of its own, as the Creature Cave's copy has, shows that skin
 			if (const auto own = copy ? _roomCreatureSkins.find(poser) : _roomCreatureSkins.end();
 			    own != _roomCreatureSkins.end())

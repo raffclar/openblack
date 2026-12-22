@@ -256,6 +256,9 @@ TEST(ScriptCreate, MiraclesAreNumberedAsTheGameNumbersThem)
 	EXPECT_EQ(MagicTypeFromScript(41), MagicType::CreatureSpellItchy);
 	EXPECT_FALSE(MagicTypeFromScript(42).has_value());
 	EXPECT_FALSE(MagicTypeFromScript(-1).has_value());
+	// In Creature Isle, a script also names the Anti-Spell and Fast
+	EXPECT_EQ(MagicTypeFromScript(43, 43), MagicType::CreatureSpellFast);
+	EXPECT_FALSE(MagicTypeFromScript(44, 43).has_value());
 }
 
 TEST(ScriptCreate, ADispenserIsGivenSecondsAsTurnsOrKeepsItsBuildingsPeriod)
@@ -303,6 +306,7 @@ TEST(ScriptCreate, AWeatherThingBringsASmallStormOfItsKindsWeather)
 TEST(ScriptCreate, OnlyACreatureTakesNoNoticeOfReactionsWhenAScriptMakesIt)
 {
 	EXPECT_TRUE(IgnoresReactions(ScriptType::Creature));
+	EXPECT_TRUE(IgnoresReactions(ScriptType::FemaleCreature));
 	EXPECT_FALSE(IgnoresReactions(ScriptType::Villager));
 	EXPECT_FALSE(IgnoresReactions(ScriptType::Marker));
 	EXPECT_FALSE(IgnoresReactions(ScriptType::MobileStatic));

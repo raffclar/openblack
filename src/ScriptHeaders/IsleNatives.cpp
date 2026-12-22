@@ -390,7 +390,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "CREATE_RANDOM_VILLAGER_OF_TRIBE", .arguments = 4, .results = 1, .baseNumber = 353, .rule = Rule::Base},     // 346
     {.name = "TOGGLE_LEASH", .arguments = 1, .results = 0, .baseNumber = 354, .rule = Rule::Base},                        // 347
     {.name = "GAME_SET_MANA", .arguments = 2, .results = 0, .baseNumber = 355, .rule = Rule::Base},                       // 348
-    {.name = "SET_MAGIC_PROPERTIES", .arguments = 3, .results = 0, .baseNumber = 356, .rule = Rule::Base},                // 349
+    {.name = "SET_MAGIC_PROPERTIES", .arguments = 3, .results = 0, .baseNumber = 356, .rule = Rule::Changed},             // 349
     {.name = "SET_GAME_SOUND", .arguments = 1, .results = 0, .baseNumber = 357, .rule = Rule::Base},                      // 350
     {.name = "SEX_IS_MALE", .arguments = 1, .results = 1, .baseNumber = 358, .rule = Rule::Base},                         // 351
     {.name = "GET_FIRST_HELP", .arguments = 1, .results = 1, .baseNumber = 359, .rule = Rule::Base},                      // 352

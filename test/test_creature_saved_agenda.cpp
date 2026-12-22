@@ -101,7 +101,7 @@ protected:
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(CreatureSavedAgenda, AWalkOfAScriptContinuesToItsPlaceAfterALoad)
 {
-	ASSERT_TRUE(_minds.CarryOutForScript(_creature, creature_mind::MoveForScript({50.0f, 50.0f}, k_Goal, 10.0f, 3.0f)));
+	ASSERT_TRUE(_minds.CarryOutForScript(_creature, creature_mind::MoveForScript({50.0f, 50.0f}, k_Goal, 10.0f, 3.0f, {})));
 	auto plan = PlanOfWalk();
 	plan.step = 1;
 	plan.agenda = CreatureMindSystemInterface::RestoredAgenda {.activity = Mind().idle.activity, .steps = Mind().idle.agenda};
