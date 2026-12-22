@@ -1420,10 +1420,8 @@ void CreatureMindSystem::SetKnowsActionWithShare(entt::entity creature, Creature
 	if (list == creature_watching::KnownList::Miracle && body != nullptr && tables != nullptr &&
 	    action < tables->miracles.size())
 	{
-		sightings = creature_watching::ShareOfSightings(
-		    creature_watching::TaughtSightings(tables->miracles[action].timesToSee,
-		                                       creature_mind_tables::MiracleMultiplier(creature::InfoRow(body->species))),
-		    share);
+		// The sightings that the creature needs follow the rule of the edition. In Creature Isle, a tyke needs fewer.
+		sightings = creature_watching::ShareOfSightingsNeeded(SightingsNeededOf(creature, action).count, share);
 	}
 	const bool newlyKnown = creature_watching::SetKnown(mind->learnt->knowledge, list, action, knows, sightings);
 	// A skill or miracle it did not know before shows the player the creature's lesson

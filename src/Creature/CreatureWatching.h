@@ -199,6 +199,8 @@ enum class KnownList : uint8_t
 /// In Creature Isle, a script that teaches a miracle also gives a share of the sightings, where 1 is all of them. The
 /// product is cut towards zero to a signed number. A product out of the range of that number gives its lowest value.
 [[nodiscard]] uint32_t ShareOfSightings(uint32_t sightings, float share);
+/// The same, from the sightings that the creature needs, which can have a fraction
+[[nodiscard]] uint32_t ShareOfSightingsNeeded(float needed, float share);
 /// A script makes the creature know a skill or miracle, or forget it. Taught a miracle, it also counts as having seen
 /// it the times given, whether or not it knew it already; forgetting leaves the sightings alone. Returns whether the
 /// thing is newly known, which is when the player is shown the lesson.
