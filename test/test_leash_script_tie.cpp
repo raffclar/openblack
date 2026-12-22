@@ -63,6 +63,18 @@ protected:
 		return Locator::entitiesRegistry::value().Get<const CreatureLeash>(_creature);
 	}
 
+	/// The creature that the player leads, which knows the learning leash
+	entt::entity AddLedCreature()
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto led = registry.Create();
+		registry.Assign<Transform>(led, glm::vec3(200.0f, 0.0f, 200.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<Creature>(led, Creature {.owner = PlayerNames::PLAYER_TWO, .leashable = true});
+		registry.Assign<CreatureLeash>(led);
+		_leashes.SetKnown(led, LeashType::Rope, true);
+		return led;
+	}
+
 	LeashSystem _leashes;
 	entt::entity _creature {entt::null};
 	entt::entity _thing {entt::null};
@@ -98,6 +110,68 @@ TEST_F(LeashScriptTie, TheHandOfThePlayerDoesNotTieIt)
 	_leashes.SetKnown(_creature, LeashType::Rope, true);
 	EXPECT_FALSE(_leashes.HandTie(_creature, _thing));
 	EXPECT_FALSE(Leash().worn.has_value());
+}
+
+TEST_F(LeashScriptTie, InCreatureIsleTheOtherCreaturesOfThePlayerCountAsTied)
+{
+	Locator::edition::emplace<EditionSystem>(Edition::CreatureIsle);
+	const auto led = AddLedCreature();
+	_leashes.SetKnown(_creature, LeashType::Rope, true);
+	ASSERT_TRUE(_leashes.TieTo(_creature, _thing));
+	// The player has one leash: the creature that the player leads counts as tied to the same thing
+	EXPECT_TRUE(_leashes.IsLeashed(led));
+	EXPECT_EQ(_leashes.TiedTo(led), _thing);
+	const auto& copy = Locator::entitiesRegistry::value().Get<const CreatureLeash>(led);
+	ASSERT_TRUE(copy.worn.has_value());
+	EXPECT_TRUE(copy.worn->shared);
+	EXPECT_FALSE(Leash().worn->shared);
+}
+
+TEST_F(LeashScriptTie, InCreatureIsleTheTieMovesTheLeashOfThePlayer)
+{
+	Locator::edition::emplace<EditionSystem>(Edition::CreatureIsle);
+	const auto led = AddLedCreature();
+	_leashes.SetKnown(_creature, LeashType::Rope, true);
+	ASSERT_TRUE(_leashes.PutOn(led, LeashType::Rope));
+	ASSERT_TRUE(_leashes.TieTo(_creature, _thing));
+	// The leash in the hand is now on the tied creature, and the led creature has a copy of it
+	ASSERT_TRUE(Leash().worn.has_value());
+	EXPECT_FALSE(Leash().worn->shared);
+	const auto& copy = Locator::entitiesRegistry::value().Get<const CreatureLeash>(led);
+	ASSERT_TRUE(copy.worn.has_value());
+	EXPECT_TRUE(copy.worn->shared);
+	EXPECT_EQ(copy.worn->tiedTo, _thing);
+}
+
+TEST_F(LeashScriptTie, InCreatureIsleTheCopyGoesWithTheLeashOfThePlayer)
+{
+	Locator::edition::emplace<EditionSystem>(Edition::CreatureIsle);
+	const auto led = AddLedCreature();
+	_leashes.SetKnown(_creature, LeashType::Rope, true);
+	ASSERT_TRUE(_leashes.TieTo(_creature, _thing));
+	_leashes.TakeOff(_creature);
+	EXPECT_FALSE(_leashes.IsLeashed(_creature));
+	EXPECT_FALSE(_leashes.IsLeashed(led));
+}
+
+TEST_F(LeashScriptTie, InCreatureIsleTheTakeOffOfACopyKeepsTheLeashOfThePlayer)
+{
+	Locator::edition::emplace<EditionSystem>(Edition::CreatureIsle);
+	const auto led = AddLedCreature();
+	_leashes.SetKnown(_creature, LeashType::Rope, true);
+	ASSERT_TRUE(_leashes.TieTo(_creature, _thing));
+	_leashes.TakeOff(led);
+	EXPECT_FALSE(_leashes.IsLeashed(led));
+	EXPECT_EQ(_leashes.TiedTo(_creature), _thing);
+}
+
+TEST_F(LeashScriptTie, InTheBaseGameEachCreatureHasItsOwnLeash)
+{
+	Locator::edition::emplace<EditionSystem>(Edition::Base);
+	const auto led = AddLedCreature();
+	ASSERT_TRUE(_leashes.TieTo(led, _thing));
+	EXPECT_FALSE(_leashes.IsLeashed(_creature));
+	EXPECT_FALSE(_leashes.TiedTo(_creature).has_value());
 }
 
 } // namespace

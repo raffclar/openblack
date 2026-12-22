@@ -66,6 +66,14 @@ struct Candidate
 	return edition == edition::Edition::CreatureIsle;
 }
 
+/// Whether each player has one leash that leads all the creatures of the player. In Creature Isle, a creature counts as
+/// leashed when the leash of its player is on, and as tied to the thing that the leash of its player is tied to. In the
+/// base game, each creature has its own leash.
+[[nodiscard]] constexpr bool OneLeashForEachPlayer(edition::Edition edition) noexcept
+{
+	return edition == edition::Edition::CreatureIsle;
+}
+
 /// Whether a player can lead creatures at all: every player but nobody
 [[nodiscard]] bool CanLead(PlayerNames player);
 /// Why the player may not put a leash on the creature, or Refusal::None when they may

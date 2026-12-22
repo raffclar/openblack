@@ -198,7 +198,8 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	    .Field<&openblack::ecs::components::CreatureLeash::Worn::works>("works")
 	    .Field<&openblack::ecs::components::CreatureLeash::Worn::tiedTo>("tiedTo")
 	    .Field<&openblack::ecs::components::CreatureLeash::Worn::slackLength>("slackLength")
-	    .Field<&openblack::ecs::components::CreatureLeash::Worn::maxLength>("maxLength");
+	    .Field<&openblack::ecs::components::CreatureLeash::Worn::maxLength>("maxLength")
+	    .Field<&openblack::ecs::components::CreatureLeash::Worn::shared>("shared");
 	Reflect<openblack::ecs::components::CreatureLeashRope::HeldRopes>(context, ValueOnly {})
 	    .Field<&openblack::ecs::components::CreatureLeashRope::HeldRopes::toCollar>("toCollar")
 	    .Field<&openblack::ecs::components::CreatureLeashRope::HeldRopes::toTied>("toTied");

@@ -598,21 +598,23 @@ gamesave::SavedCreature Capture(ecs::Registry& registry, entt::entity entity, ui
 	if (leash != nullptr)
 	{
 		const auto inHand = creature_leash::InHand(body.size);
-		gamesave::LeashRecord kept {.on = leash->worn.has_value() ? 1u : 0u,
+		// A copy of the leash of the player is not kept: the next turn makes it again
+		const bool worn = leash->worn.has_value() && !leash->worn->shared;
+		gamesave::LeashRecord kept {.on = worn ? 1u : 0u,
 		                            .works = leash->leashWorks ? 1u : 0u,
 		                            .type = save_state::LeashTypeNumber(leash->selected),
 		                            .player = save_state::PlayerNumber(body.owner),
 		                            .length = inHand.slack,
 		                            .fullLength = inHand.max};
-		if (leash->worn.has_value())
+		if (worn)
 		{
-			const auto& worn = *leash->worn;
-			kept.works = worn.works ? 1u : 0u;
-			kept.type = save_state::LeashTypeNumber(worn.type);
-			kept.player = save_state::PlayerNumber(worn.holder);
-			kept.tiedTo = save_state::ToRef(worn.tiedTo);
-			kept.length = worn.slackLength;
-			kept.fullLength = worn.maxLength;
+			const auto& on = *leash->worn;
+			kept.works = on.works ? 1u : 0u;
+			kept.type = save_state::LeashTypeNumber(on.type);
+			kept.player = save_state::PlayerNumber(on.holder);
+			kept.tiedTo = save_state::ToRef(on.tiedTo);
+			kept.length = on.slackLength;
+			kept.fullLength = on.maxLength;
 		}
 		// The turn that a leash was last tied
 		kept.word34 = leash->lastTiedTurn;
