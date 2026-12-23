@@ -1738,6 +1738,14 @@ void SetPosition() // 024 SET_POSITION
 		{
 			return;
 		}
+		// A flock is not in the map. Only its own place goes to the point, with the height of the point above the land.
+		// Its leader does not move.
+		if (registry.Valid(object) && ecs::script_flocks::IsFlock(registry, object))
+		{
+			ecs::script_flocks::Place(registry, object, map_coords::FromWorld(Locator::terrainSystem::value(), position));
+			registry.SetDirty();
+			return;
+		}
 		// A marker is not in the map. It goes to the map position of the point and keeps the height of the point above
 		// the land.
 		if (registry.Valid(object) && registry.AllOf<ecs::components::ScriptMarker>(object))
