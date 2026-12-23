@@ -376,6 +376,35 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileStaticRowsAsMobileStaticRows)
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, 89), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileObjectRowsAsMobileObjectRows)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The first word of each new mobile object row tells the rows apart: the dolphin, the three crocodiles, the three
+	// rings of the Brotherhood, the basket and the puck
+	for (uint32_t row = 32; row < 41; ++row)
+	{
+		PutWord(block, RowOffset(layout, Table::MobileObject, row), 0xC00 + row);
+	}
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	EXPECT_EQ(RowCountOf(constants.mobileObject, extras, Table::MobileObject), 41);
+	ASSERT_EQ(extras->ExtraMobileObjectRows().size(), 9);
+	EXPECT_EQ(MobileObjectRowIn(constants, extras, 3), &constants.mobileObject.at(3));
+	for (uint32_t row = 32; row < 41; ++row)
+	{
+		const auto* found = MobileObjectRowIn(constants, extras, row);
+		ASSERT_NE(found, nullptr);
+		uint32_t firstWord = 0;
+		std::memcpy(&firstWord, found, sizeof(firstWord));
+		EXPECT_EQ(firstWord, 0xC00 + row);
+	}
+	EXPECT_EQ(MobileObjectRowIn(constants, extras, 41), nullptr);
+}
+
 TEST(InfoFileReader, CreatureIsleKeepsItsNewNamedPeopleAsNamedRows)
 {
 	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
@@ -565,6 +594,19 @@ TEST(InfoLayout, OnlyCreatureIsleListsTheStaticsThatACreaturePicksUp)
 		// The toys are 53 to 57, the marbles 61 to 72, the egg 73 and the soft ball 74
 		EXPECT_EQ(CreatureMayPickUpMobileStatic(isle, row), (row >= 53 && row <= 57) || (row >= 61 && row <= 74)) << row;
 	}
+}
+
+TEST(InfoLayout, OnlyCreatureIsleLetsACreatureAlwaysPickUpTheRings)
+{
+	const auto& base = LayoutOf(edition::Edition::Base);
+	const auto& isle = LayoutOf(edition::Edition::CreatureIsle);
+	for (size_t kind = 0; kind < 60; ++kind)
+	{
+		EXPECT_FALSE(CreatureAlwaysPicksUpMobileObject(base, kind)) << kind;
+		// The rings of the Brotherhood are the kinds 36 to 38
+		EXPECT_EQ(CreatureAlwaysPicksUpMobileObject(isle, kind), kind >= 36 && kind <= 38) << kind;
+	}
+	EXPECT_LT(isle.creatureAlwaysPicksUpMobileObjects->last, TableOf(isle, Table::MobileObject).rows);
 }
 
 TEST(InfoLayout, EachHighlightRowOfCreatureIsleHasAKind)

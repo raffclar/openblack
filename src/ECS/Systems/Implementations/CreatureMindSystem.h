@@ -36,6 +36,7 @@
 #include "Creature/CreaturePlannedBuild.h"
 #include "Creature/CreaturePlanner.h"
 #include "Creature/CreatureSelfFast.h"
+#include "Creature/CreatureSpellCasting.h"
 #include "Creature/CreatureWatching.h"
 #include "Creature/TykeLearning.h"
 #include "ECS/Components/Creature.h"
@@ -68,7 +69,8 @@ public:
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
-	                            creature_self_fast::Rule selfFast = {})
+	                            creature_self_fast::Rule selfFast = {},
+	                            creature_spell_casting::FightGestureRule fightGestures = {})
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -76,6 +78,7 @@ public:
 	    , _foodFeedsCreatures(foodFeedsCreatures)
 	    , _handfulExtraFood(handfulExtraFood)
 	    , _selfFast(selfFast)
+	    , _fightGestures(fightGestures)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -656,6 +659,7 @@ private:
 	bool TryMiracleAt(entt::entity creature, MagicType type, glm::vec3 place);
 	/// The part of a try that is the same for a thing and for a place. Return true if the creature can continue.
 	bool StartTry(entt::entity creature, MagicType type, std::optional<entt::entity> target);
+	[[nodiscard]] bool WaitsForFightMiracle(entt::entity creature, MagicType type) override;
 	/// The creature could not cast the miracle: it is frustrated and wants food above all
 	void FrustrateAfterCast(entt::entity creature, MagicType type);
 	/// Does the thing that waited for the creature to complete its work
@@ -778,6 +782,8 @@ private:
 	uint32_t _handfulExtraFood;
 	/// In Creature Isle, the creature casts Fast on itself before a long walk
 	creature_self_fast::Rule _selfFast;
+	/// Which fight miracles of the creature the hand waits for
+	creature_spell_casting::FightGestureRule _fightGestures;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

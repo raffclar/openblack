@@ -609,6 +609,26 @@ std::optional<creature_plan_actions::CastInfo> CreatureMindSystem::CastInfoFor(e
 	return cast;
 }
 
+bool CreatureMindSystem::WaitsForFightMiracle(entt::entity creature, MagicType type)
+{
+	if (_fightGestures == creature_spell_casting::FightGestureRule::Known)
+	{
+		return true;
+	}
+	const auto& registry = Entities();
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	const auto* body = registry.TryGet<const Creature>(creature);
+	const auto* tables = GetTables();
+	if (mind == nullptr || body == nullptr || tables == nullptr)
+	{
+		return false;
+	}
+	const auto magicType = static_cast<uint32_t>(type);
+	const auto sightings = SightingsOf(*mind, *tables, body->species, magicType);
+	return sightings.has_value() && creature_spell_casting::WaitsForFightMiracle(_fightGestures, sightings->seen,
+	                                                                             SightingsNeededOf(creature, magicType).count);
+}
+
 bool CreatureMindSystem::StartTry(entt::entity creature, MagicType type, std::optional<entt::entity> target)
 {
 	auto& registry = Entities();

@@ -25,6 +25,7 @@ std::vector<FilePrint> PrintFiles(filesystem::FileSystemInterface& files, std::s
 {
 	std::vector<FilePrint> print;
 	const auto& game = files.GetGamePath();
+	const auto& edition = files.GetEditionFolder();
 	for (const auto& path : paths)
 	{
 		if (print.size() >= k_MostPrintFiles)
@@ -35,15 +36,23 @@ std::vector<FilePrint> PrintFiles(filesystem::FileSystemInterface& files, std::s
 		{
 			continue;
 		}
-		// The file is read from the game's folder only, not from the working folder or another folder
+		// The print reads the file from the folder of the edition first, then from the game's folder, as the game does.
+		// It does not read the file from the working folder or from another folder.
 		std::optional<std::vector<uint8_t>> bytes;
 		const std::filesystem::path relative(path);
 		std::error_code error;
-		auto full = std::optional(game / relative);
-		if (!std::filesystem::exists(*full, error))
-		{
+		const auto find = [&relative, &error](const std::filesystem::path& folder) -> std::optional<std::filesystem::path> {
+			if (auto exact = folder / relative; std::filesystem::exists(exact, error))
+			{
+				return exact;
+			}
 			// The server's name of the file can have another letter case than the player's file
-			full = filesystem::FileSystemInterface::FindIgnoringCase(game, relative);
+			return filesystem::FileSystemInterface::FindIgnoringCase(folder, relative);
+		};
+		auto full = edition.has_value() ? find(*edition) : std::nullopt;
+		if (!full.has_value())
+		{
+			full = find(game);
 		}
 		// A file with the same size and time of change as before keeps its print
 		std::optional<std::pair<uint64_t, std::filesystem::file_time_type>> stamp;

@@ -32,6 +32,7 @@
 #include "ECS/Components/SpellSeed.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
+#include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
@@ -403,9 +404,15 @@ gesture::HandContext GestureSystem::ContextOf(const Frame& frame)
 		const auto* knowledge = mind != nullptr && mind->learnt.has_value() ? &mind->learnt->knowledge : nullptr;
 		if (info != nullptr && knowledge != nullptr)
 		{
-			// The seeds marked for fights, by the miracle each casts unpowered, each with its seed for its hint
+			// The seeds marked for fights, by the miracle each casts unpowered, each with its seed for its hint. In
+			// Creature Isle, the creature must also have seen the miracle often enough.
 			for (const auto& miracle : magic::KnownFightMiracles(*info, knowledge->miraclesKnown))
 			{
+				if (Locator::creatureMindSystem::has_value() &&
+				    !Locator::creatureMindSystem::value().WaitsForFightMiracle(*fighter, miracle.magic))
+				{
+					continue;
+				}
 				state.fightMiracles.push_back({.gesture = magic::GetSpellSeedInfo(*info, miracle.seed).gesture,
 				                               .magic = miracle.magic,
 				                               .seed = miracle.seed});
