@@ -1469,3 +1469,39 @@ TEST(CreatureMindFile, ACreatureIsleFileKeepsTheValuesOfTheLiveCreature)
 	                                        .life = 0.25f});
 	EXPECT_EQ(Write(again), Write(read));
 }
+
+TEST(CreatureMindFile, ACreatureIsleFileGivesItsLinkValuesFromVersion40)
+{
+	// A file of version 50 gives the tyke mark, the master place, the follow and the distance from home as it has them
+	MindFileData file;
+	file.version = k_IsleVersion;
+	file.unknown5 = std::array<int32_t, 2> {1, 3};
+	file.follow = 1;
+	file.homeDistance = 350.0f;
+	auto values = creature_mind_model::IsleLinkOf(file);
+	EXPECT_EQ(values.tyke, true);
+	EXPECT_EQ(values.masterPlace, 3);
+	EXPECT_EQ(values.follow, true);
+	EXPECT_EQ(values.homeDistance, 350.0f);
+	// A file of version 39 gives the values of a new creature for the mark and the place, but its follow and distance
+	file.version = 39;
+	values = creature_mind_model::IsleLinkOf(file);
+	EXPECT_EQ(values.tyke, false);
+	EXPECT_EQ(values.masterPlace, -1);
+	EXPECT_EQ(values.follow, true);
+	EXPECT_EQ(values.homeDistance, 350.0f);
+	// A file of the base game has no follow and no distance
+	file.version = k_CurrentVersion;
+	file.follow.reset();
+	file.homeDistance.reset();
+	values = creature_mind_model::IsleLinkOf(file);
+	EXPECT_EQ(values.tyke, false);
+	EXPECT_EQ(values.masterPlace, -1);
+	EXPECT_FALSE(values.follow.has_value());
+	EXPECT_FALSE(values.homeDistance.has_value());
+	// A file with no link fields gives nothing
+	file.unknown5.reset();
+	values = creature_mind_model::IsleLinkOf(file);
+	EXPECT_FALSE(values.tyke.has_value());
+	EXPECT_FALSE(values.masterPlace.has_value());
+}

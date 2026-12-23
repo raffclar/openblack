@@ -215,25 +215,6 @@ size_t LeashWordOf(LeashType type)
 	return static_cast<size_t>(type);
 }
 
-/// The place of the creature in the list of creatures, in the order that the game made them. The place is -1 when the
-/// creature is not in the list.
-int32_t PlaceInCreatureList(const ecs::Registry& registry, entt::entity creature)
-{
-	const auto* self = registry.Valid(creature) ? registry.TryGet<const Creature>(creature) : nullptr;
-	if (self == nullptr)
-	{
-		return -1;
-	}
-	int32_t place = 0;
-	registry.Each<const Creature>([&place, self](entt::entity, const Creature& other) {
-		if (other.made < self->made)
-		{
-			++place;
-		}
-	});
-	return place;
-}
-
 /// In Creature Isle, the values of the live creature that a mind file of version 50 keeps
 creature_mind_model::IsleMindValues IsleValuesOf(const ecs::Registry& registry, entt::entity creature)
 {
@@ -243,9 +224,14 @@ creature_mind_model::IsleMindValues IsleValuesOf(const ecs::Registry& registry, 
 		values.lessonsOpen = lessons->open;
 	}
 	values.tyke = registry.AllOf<Tyke>(creature);
+	if (const auto* record = registry.TryGet<const TykeLinkRecord>(creature); record != nullptr)
+	{
+		values.masterPlace = record->masterPlace;
+		values.follow = record->follow;
+	}
+	// The follow of a link that continues is the follow now
 	if (const auto* link = registry.TryGet<const TykeMaster>(creature); link != nullptr)
 	{
-		values.masterPlace = PlaceInCreatureList(registry, link->master);
 		values.follow = link->follow;
 	}
 	if (const auto* home = registry.TryGet<const DistanceFromHome>(creature); home != nullptr)
@@ -276,6 +262,39 @@ void Mark(ecs::Registry& registry, entt::entity creature, bool on)
 	else
 	{
 		registry.Remove<Component>(creature);
+	}
+}
+
+/// In Creature Isle, the creature takes the link values of the mind file. The file does not link the creature to a
+/// master, and a link that the creature has stays.
+void TakeLinkValues(ecs::Registry& registry, entt::entity creature, const creaturemind::MindFileData& file)
+{
+	const auto values = creature_mind_model::IsleLinkOf(file);
+	// A creature with no record keeps none for the values of a new creature
+	const TykeLinkRecord fresh;
+	auto* record = registry.TryGet<TykeLinkRecord>(creature);
+	if (record == nullptr && (values.masterPlace.value_or(fresh.masterPlace) != fresh.masterPlace ||
+	                          values.follow.value_or(fresh.follow) != fresh.follow))
+	{
+		record = &registry.Assign<TykeLinkRecord>(creature);
+	}
+	if (values.tyke.has_value())
+	{
+		Mark<Tyke>(registry, creature, *values.tyke);
+	}
+	if (record != nullptr)
+	{
+		record->masterPlace = values.masterPlace.value_or(record->masterPlace);
+		record->follow = values.follow.value_or(record->follow);
+	}
+	if (auto* link = registry.TryGet<TykeMaster>(creature); link != nullptr && values.follow.has_value())
+	{
+		link->follow = *values.follow;
+	}
+	// A creature with no distance from its home writes 0
+	if (values.homeDistance.has_value() && (registry.AllOf<DistanceFromHome>(creature) || *values.homeDistance != 0.0f))
+	{
+		registry.AssignOrReplace<DistanceFromHome>(creature, *values.homeDistance);
 	}
 }
 
@@ -310,6 +329,7 @@ void TakeIsleValues(ecs::Registry& registry, entt::entity creature, const creatu
 	{
 		Mark<CreatureRightHandOnly>(registry, creature, *file.rightHandOnly != 0);
 	}
+	TakeLinkValues(registry, creature, file);
 	// The life of the file is set as a script sets it
 	auto* needs = registry.TryGet<CreatureNeeds>(creature);
 	if (file.unknown9.has_value() && needs != nullptr &&

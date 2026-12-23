@@ -485,6 +485,23 @@ void creature_mind_model::ToIsleFile(creaturemind::MindFileData& file, const Isl
 	file.unknown9 = values.life;
 }
 
+creature_mind_model::IsleLinkValues creature_mind_model::IsleLinkOf(const creaturemind::MindFileData& file)
+{
+	IsleLinkValues values;
+	if (file.unknown5.has_value())
+	{
+		const bool kept = file.version >= creaturemind::k_IsleLinkVersion;
+		values.tyke = kept && file.unknown5->at(0) != 0;
+		values.masterPlace = kept ? file.unknown5->at(1) : -1;
+	}
+	if (file.follow.has_value())
+	{
+		values.follow = *file.follow != 0;
+	}
+	values.homeDistance = file.homeDistance;
+	return values;
+}
+
 void creature_mind_model::SetSavedBy(creaturemind::MindFileData& file, std::optional<std::string_view> ownerFile,
                                      std::u16string_view profile)
 {

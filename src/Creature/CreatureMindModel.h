@@ -207,6 +207,20 @@ struct IsleMindValues
 /// - the new learning row is 0.
 void ToIsleFile(creaturemind::MindFileData& file, const IsleMindValues& values);
 
+/// In Creature Isle, the link values that a mind file gives to the creature that loads it. A value that the version of
+/// the file does not have is empty.
+struct IsleLinkValues
+{
+	std::optional<bool> tyke;
+	std::optional<int32_t> masterPlace;
+	std::optional<bool> follow;
+	std::optional<float> homeDistance;
+};
+
+/// The link values of the file, as the reader of the original Creature Isle takes them. A file of version 33 to 39 gives
+/// the values of a new creature: not a tyke, and no master place.
+[[nodiscard]] IsleLinkValues IsleLinkOf(const creaturemind::MindFileData& file);
+
 /// The name that the game writes as the maker of a mind file when no human player at this computer owns the creature
 inline constexpr std::string_view k_NoPlayerFile = "Graeme";
 
