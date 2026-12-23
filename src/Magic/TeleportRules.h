@@ -17,6 +17,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 #include "Enums.h"
 
 // The teleport miracle's rules. Each cast leaves an invisible stone on the land; a player's stones form a network. A
@@ -118,6 +119,21 @@ struct Jump
 /// has another stone to jump to
 
 [[nodiscard]] bool CanDropOnStone(bool samePlayer, size_t playerStones);
+
+/// Which villagers the hand may drop onto a stone
+enum class DropRule : uint8_t
+{
+	/// The base game: each villager
+	AnyVillager,
+	/// Creature Isle: only a villager that is not dead
+	LivingVillager,
+};
+
+/// The rule of the game that the program plays
+[[nodiscard]] DropRule DropRuleOf(edition::Edition edition) noexcept;
+
+/// Whether the rule lets a villager onto a stone
+[[nodiscard]] bool TakesVillager(DropRule rule, bool villagerDead) noexcept;
 
 /// Where a creature that a stone carries comes out: the far stone's map position goes to a point in metres, and the
 /// point goes to a map position again, which can be one unit less. A villager comes out at the stone's map position.

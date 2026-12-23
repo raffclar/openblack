@@ -517,6 +517,10 @@ const particles::maths::ValueNoise& Noise()
 } // namespace
 
 FireSystem::FireSystem() = default;
+FireSystem::FireSystem(fire::FieldLifeRule fieldLife)
+    : _fieldLife(fieldLife)
+{
+}
 FireSystem::~FireSystem() = default;
 
 Fire* FireSystem::FindOrCreate(entt::entity object, std::optional<PlayerNames> player, entt::entity source)
@@ -1196,7 +1200,7 @@ void FireSystem::Process(entt::entity object)
 			    fire.state.temperature > 0.0f
 			        ? std::optional(guidance::TownAttackVoice {.fire = true, .attacker = guidance::Attacker::Other})
 			        : std::nullopt;
-			// A field loses food to the burn and keeps its full life. Anything else loses life.
+			// A field loses food to the burn. In the base game, it keeps its full life. Anything else loses life.
 			float life = 1.0f;
 			if (!field)
 			{
@@ -1204,7 +1208,7 @@ void FireSystem::Process(entt::entity object)
 			}
 			else if (Locator::fieldSystem::has_value())
 			{
-				Locator::fieldSystem::value().BurnFood(object, outcome.damage);
+				life = fire::FieldLife(_fieldLife, Locator::fieldSystem::value().BurnFood(object, outcome.damage));
 			}
 			// Burning a town's people, buildings or stores is an attack on the town by whoever lit the fire, by nobody's
 			// when no one did

@@ -367,7 +367,8 @@ map_coords::MapCoords NearestMapPointOf(entt::entity forest, const map_coords::M
 
 } // namespace
 
-ForestSystem::ForestSystem()
+ForestSystem::ForestSystem(big_forest::PineSpotRule pineSpotRule)
+    : _pineSpotRule(pineSpotRule)
 {
 	if (Locator::entitiesRegistry::has_value())
 	{
@@ -1253,13 +1254,18 @@ std::optional<entt::entity> ForestSystem::PlantPineAround(entt::entity bigForest
 		{
 			continue;
 		}
-		// Anything in the spot's cell standing near enough keeps the pine away. The distance is between the two map
-		// positions, in the map's units
-		const auto inCell = map.GetAllInCell(map_coords::Cell(spot));
-		const bool blocked = std::ranges::any_of(inCell, [&registry, &spot](entt::entity thing) {
-			return registry.AllOf<Transform>(thing) && big_forest::BlocksPine(spot, ecs::thing_map_place::Of(registry, thing),
-			                                                                  object_measures::TwoDRadius(registry, thing));
-		});
+		// In the base game, a thing in the spot's cell that stands near enough keeps the pine away. The distance is between
+		// the two map positions, in the map's units. In Creature Isle, the test for each new tree decides.
+		const auto blockedByClearance = [&registry, &map, &spot] {
+			const auto inCell = map.GetAllInCell(map_coords::Cell(spot));
+			return std::ranges::any_of(inCell, [&registry, &spot](entt::entity thing) {
+				return registry.AllOf<Transform>(thing) &&
+				       big_forest::BlocksPine(spot, ecs::thing_map_place::Of(registry, thing),
+				                              object_measures::TwoDRadius(registry, thing));
+			});
+		};
+		const bool blocked =
+		    _pineSpotRule == big_forest::PineSpotRule::FixedOutline ? !FreeForAddedTree(spot) : blockedByClearance();
 		if (blocked)
 		{
 			continue;

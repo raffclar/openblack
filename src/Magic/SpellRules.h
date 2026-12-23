@@ -62,6 +62,9 @@ struct SpellCastData
 	float duration {-1.0f};
 	/// How many objects (such as trees) it may still make, -1 for no limit
 	int maxObjectsToCreate {-1};
+	/// The living near the miracle react to its events, as its table says. In Creature Isle, a script cast can set this
+	/// to false. Every other cast keeps true.
+	bool reactsToEvents {true};
 };
 
 /// What a miracle cast from a seed in the hand starts with: its effect's prayer power and the player's timer, both

@@ -332,3 +332,14 @@ TEST(AnimalRules, AKilledAnimalFallsAndLiesInItsKindsClips)
 	EXPECT_FALSE(animals::DyingClip(AnimalInfo::Goat).has_value());
 	EXPECT_EQ(animals::k_TurnsToDieOver, 600);
 }
+
+TEST(FlockMiracleRules, InCreatureIsleAGroundFlockThatIsGoneGetsNoMoreAnimals)
+{
+	const auto base = flock::LostFlockRuleOf(edition::Edition::Base);
+	EXPECT_TRUE(flock::MakesMore(base, true, false));
+	EXPECT_TRUE(flock::MakesMore(base, false, false));
+	const auto isle = flock::LostFlockRuleOf(edition::Edition::CreatureIsle);
+	EXPECT_FALSE(flock::MakesMore(isle, true, false));
+	EXPECT_TRUE(flock::MakesMore(isle, true, true));
+	EXPECT_TRUE(flock::MakesMore(isle, false, false));
+}

@@ -243,3 +243,27 @@ glm::vec3 flock::EatingPosition(glm::vec3 prey, glm::vec3 wolf, float scale)
 	}
 	return wolf + (towards - way);
 }
+
+flock::LostFlockRule flock::LostFlockRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return LostFlockRule::KeepsMaking;
+	case edition::Edition::CreatureIsle:
+		return LostFlockRule::GroundStops;
+	}
+	return LostFlockRule::KeepsMaking;
+}
+
+bool flock::MakesMore(LostFlockRule rule, bool ground, bool flockExists) noexcept
+{
+	switch (rule)
+	{
+	case LostFlockRule::KeepsMaking:
+		return true;
+	case LostFlockRule::GroundStops:
+		return !ground || flockExists;
+	}
+	return true;
+}

@@ -31,10 +31,11 @@ namespace openblack::ecs::systems
 class FireflySystem final: public FireflySystemInterface
 {
 public:
-	/// The fireflies of the game's land
-	FireflySystem();
+	/// The fireflies of the game's land, sent out and home by the rule of the game
+	explicit FireflySystem(fireflies::NightRule nightRule = fireflies::NightRule::EveningAndMorning);
 	/// The fireflies of a world of their own, as tests give it
-	explicit FireflySystem(std::unique_ptr<fireflies::FireflyWorldInterface> world);
+	explicit FireflySystem(std::unique_ptr<fireflies::FireflyWorldInterface> world,
+	                       fireflies::NightRule nightRule = fireflies::NightRule::EveningAndMorning);
 	~FireflySystem() override;
 
 	entt::entity Create(const map_coords::MapCoords& spot) override;
@@ -78,6 +79,8 @@ private:
 	void OnFireflyGone(entt::registry& registry, entt::entity entity);
 
 	std::unique_ptr<fireflies::FireflyWorldInterface> _world;
+	/// The rule that sends the fireflies out and home
+	fireflies::NightRule _nightRule {fireflies::NightRule::EveningAndMorning};
 	/// The fireflies, the first in line at the front: new ones join at the front, and those sent go to the back
 	std::vector<entt::entity> _order;
 	/// The land's trees, and its things that stand over several cells, oldest first

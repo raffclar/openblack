@@ -103,3 +103,9 @@ TEST(BigForestRules, APineMeasuresItsClearanceBetweenMapPositions)
 		          big_forest::BlocksPine(gutils::GetDistanceInMetres(spot, thing), radius));
 	}
 }
+
+TEST(BigForestRules, EachGameHasItsOwnTestOfThePineSpot)
+{
+	EXPECT_EQ(big_forest::PineSpotRuleOf(edition::Edition::Base), big_forest::PineSpotRule::Clearance);
+	EXPECT_EQ(big_forest::PineSpotRuleOf(edition::Edition::CreatureIsle), big_forest::PineSpotRule::FixedOutline);
+}

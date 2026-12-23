@@ -10,6 +10,7 @@
 #pragma once
 
 #include "FlockMiracleInterface.h"
+#include "FlockMiracleRules.h"
 
 namespace openblack::magic
 {
@@ -18,6 +19,11 @@ namespace openblack::magic
 class FlockMiracle final: public FlockMiracleInterface
 {
 public:
+	explicit FlockMiracle(flock::LostFlockRule lostFlock = flock::LostFlockRule::KeepsMaking)
+	    : _lostFlock(lostFlock)
+	{
+	}
+
 	[[nodiscard]] ParticleType ParticleTypeOf(const ecs::components::Spell& spell) const override;
 	void Start(SpellServicesInterface& services, ecs::components::Spell& spell) override;
 	void Resume(SpellServicesInterface& services, ecs::components::Spell& spell,
@@ -32,6 +38,8 @@ private:
 	void Emit(SpellServicesInterface& services, ecs::components::Spell& spell);
 	/// An animal that flew or ran into a shield strikes it; if the shield holds, the animal fades
 	void CheckShields(SpellServicesInterface& services, ecs::components::Spell& spell);
+
+	flock::LostFlockRule _lostFlock;
 };
 
 } // namespace openblack::magic

@@ -878,12 +878,16 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::artefactSystem::emplace<ArtefactSystem>();
 	Locator::heartbeatSystem::emplace<HeartbeatSystem>();
 	Locator::gameEndSystem::emplace<GameEndSystem>();
-	Locator::fieldSystem::emplace<FieldSystem>();
+	// Each game has its own rule about the fields that can grow their crop
+	Locator::fieldSystem::emplace<FieldSystem>(field_crop::WorkRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::fishFarmSystem::emplace<FishFarmSystem>();
 	Locator::workshopSystem::emplace<WorkshopSystem>();
-	// Each game has its own rule for whether an animal has played what a script gave it
-	Locator::animalSystem::emplace<AnimalSystem>(animals::script_play::PlayedRuleOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Each game has its own rule for whether an animal has played what a script gave it, and for the needs of an animal
+	// that a script controls
+	const auto animalEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::animalSystem::emplace<AnimalSystem>(animals::script_play::PlayedRuleOf(animalEdition),
+	                                             animals::script_play::NeedsRuleOf(animalEdition));
 	Locator::snowSystem::emplace<SnowSystem>();
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
 	// Creature Isle has its own agenda for the help to build a house, and for the actions that plan a building
@@ -962,7 +966,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	});
 	Locator::reactionSystem::emplace<ReactionSystem>(creature_reaction::LookOverRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	Locator::teleportSystem::emplace<TeleportSystem>();
+	// Each game has its own test of a villager that the hand drops onto a teleport stone
+	Locator::teleportSystem::emplace<TeleportSystem>(magic::teleport::DropRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::vortexSystem::emplace<VortexSystem>();
 	Locator::fixedOutlineSystem::emplace<FixedOutlineSystem>();
 	Locator::creatureFizzSystem::emplace<CreatureFizzSystem>();
@@ -993,17 +999,25 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	});
 	Locator::tornadoSystem::emplace<TornadoSystem>();
 	Locator::magicShieldSystem::emplace<MagicShieldSystem>();
-	Locator::forestSystem::emplace<ForestSystem>();
-	Locator::fireflySystem::emplace<FireflySystem>();
+	// Each game has its own test of the spot where a shrinking big forest plants a pine
+	Locator::forestSystem::emplace<ForestSystem>(big_forest::PineSpotRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Each game has its own rule for when the fireflies go out and home
+	Locator::fireflySystem::emplace<FireflySystem>(fireflies::NightRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::gestureSystem::emplace<GestureSystem>();
 	// The miracles take the gestures the gesture system recognises; the system stays the owner
 	Locator::gestureEvents::reset(static_cast<GestureEventsInterface*>(&Locator::gestureSystem::value()),
 	                              [](GestureEventsInterface* /*unowned*/) {});
-	Locator::magicSystem::emplace<MagicSystem>();
+	// Each game has its own rule about a flock miracle that lost its flock
+	Locator::magicSystem::emplace<MagicSystem>(magic::flock::LostFlockRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::miracleFxSystem::emplace<MiracleFxSystem>();
 	EmplaceChat(profiles.developer);
 	EmplaceGatheringBox(profiles.developer);
-	Locator::fireSystem::emplace<ecs::systems::FireSystem>();
+	// Each game has its own rule about the life of a burning field
+	Locator::fireSystem::emplace<ecs::systems::FireSystem>(
+	    fire::FieldLifeRuleOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::explosionSystem::emplace<ecs::systems::ExplosionSystem>();
 	Locator::rewardSystem::emplace<ecs::systems::RewardSystem>();
 	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>(ecs::script_objects::PlacesOf(

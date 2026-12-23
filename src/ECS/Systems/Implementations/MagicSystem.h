@@ -148,6 +148,8 @@ class MagicSystem final: public MagicSystemInterface, private magic::SpellServic
 {
 public:
 	MagicSystem();
+	/// Each game has its own rule about a flock miracle that lost its flock
+	explicit MagicSystem(magic::flock::LostFlockRule lostFlock);
 	~MagicSystem() override;
 	MagicSystem(const MagicSystem&) = delete;
 	MagicSystem& operator=(const MagicSystem&) = delete;
@@ -303,6 +305,7 @@ private:
 	[[nodiscard]] components::Spell* FindSpell(entt::entity spell) override;
 	[[nodiscard]] float GameRandom(float max) override;
 	void ReactToSpell(components::Spell& spell, bool onCast) override;
+	[[nodiscard]] bool ReactsToEvents(const components::Spell& spell) const override;
 	void StartCastEffect(components::Spell& spell, ParticleType type, bool synced) override;
 	[[nodiscard]] magic::FlockMiracleInterface* Flocks() override { return &_flocks; }
 	entt::entity CreateTeleportStone(const components::Spell& spell) override;

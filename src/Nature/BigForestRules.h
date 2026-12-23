@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 
 /// How a big forest gives up its wood and its trees.
 ///
@@ -64,6 +65,19 @@ struct WoodTaken
 };
 /// Wood taken from a big forest of a life, holding wood at a size, of a kind with a wood
 [[nodiscard]] WoodTaken TakeWood(float life, float wood, float scale, uint32_t kindWood, uint32_t amount);
+
+/// How a shrinking big forest tests a spot for its pine
+enum class PineSpotRule : uint8_t
+{
+	/// The base game: something in the spot's cell that stands near enough keeps the pine away
+	Clearance,
+	/// Creature Isle: the spot takes the pine when no fixed outline of its cell is in the way, or when it is in the water.
+	/// This is the test for each new tree.
+	FixedOutline,
+};
+
+/// The rule of the game that the program plays
+[[nodiscard]] PineSpotRule PineSpotRuleOf(edition::Edition edition) noexcept;
 
 /// Whether something in a spot's cell, so far from the spot and of a radius, keeps a pine from being planted there
 [[nodiscard]] bool BlocksPine(float distance, float radius);
