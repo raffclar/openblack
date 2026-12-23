@@ -11,9 +11,11 @@
 
 #include <cstdint>
 
+#include <array>
 #include <functional>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -229,6 +231,8 @@ struct Thing
 	/// Creature Isle has this rule.
 	bool onlyHurls {false};
 	bool egg {false};
+	/// The creature kicks the thing around. Only Creature Isle has this rule.
+	bool kickable {false};
 };
 /// What the creature tries, in turn, until one is done: the first it can carry out is its order
 enum class Attempt : uint8_t
@@ -245,7 +249,35 @@ enum class Attempt : uint8_t
 	Look,
 	/// It throws what it carries at the thing, from where it stands
 	Hurl,
+	/// It kicks the thing around
+	KickBall,
 };
+/// What a creature kicks around when the player tells it to act on the thing
+struct KickRules
+{
+	/// It kicks a football
+	bool footballs {false};
+	/// It kicks the static things of these kinds
+	std::span<const MobileStaticInfo> statics;
+};
+/// In Creature Isle, a creature kicks the toy ball, the bowling ball and the ball of the trial of Yax
+inline constexpr std::array<MobileStaticInfo, 3> k_IsleKickedStatics {
+    MobileStaticInfo::ToyBall, MobileStaticInfo::ToyBowlingBall, static_cast<MobileStaticInfo>(74)};
+/// The rule of the game that the program plays. In the base game, a creature kicks nothing on an order. In Creature
+/// Isle, it kicks a football and the balls above.
+[[nodiscard]] constexpr KickRules KickRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.footballs = true, .statics = k_IsleKickedStatics};
+	}
+	return {};
+}
+/// Whether the creature kicks a thing around on an order: a football, or a static thing of a kind of the rules
+[[nodiscard]] bool KicksOnOrder(const KickRules& rules, bool football, std::optional<MobileStaticInfo> kind);
 /// The attempts an order on a thing makes, in order. None when the creature only throws what it carries, and the thing
 /// is not one to throw at: it then stops what it does and does nothing to the thing.
 [[nodiscard]] std::vector<Attempt> OnThing(const Thing& thing);
@@ -258,7 +290,7 @@ constexpr float k_FightReachHeights = 8.0f;
 [[nodiscard]] std::vector<creature_mind::Step> FightItself(uint32_t self);
 /// In the start of a fight, the other creature turns to face the creature that asked for this long
 constexpr float k_FightFaceSeconds = 0.1f;
-/// Answering an order on a fish farm, the creature doesn't nod
+/// Answering an order on a fish farm, the creature doesn't nod. It does not nod when it kicks a ball either.
 [[nodiscard]] bool Acknowledges(const std::vector<Attempt>& attempts);
 
 /// What an order does to what the creature does now, as it starts the plan of the order
@@ -300,8 +332,8 @@ struct GroundOrderRule
 /// already walks to a point in a forced plan, it does none of these. When it carries something, it stops and ends what
 /// its body does, but does not hurry.
 [[nodiscard]] Interruption OnGroundInterrupts(bool carrying, bool forcedWalkToPoint);
-/// An order on a thing. The creature hurries and ends what its body does, and its walk continues. Told to fish, it does
-/// not hurry, and its walk stops. Told to throw what it carries, it hurries and its walk stops.
+/// An order on a thing. The creature hurries and ends what its body does, and its walk continues. Told to fish or to kick
+/// a ball, it does not hurry, and its walk stops. Told to throw what it carries, it hurries and its walk stops.
 [[nodiscard]] Interruption OnThingInterrupts(const std::vector<Attempt>& attempts);
 /// The walk back into the area that the leash holds the creature in: it hurries and ends what its body does, and its
 /// walk continues
@@ -318,6 +350,7 @@ constexpr std::string_view k_LookAction = "ExamineByLooking";
 constexpr std::string_view k_FightAction = "Fight";
 constexpr std::string_view k_FishAction = "FishAndEat";
 constexpr std::string_view k_HurlAction = "HurlObjectInHand";
+constexpr std::string_view k_KickBallAction = "KickBallAround";
 
 /// The agendas of the orders, for the creature's mind to carry out.
 /// Walking to a point, looking at it as it goes, stopping within a distance; running instead, and waiting there some

@@ -24,6 +24,7 @@
 #include "Creature/CreatureBuildHelp.h"
 #include "Creature/CreatureCastAgenda.h"
 #include "Creature/CreatureDrink.h"
+#include "Creature/CreatureFireAgenda.h"
 #include "Creature/CreatureFriendAgendas.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreaturePlannedBuild.h"
@@ -448,6 +449,8 @@ enum class Build : uint8_t
 	BehaveStrangely,
 	/// An action whose agenda can never be made
 	Never,
+	/// Starting a fire at a thing, by the agenda of the edition (see creature_mind::StartFireBy)
+	StartFire,
 	/// Taking a living thing to the altar of the first worship site of its temple, and putting it down there
 	Sacrifice,
 	/// Stealing a thing and putting it down near the home of the creature
@@ -596,6 +599,8 @@ struct Situation
 	/// The stage of growing up of the creature
 	uint32_t stage {k_LeaveHomeStage};
 	glm::vec2 position {0.0f};
+	/// In Creature Isle, the place that a script gave with its last action. A kick to a place sends the thing there.
+	glm::vec2 actionPlace {0.0f};
 	/// Where the thing it uses is, and its radius on the ground
 	glm::vec2 instrumentPoint {0.0f};
 	float instrumentRadius {0.0f};
@@ -608,6 +613,8 @@ struct Situation
 	bool controlledByScript {false};
 	/// The agenda of the edition for the help to build a house
 	creature_build_help::Agenda buildHelp {creature_build_help::Agenda::None};
+	/// The agenda of the edition for the action that starts a fire
+	creature_mind::StartFireAgenda startFire {creature_mind::StartFireAgenda::None};
 	/// The agenda of the edition for the actions that plan a building, and whether what the plan is about is a town
 	creature_planned_build::Agenda plannedBuild {creature_planned_build::Agenda::None};
 	bool activityIsTown {false};

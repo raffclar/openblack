@@ -892,13 +892,13 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::snowSystem::emplace<SnowSystem>();
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
 	// Creature Isle has its own agenda for the help to build a house, its own rule for the actions that plan a building,
-	// and its own rule for the fight miracles that the hand waits for
+	// its own rule for the fight miracles that the hand waits for, and its own agenda for the action that starts a fire
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
 	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition),
-	    creature_spell_casting::FightGestureRuleOf(mindEdition));
+	    creature_spell_casting::FightGestureRuleOf(mindEdition), creature_mind::StartFireAgendaOf(mindEdition));
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
