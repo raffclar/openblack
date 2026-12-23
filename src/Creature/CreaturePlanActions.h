@@ -599,6 +599,8 @@ struct Situation
 	/// The stage of growing up of the creature
 	uint32_t stage {k_LeaveHomeStage};
 	glm::vec2 position {0.0f};
+	/// In Creature Isle, the place that a script gave with its last action. A kick to a place sends the thing there.
+	glm::vec2 actionPlace {0.0f};
 	/// Where the thing it uses is, and its radius on the ground
 	glm::vec2 instrumentPoint {0.0f};
 	float instrumentRadius {0.0f};

@@ -662,6 +662,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetCameraAutoTrack = 508;
 		    constexpr uint32_t k_SetCannonStrength = 477;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
+		    constexpr uint32_t k_DoActionAtPos = 480;
 		    constexpr uint32_t k_SetOnFire = 168;
 		    constexpr uint32_t k_PlaySpiritAnimInWorld = 502;
 		    switch (number)
@@ -827,6 +828,8 @@ void CHLApi::UseIsleFunctions()
 			    return SetCannonStrength;
 		    case k_SetObjectLightbulb:
 			    return SetObjectLightbulb;
+		    case k_DoActionAtPos:
+			    return DoActionAtPos;
 		    case k_SetOnFire:
 			    return SetOnFireOfIsle;
 		    default:

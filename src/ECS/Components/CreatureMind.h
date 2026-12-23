@@ -270,6 +270,9 @@ struct CreatureMindState
 	std::optional<uint32_t> clearingWaySerial;
 	/// Where the creature walks on to after it clears a thing out of its way
 	glm::vec2 walkOnTo {0.0f};
+	/// In Creature Isle, the place that a script gives with an action, as a map position made into metres. A kick to a
+	/// place sends the thing there. The place stays until the next script gives one. It is the land's corner until then.
+	glm::vec2 actionPlace {0.0f};
 	/// The cast that waits for the end of a reaction to a nasty miracle on the leash: the thing to cast at and the
 	/// miracle
 	struct LeashCast

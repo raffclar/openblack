@@ -249,6 +249,7 @@ void CreatureMindSystem::Situate(entt::entity creature, creature_plan_actions::S
 	if (const auto* mind = registry.TryGet<const CreatureMindState>(creature); mind != nullptr)
 	{
 		situation.stage = mind->developmentPhase;
+		situation.actionPlace = mind->actionPlace;
 	}
 	// Every agenda that faces the player can be made: also when a plan starts again after a hold, or is forced
 	if (const auto camera = openblack::ecs::ReportedCreatureCamera(creature))

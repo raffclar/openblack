@@ -1441,8 +1441,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::Kick:
 		return creature_mind::KickThing(*object);
 	case Build::KickToPlace:
-		// The order of a script to act on a thing gives no place, and the place is then the corner of the map
-		return creature_mind::KickThingTo(*object, glm::vec2(0.0f));
+		// The place is the last place that a script gave the creature. An order with no place keeps the place from before.
+		return creature_mind::KickThingTo(*object, situation.actionPlace);
 	case Build::ShowHate:
 		return creature_mind::ShowCreatureYouHateHim(*object, situation.height, situation.thingHeight, random);
 	case Build::SitDown:

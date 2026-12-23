@@ -814,6 +814,35 @@ void SetObjectLightbulb() // Creature Isle 500 SET_OBJECT_LIGHTBULB
 	Locator::creatureMindSystem::value().ShowLightbulb(object, value);
 }
 
+void DoActionAtPos() // Creature Isle 480 DO_ACTION_AT_POS
+{
+	// In Creature Isle, a script forces an action on a creature as CREATURE_DO_ACTION does, with nothing to use, and gives
+	// a place for the action. The place is on the top of the stack, then the thing, the action and the creature. The
+	// game does nothing for a thing that is not a creature.
+	const auto place = PopVec();
+	const auto target = PopObject();
+	const auto action = Pop().intVal;
+	const auto creature = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	if (creature == entt::null || !registry.Valid(creature))
+	{
+		ScriptMessage("No creature for script");
+		return;
+	}
+	// The game does not test the thing. openblack does nothing when there is no thing.
+	if (!registry.AllOf<ecs::components::Creature>(creature) || target == entt::null || !registry.Valid(target))
+	{
+		return;
+	}
+	if (!Locator::creatureMindSystem::has_value() || action < 0 ||
+	    !Locator::creatureMindSystem::value().ScriptDoActionAtPlace(creature, static_cast<uint32_t>(action), target,
+	                                                                glm::vec2(place.x, place.z)))
+	{
+		// An action that the creatures of openblack cannot do yet
+		NotImplemented(action);
+	}
+}
+
 void CreatureSetRightHandOnly() // Creature Isle 512 CREATURE_SET_RIGHT_HAND_ONLY
 {
 	// The creature is on the top of the stack, then the switch. The game does nothing for a thing that is not a creature.

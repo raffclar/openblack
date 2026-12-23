@@ -493,6 +493,14 @@ public:
 	{
 		return false;
 	}
+	/// In Creature Isle, a script forces an action on the creature as above, done to a thing with nothing to use. It also
+	/// gives a place on the ground for the action, which the creature keeps: a kick to a place sends the thing there.
+	/// Returns whether the action could be carried out.
+	virtual bool ScriptDoActionAtPlace(entt::entity /*creature*/, uint32_t /*action*/, entt::entity /*target*/,
+	                                   glm::vec2 /*place*/)
+	{
+		return false;
+	}
 	/// The god of the creature gives it an order, as the hand of a computer god does. The creature comes across the
 	/// thing and what the thing belongs to, a desire that was made dominant ends, and the creature does the action of
 	/// the game's table (by its row) to the thing for its desire to obey. The plan is forced and counts for that desire

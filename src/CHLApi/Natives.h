@@ -526,6 +526,7 @@ void GetCreatureKnowsAction();
 void GetCreatureCurrentAction();
 void GetCreatureSpellSkill();
 void SetObjectLightbulb();
+void DoActionAtPos();
 void MouseDown();
 void GetMouseAcross();
 void GetMouseDown();

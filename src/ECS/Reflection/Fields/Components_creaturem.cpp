@@ -162,6 +162,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturem(entt::meta_
 	    .Field<&components::CreatureMindState::observedDeed>("observedDeed")
 	    .Field<&components::CreatureMindState::clearingWaySerial>("clearingWaySerial")
 	    .Field<&components::CreatureMindState::walkOnTo>("walkOnTo")
+	    .Field<&components::CreatureMindState::actionPlace>("actionPlace")
 	    .Field<&components::CreatureMindState::leashCast>("leashCast")
 	    .Field<&components::CreatureMindState::feedSiteFlag>("feedSiteFlag");
 	Reflect<components::CreatureMouth>(context)
