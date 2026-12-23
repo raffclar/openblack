@@ -1365,3 +1365,107 @@ TEST(CreatureMindFile, TheRivalGodsCreaturesComeFromOneMind)
 	EXPECT_LE(*body->alignment, 1.0f);
 	EXPECT_EQ(Write(mind), *khazar);
 }
+
+namespace
+{
+/// A new Creature Isle mind: 337 opinions, 6 skills and 44 miracles
+creature_mind_model::Learnt FreshIsleMind(const creature_desires::Desires& desires)
+{
+	creature_watching::Knowledge knowledge;
+	knowledge.skillsSeen.assign(6, {});
+	knowledge.miraclesSeen.assign(44, {});
+	knowledge.skillsKnown.assign(6, false);
+	knowledge.miraclesKnown.assign(44, false);
+	return creature_mind_model::Fresh(desires, std::vector<float>(337, 0.0f), knowledge);
+}
+} // namespace
+
+TEST(CreatureMindFile, ANewCreatureIsleCreatureWritesVersion50WithTheValuesOfANewCreature)
+{
+	const creature_desires::Desires desires;
+	const auto learnt = FreshIsleMind(desires);
+	auto file = creature_mind_model::ToFile(desires, learnt, 2, 0.0f, 0, 3);
+	creature_mind_model::ToIsleFile(file, {});
+	const auto bytes = Write(file);
+	MindFileData read;
+	ASSERT_EQ(Read(bytes, read, MindNames::Always, k_IsleLimits), MindResult::Success);
+	EXPECT_EQ(read.version, k_IsleVersion);
+	EXPECT_EQ(read.opinions->size(), 337u);
+	ASSERT_EQ(read.actionsSeen.size(), 6u);
+	EXPECT_TRUE(std::ranges::all_of(read.actionsSeen, [](const auto& seen) { return seen.third == 1u; }));
+	EXPECT_EQ(read.miraclesSeen.size(), 44u);
+	ASSERT_TRUE(read.learningCounts.has_value());
+	EXPECT_EQ(read.learningCounts->size(), 46u);
+	EXPECT_EQ(read.tattooBits, uint8_t {0});
+	EXPECT_EQ(read.unknown5, (std::array<int32_t, 2> {0, -1}));
+	EXPECT_EQ(read.follow, 0u);
+	EXPECT_EQ(read.homeDistance, 0.0f);
+	EXPECT_EQ(read.spellsOn, (std::array<uint32_t, 2> {0, 0}));
+	EXPECT_EQ(read.navigation, 1u);
+	EXPECT_EQ(read.canDrop, 1u);
+	EXPECT_EQ(read.unknown6, 0u);
+	EXPECT_EQ(read.tattooBitsAgain, uint8_t {0});
+	EXPECT_EQ(read.rightHandOnly, 0u);
+	EXPECT_EQ(read.unknown7, 0u);
+	EXPECT_EQ(read.unknown8, 0u);
+	EXPECT_EQ(read.unknown9, 1.0f);
+	EXPECT_TRUE(read.trailing.empty());
+	// The base game refuses the file
+	MindFileData base;
+	EXPECT_EQ(Read(bytes, base), MindResult::ErrUnsupportedVersion);
+}
+
+TEST(CreatureMindFile, ACreatureIsleFileKeepsTheValuesOfTheLiveCreature)
+{
+	const creature_desires::Desires desires;
+	const auto learnt = FreshIsleMind(desires);
+	auto file = creature_mind_model::ToFile(desires, learnt, 13, 0.0f, 0, 3);
+	file.tattooBits = 0x80;
+	file.unknown7 = 4321;
+	creature_mind_model::ToIsleFile(file, {.lessonsOpen = {true, false, true, true, false, true},
+	                                       .tyke = true,
+	                                       .masterPlace = 2,
+	                                       .follow = true,
+	                                       .homeDistance = 40.0f,
+	                                       .antiSpell = true,
+	                                       .fast = false,
+	                                       .navigation = false,
+	                                       .canDrop = false,
+	                                       .dumb = true,
+	                                       .rightHandOnly = true,
+	                                       .life = 0.25f});
+	MindFileData read;
+	ASSERT_EQ(Read(Write(file), read, MindNames::Always, k_IsleLimits), MindResult::Success);
+	ASSERT_EQ(read.actionsSeen.size(), 6u);
+	EXPECT_EQ(read.actionsSeen[1].third, 0u);
+	EXPECT_EQ(read.actionsSeen[4].third, 0u);
+	EXPECT_EQ(read.actionsSeen[5].third, 1u);
+	// The tattoo bits byte is written two times, and the turn of the last Fast on itself stays as the file had it
+	EXPECT_EQ(read.tattooBits, uint8_t {0x80});
+	EXPECT_EQ(read.tattooBitsAgain, uint8_t {0x80});
+	EXPECT_EQ(read.unknown7, 4321u);
+	EXPECT_EQ(read.unknown5, (std::array<int32_t, 2> {1, 2}));
+	EXPECT_EQ(read.follow, 1u);
+	EXPECT_EQ(read.homeDistance, 40.0f);
+	EXPECT_EQ(read.spellsOn, (std::array<uint32_t, 2> {1, 0}));
+	EXPECT_EQ(read.navigation, 0u);
+	EXPECT_EQ(read.canDrop, 0u);
+	EXPECT_EQ(read.unknown6, 1u);
+	EXPECT_EQ(read.unknown8, 1u);
+	EXPECT_EQ(read.rightHandOnly, 1u);
+	EXPECT_EQ(read.unknown9, 0.25f);
+	// A second save of the same file gives the same bytes
+	auto again = read;
+	creature_mind_model::ToIsleFile(again, {.lessonsOpen = {true, false, true, true, false, true},
+	                                        .tyke = true,
+	                                        .masterPlace = 2,
+	                                        .follow = true,
+	                                        .homeDistance = 40.0f,
+	                                        .antiSpell = true,
+	                                        .navigation = false,
+	                                        .canDrop = false,
+	                                        .dumb = true,
+	                                        .rightHandOnly = true,
+	                                        .life = 0.25f});
+	EXPECT_EQ(Write(again), Write(read));
+}
