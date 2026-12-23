@@ -361,6 +361,31 @@ TEST(PlayerProfiles, CreatureIsleListsTheProfilesOfTheBaseGameWithItsOwn)
 	EXPECT_TRUE(Join({}, {}).profiles.current.empty());
 }
 
+TEST(PlayerProfiles, CreatureIsleListsTheProfilesOfTheBaseGameFirst)
+{
+	Profiles isle;
+	Add(isle, u"Adam", u"", "C1.erc", 2);
+	Add(isle, u"zoe", u"", "C2.erc", 2);
+	Profiles base;
+	Add(base, u"Matt", u"", "C3.erc", 0);
+	Add(base, u"Zoe", u"", "C4.erc", 0);
+	Add(base, u"bob", u"", "C5.erc", 0);
+	// The profiles of the base game come first, by name, then the profiles of Creature Isle only
+	auto joined = Join(isle, base);
+	ASSERT_EQ(joined.profiles.profiles.size(), 4u);
+	EXPECT_EQ(joined.profiles.profiles[0].name, "bob");
+	EXPECT_EQ(joined.profiles.profiles[1].name, "Matt");
+	EXPECT_EQ(joined.profiles.profiles[2].creatureFile, "C2.erc");
+	EXPECT_EQ(joined.profiles.profiles[3].name, "Adam");
+	// A new profile of Creature Isle goes with the profiles of Creature Isle only
+	Add(joined.profiles, u"Carl", u"", "C6.erc", 1);
+	ListOtherFirst(joined.profiles, joined.otherNames);
+	ASSERT_EQ(joined.profiles.profiles.size(), 5u);
+	EXPECT_EQ(joined.profiles.profiles[2].creatureFile, "C2.erc");
+	EXPECT_EQ(joined.profiles.profiles[3].name, "Adam");
+	EXPECT_EQ(joined.profiles.profiles[4].name, "Carl");
+}
+
 TEST(PlayerProfileSystem, AFirstStartHasNoProfileUntilOneIsMade)
 {
 	const ProfilesFolder folder("player_profiles_made");

@@ -680,6 +680,11 @@ std::vector<uint8_t> ScriptObjectsSystem::SaveTable() const
 	return _table.ToBytes();
 }
 
+bool ScriptObjectsSystem::TableFits(std::span<const uint8_t> bytes) const
+{
+	return _table.Fits(bytes);
+}
+
 bool ScriptObjectsSystem::LoadTable(std::span<const uint8_t> bytes)
 {
 	return _table.FromBytes(bytes);

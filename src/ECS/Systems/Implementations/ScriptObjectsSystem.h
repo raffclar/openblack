@@ -44,6 +44,7 @@ public:
 	[[nodiscard]] std::vector<ScriptObjectPlace> Places() const override;
 	[[nodiscard]] uint32_t TimesFull() const override { return _timesFull; }
 	[[nodiscard]] std::vector<uint8_t> SaveTable() const override;
+	[[nodiscard]] bool TableFits(std::span<const uint8_t> bytes) const override;
 	bool LoadTable(std::span<const uint8_t> bytes) override;
 	void PutSavedTable(const script_objects::Table& table, std::span<const ScriptHold> holds,
 	                   const std::function<bool(entt::entity)>& kept) override;

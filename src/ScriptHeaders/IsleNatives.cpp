@@ -82,7 +82,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "INFLUENCE_POSITION", .arguments = 6, .results = 1, .baseNumber = 61, .rule = Rule::Base},            // 058
     {.name = "GET_INFLUENCE", .arguments = 5, .results = 1, .baseNumber = 62, .rule = Rule::Base},                 // 059
     {.name = "SET_INTERFACE_INTERACTION", .arguments = 1, .results = 0, .baseNumber = 63, .rule = Rule::Base},     // 060
-    {.name = "PLAYED", .arguments = 1, .results = 1, .baseNumber = 64, .rule = Rule::Base},                        // 061
+    {.name = "PLAYED", .arguments = 1, .results = 1, .baseNumber = 64, .rule = Rule::Changed},                     // 061
     {.name = "RANDOM_ULONG", .arguments = 2, .results = 1, .baseNumber = 65, .rule = Rule::Base},                  // 062
     {.name = "SET_GAMESPEED", .arguments = 1, .results = 0, .baseNumber = 66, .rule = Rule::Base},                 // 063
     {.name = "CALL_IN_NEAR", .arguments = 8, .results = 1, .baseNumber = 67, .rule = Rule::Base},                  // 064

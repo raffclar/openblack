@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <system_error>
 #include <tuple>
 #include <utility>
@@ -32,6 +33,7 @@
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureSkin.h"
 #include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/CreatureBodyFile.h"
 #include "ECS/CreatureMindLimitsRule.h"
 #include "ECS/CreatureOwnValueRule.h"
@@ -150,6 +152,22 @@ void CreatureCarryOverSystem::KeepPlayersCreature()
 	if (const auto creature = NetworkLand() ? _brought : PlayersCreature(); creature.has_value())
 	{
 		KeepCreature(*creature);
+		// In Creature Isle, the first tyke that a script gave to the player's creature is written to the tyke file
+		if (NetworkLand())
+		{
+			return;
+		}
+		std::optional<std::pair<uint32_t, entt::entity>> first;
+		Locator::entitiesRegistry::value().Each<const TykeMaster>([&](entt::entity tyke, const TykeMaster& link) {
+			if (link.master == *creature && (!first.has_value() || link.order < first->first))
+			{
+				first = std::pair {link.order, tyke};
+			}
+		});
+		if (first.has_value())
+		{
+			WriteTyke(first->second);
+		}
 	}
 }
 
@@ -369,6 +387,35 @@ std::optional<entt::entity> CreatureCarryOverSystem::LoadPlayersCreature(glm::ve
 	return creature;
 }
 
+void CreatureCarryOverSystem::WriteTyke(entt::entity tyke) const
+{
+	const auto kept = Files();
+	auto file = FileOf(Locator::entitiesRegistry::value(), tyke);
+	if (!kept.has_value() || !file.has_value())
+	{
+		return;
+	}
+	if (_writer == nullptr)
+	{
+		_writer = std::make_unique<ecs::save_files::BackgroundWriter>();
+	}
+	// Only the mind of the tyke is written. It has no physique file.
+	_writer->Queue(player_profiles::PathForLog(kept->tyke), [folder = *_folder, path = kept->tyke, mind = std::move(*file)] {
+		std::error_code error;
+		std::filesystem::create_directories(folder, error);
+		const auto written = creaturemind::WriteFile(path, mind);
+		if (written != creaturemind::MindResult::Success)
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The tyke could not be written to {}: {}",
+			                   player_profiles::PathForLog(path), creaturemind::ResultToStr(written));
+			return false;
+		}
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Wrote the tyke of the player's creature to {}",
+		                   player_profiles::PathForLog(path));
+		return true;
+	});
+}
+
 void CreatureCarryOverSystem::SaveAsTheyLive()
 {
 	std::vector<entt::entity> creatures;
@@ -401,8 +448,16 @@ void CreatureCarryOverSystem::SaveAsItLives(entt::entity entity)
 	}
 	else
 	{
-		if (!registry.Valid(entity) || !registry.AllOf<Creature, CreatureNeeds>(entity) ||
-		    registry.Get<const Creature>(entity).owner != OwnPlayer())
+		if (!registry.Valid(entity) || !registry.AllOf<Creature, CreatureNeeds>(entity))
+		{
+			return;
+		}
+		// In Creature Isle, a tyke of the player's creature is written to the tyke file of the player
+		const auto* link = registry.TryGet<const TykeMaster>(entity);
+		const bool playersTyke = registry.AllOf<Tyke>(entity) && link != nullptr && registry.Valid(link->master) &&
+		                         registry.AllOf<Creature>(link->master) &&
+		                         registry.Get<const Creature>(link->master).owner == OwnPlayer();
+		if (!playersTyke && registry.Get<const Creature>(entity).owner != OwnPlayer())
 		{
 			return;
 		}
@@ -417,6 +472,11 @@ void CreatureCarryOverSystem::SaveAsItLives(entt::entity entity)
 		save->turnsSeen = turns;
 		if (!due)
 		{
+			return;
+		}
+		if (playersTyke)
+		{
+			WriteTyke(entity);
 			return;
 		}
 	}

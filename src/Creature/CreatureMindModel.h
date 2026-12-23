@@ -172,6 +172,55 @@ void DrawAsSourcesAreRead(const creaturemind::MindFileData& file,
                                                 uint32_t developmentPhase, float attitudeToPlayer, uint32_t turnsLookedAt,
                                                 uint32_t speciesRow);
 
+/// In Creature Isle, the values of the live creature that a mind file of version 50 keeps after the fields of the base
+/// game. A new creature has the values that each member starts with.
+struct IsleMindValues
+{
+	/// For each ordinary skill, in the order of the game's table, whether a script lets the creature learn it by watching
+	creature_watching::LessonsOpen lessonsOpen {creature_watching::k_AllLessonsOpen};
+	/// Whether the creature is a tyke, and the place of its master in the list of creatures. The place is -1 when the
+	/// creature has no master.
+	bool tyke {false};
+	int32_t masterPlace {-1};
+	/// Whether the tyke follows its master, and the largest distance from its home
+	bool follow {false};
+	float homeDistance {0.0f};
+	/// Whether the Anti-Spell and the Fast miracles are on the creature
+	bool antiSpell {false};
+	bool fast {false};
+	/// Whether the route of the creature goes round the things on the land
+	bool navigation {true};
+	/// Whether the creature can drop what it holds
+	bool canDrop {true};
+	/// Whether a script made the creature as a dumb creature
+	bool dumb {false};
+	/// Whether the creature uses only its right hand
+	bool rightHandOnly {false};
+	/// The life of the creature, 0 to 1
+	float life {1.0f};
+};
+
+/// Makes the file a Creature Isle file of version 50, as the original Creature Isle writes it. The fields that
+/// openblack does not keep in the creature stay as the file had them, or get the value of a new creature:
+/// - the tattoo bits byte is 0;
+/// - the game turn when the creature last cast the Fast miracle on itself is 0;
+/// - the new learning row is 0.
+void ToIsleFile(creaturemind::MindFileData& file, const IsleMindValues& values);
+
+/// In Creature Isle, the link values that a mind file gives to the creature that loads it. A value that the version of
+/// the file does not have is empty.
+struct IsleLinkValues
+{
+	std::optional<bool> tyke;
+	std::optional<int32_t> masterPlace;
+	std::optional<bool> follow;
+	std::optional<float> homeDistance;
+};
+
+/// The link values of the file, as the reader of the original Creature Isle takes them. A file of version 33 to 39 gives
+/// the values of a new creature: not a tyke, and no master place.
+[[nodiscard]] IsleLinkValues IsleLinkOf(const creaturemind::MindFileData& file);
+
 /// The name that the game writes as the maker of a mind file when no human player at this computer owns the creature
 inline constexpr std::string_view k_NoPlayerFile = "Graeme";
 
