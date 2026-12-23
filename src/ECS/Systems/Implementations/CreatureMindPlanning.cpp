@@ -107,6 +107,7 @@
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DeadTree.h"
+#include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
@@ -1059,6 +1060,17 @@ AgendaAreaOf(const ecs::Registry& registry, entt::entity creature, std::string_v
 		return std::nullopt;
 	}
 	const bool leashed = leashes->worn.has_value();
+	// In Creature Isle, a tyke with a home also keeps within its largest distance from that home. A tyke with no
+	// distance has the distance of a new creature, 0.
+	std::optional<creature_leash::AgendaArea::TykeHome> tykeHome;
+	if (registry.AllOf<Tyke>(creature) && leashes->home.has_value())
+	{
+		const auto* largest = registry.TryGet<const DistanceFromHome>(creature);
+		tykeHome = creature_leash::AgendaArea::TykeHome {
+		    .home = leashes->homeOnMap.has_value() ? map_coords::ToMetres(*leashes->homeOnMap) : glm::xz(*leashes->home),
+		    .largest = largest != nullptr ? largest->distance : 0.0f,
+		};
+	}
 	const creature_leash::AgendaArea area {
 	    .radius = leashes->confinementRadius,
 	    .leashed = leashed,
@@ -1067,6 +1079,7 @@ AgendaAreaOf(const ecs::Registry& registry, entt::entity creature, std::string_v
 	    .walkingBack = walksBack || leashes->returnTo.has_value(),
 	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
 	    .toTeleport = action == k_GoToTeleportAction,
+	    .tykeHome = tykeHome,
 	};
 	return std::pair {area, static_cast<glm::vec2>(glm::xz(at->position))};
 }
