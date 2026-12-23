@@ -910,7 +910,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::creatureFightSystem::emplace<CreatureFightSystem>();
 	Locator::creatureModeSystem::emplace<CreatureModeSystem>();
-	Locator::creatureCaveSystem::emplace<CreatureCaveSystem>();
+	// The scrolls of the creature's room follow the rules of the game that the program plays
+	Locator::creatureCaveSystem::emplace<CreatureCaveSystem>(creature_cave::ScrollRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::tattooEditorSystem::emplace<TattooEditorSystem>();
 	Locator::tattooMenuSystem::emplace<TattooMenuSystem>();
 	Locator::filmCreatureSystem::emplace<FilmCreatureSystem>();

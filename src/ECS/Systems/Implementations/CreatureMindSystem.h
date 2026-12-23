@@ -694,6 +694,7 @@ private:
 	[[nodiscard]] creature_watching::SightingsNeeded SightingsNeededOf(entt::entity creature, size_t miracle);
 	/// In Creature Isle, the first tyke of the creature. None for a creature that has no tyke (CreatureMindTyke.cpp).
 	[[nodiscard]] static std::optional<entt::entity> FirstTykeOf(entt::entity creature);
+	[[nodiscard]] std::optional<entt::entity> FirstTyke(entt::entity master) const override { return FirstTykeOf(master); }
 	/// In Creature Isle, whether the first tyke of the creature sees what the creature learns now. The tyke then goes to
 	/// look at the thing that the creature reacts to (CreatureMindTyke.cpp).
 	std::optional<entt::entity> TykeThatSeesToo(entt::entity creature);
