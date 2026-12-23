@@ -21,6 +21,11 @@ namespace openblack::ecs::systems
 class FieldSystem final: public FieldSystemInterface
 {
 public:
+	explicit FieldSystem(field_crop::WorkRule workRule = field_crop::WorkRule::AnyField)
+	    : _workRule(workRule)
+	{
+	}
+
 	void ProcessTurn(uint32_t turn) override;
 	void ProcessField(entt::entity field, uint32_t turn) override;
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
@@ -32,7 +37,10 @@ public:
 	void RemoveFarmer(entt::entity field, entt::entity villager) override;
 	bool PlantCrop(entt::entity field) override;
 	uint32_t RemoveFood(entt::entity field, float amount) override;
-	void BurnFood(entt::entity field, float damage) override;
+	float BurnFood(entt::entity field, float damage) override;
+
+private:
+	field_crop::WorkRule _workRule;
 };
 
 } // namespace openblack::ecs::systems

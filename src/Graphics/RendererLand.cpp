@@ -119,6 +119,20 @@ bool SharedBlockInView(const glm::mat4& viewProjection, float nearPlane, const o
 	}
 	return object_draw_list::BlockInView(viewProjection, nearPlane, block);
 }
+
+/// What moves the ripple of the sea on in the game that runs
+sea_rows::RippleClock RippleClockOfGame()
+{
+	const auto game = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	switch (game)
+	{
+	case edition::Edition::Base:
+		return sea_rows::RippleClock::Frames;
+	case edition::Edition::CreatureIsle:
+		return sea_rows::RippleClock::GameTime;
+	}
+	return sea_rows::RippleClock::Frames;
+}
 } // namespace
 
 namespace openblack::graphics::detail
@@ -287,12 +301,14 @@ void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& ca
 		u_seaMode.z = sea_rows::RowTextureSpan(viewport.x);
 		if (const auto range = sea_rows::ComputeScreenRange(camera.GetViewProjectionMatrix(), viewport, config.cameraNearClip))
 		{
-			// The ripple steps on with the frames the game's time moves on in, at the screen refresh's pace
-			// A warm-up does not step it
+			// The ripple steps on with the frames the game's time moves on in, at the screen refresh's pace. In Creature
+			// Isle, the game time moves the ripple: 20 steps in each second. A warm-up does not step it.
 			const auto& clock = _drawnFrame->clock;
 			if (!_warmingUp)
 			{
-				_seaRipple = sea_rows::AdvanceRipple(_seaRipple, clock.framePaceTime, clock.frameGameTime.count() != 0);
+				_seaRipple = RippleClockOfGame() == sea_rows::RippleClock::GameTime
+				                 ? sea_rows::AdvanceRippleByGameTime(_seaRipple, clock.frameGameTime)
+				                 : sea_rows::AdvanceRipple(_seaRipple, clock.framePaceTime, clock.frameGameTime.count() != 0);
 			}
 			driftDraw = sea_rows::DriftDraw::Rows;
 			const auto rows = sea_rows::MakeRows(*range);

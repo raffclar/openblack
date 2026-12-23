@@ -544,3 +544,11 @@ TEST(FireGraphic, ANewFlameStartsOnThePartsOfTheDetailThatTheFrameDrawsTheThingI
 	EXPECT_TRUE(fire::graphic::FlameStartsOnPart(0b001, notDrawn));
 	EXPECT_FALSE(fire::graphic::FlameStartsOnPart(0b110, notDrawn));
 }
+
+TEST(FireModel, InCreatureIsleTheFoodShareOfABurningFieldIsItsLife)
+{
+	EXPECT_FLOAT_EQ(FieldLife(FieldLifeRuleOf(edition::Edition::Base), 0.0f), 1.0f);
+	EXPECT_FLOAT_EQ(FieldLife(FieldLifeRuleOf(edition::Edition::Base), 0.4f), 1.0f);
+	EXPECT_FLOAT_EQ(FieldLife(FieldLifeRuleOf(edition::Edition::CreatureIsle), 0.4f), 0.4f);
+	EXPECT_FLOAT_EQ(FieldLife(FieldLifeRuleOf(edition::Edition::CreatureIsle), 0.0f), 0.0f);
+}

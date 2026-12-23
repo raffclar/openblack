@@ -121,6 +121,14 @@ entt::entity NearestTown(glm::vec3 point)
 	return nearest;
 }
 
+/// Whether the people react to the shield of the miracle. In Creature Isle, a script cast can make a miracle that makes
+/// no reaction.
+bool MakesReactions(entt::entity spell)
+{
+	const auto& registry = EntityRegistry();
+	return !registry.Valid(spell) || !registry.AllOf<SpellWithoutEventReaction>(spell);
+}
+
 } // namespace
 
 void MagicShieldSystem::Raise(entt::entity spell, const Spell& miracle)
@@ -131,9 +139,12 @@ void MagicShieldSystem::Raise(entt::entity spell, const Spell& miracle)
 	const auto object = MakeObject(spell, miracle, position, false);
 	// Its player's people react to it as far as a little beyond its edge
 	auto& shieldObject = EntityRegistry().Get<MagicShield>(object);
-	shieldObject.reaction = CreateReaction(object, Reaction::ReactToMagicShield, position, 1.0f);
-	// Spread at once out to its table's reach, it reaches a little beyond the shield's edge from then on
-	_reactions.at(shieldObject.reaction).radius = shield::ReactionReach(miracle.magnitude);
+	if (MakesReactions(spell))
+	{
+		shieldObject.reaction = CreateReaction(object, Reaction::ReactToMagicShield, position, 1.0f);
+		// Spread at once out to its table's reach, it reaches a little beyond the shield's edge from then on
+		_reactions.at(shieldObject.reaction).radius = shield::ReactionReach(miracle.magnitude);
+	}
 	if (miracle.magicType == MagicType::PhysicalShield)
 	{
 		MakeDome(object, miracle, nullptr);
@@ -615,12 +626,20 @@ void MagicShieldSystem::ShieldStruck(entt::entity spell, bool destroyed)
 		// Its people no longer react to it standing, but to its fall
 		RemoveReactions(object, Reaction::ReactToMagicShield);
 		shieldObject.reaction = 0;
+		if (!MakesReactions(spell))
+		{
+			return;
+		}
 		CreateReaction(object, Reaction::ReactToMagicShieldDestroyed, position,
 		               shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldDestroyed, false));
 		return;
 	}
 	if (shieldObject.struckReaction == 0 || !_reactions.contains(shieldObject.struckReaction))
 	{
+		if (!MakesReactions(spell))
+		{
+			return;
+		}
 		shieldObject.struckReaction = CreateReaction(object, Reaction::ReactToMagicShieldStruck, position,
 		                                             shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldStruck, false));
 		return;

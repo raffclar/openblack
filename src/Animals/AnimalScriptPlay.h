@@ -114,4 +114,39 @@ struct PlayedFacts
 	return PlayedRule::BackInScript;
 }
 
+/// Which animals see to their needs and grow up in a turn
+enum class NeedsRule : uint8_t
+{
+	/// Each animal in a state that sees to its needs
+	EveryAnimal,
+	/// In Creature Isle, an animal that a script controls does not see to its needs and does not grow up
+	NotUnderScript,
+};
+
+/// Whether the animal sees to its needs and grows up in this turn
+[[nodiscard]] constexpr bool SeesToNeeds(NeedsRule rule, bool scriptControlled) noexcept
+{
+	switch (rule)
+	{
+	case NeedsRule::EveryAnimal:
+		return true;
+	case NeedsRule::NotUnderScript:
+		return !scriptControlled;
+	}
+	return true;
+}
+
+/// The rule of each game about the needs of an animal under the control of a script
+[[nodiscard]] constexpr NeedsRule NeedsRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return NeedsRule::EveryAnimal;
+	case edition::Edition::CreatureIsle:
+		return NeedsRule::NotUnderScript;
+	}
+	return NeedsRule::EveryAnimal;
+}
+
 } // namespace openblack::animals::script_play

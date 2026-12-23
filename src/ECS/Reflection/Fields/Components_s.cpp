@@ -245,6 +245,7 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::Spell::lastRipple>("lastRipple")
 	    .Field<&components::Spell::forestPlanted>("forestPlanted")
 	    .Field<&components::Spell::objectCount>("objectCount");
+	Reflect<components::SpellWithoutEventReaction> {context};
 	Reflect<components::SpellDispenser>(context)
 	    .Field<&components::SpellDispenser::magicType>("magicType")
 	    .Field<&components::SpellDispenser::timer>("timer")

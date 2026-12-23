@@ -174,6 +174,30 @@ bool teleport::CanDropOnStone(bool samePlayer, size_t playerStones)
 	return samePlayer && playerStones != 1;
 }
 
+teleport::DropRule teleport::DropRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return DropRule::AnyVillager;
+	case edition::Edition::CreatureIsle:
+		return DropRule::LivingVillager;
+	}
+	return DropRule::AnyVillager;
+}
+
+bool teleport::TakesVillager(DropRule rule, bool villagerDead) noexcept
+{
+	switch (rule)
+	{
+	case DropRule::AnyVillager:
+		return true;
+	case DropRule::LivingVillager:
+		return !villagerDead;
+	}
+	return true;
+}
+
 openblack::map_coords::MapCoords teleport::CreatureArrival(const map_coords::MapCoords& stone)
 {
 	return map_coords::FromMetres(map_coords::ToMetres(stone));

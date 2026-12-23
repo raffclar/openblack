@@ -252,3 +252,27 @@ bool fire::SpreadsFrom(bool held, float holderInfluence)
 {
 	return !held || holderInfluence > 0.0f;
 }
+
+fire::FieldLifeRule fire::FieldLifeRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return FieldLifeRule::FullLife;
+	case edition::Edition::CreatureIsle:
+		return FieldLifeRule::FoodShare;
+	}
+	return FieldLifeRule::FullLife;
+}
+
+float fire::FieldLife(FieldLifeRule rule, float foodShare) noexcept
+{
+	switch (rule)
+	{
+	case FieldLifeRule::FullLife:
+		return 1.0f;
+	case FieldLifeRule::FoodShare:
+		return foodShare;
+	}
+	return 1.0f;
+}

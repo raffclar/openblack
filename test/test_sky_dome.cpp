@@ -356,3 +356,40 @@ TEST(SkyDomeTarget, TenBitsKeepEachFilteredStepOfTheFiveBitPictures)
 	EXPECT_EQ(tenBitsOff, 0);
 	EXPECT_GT(eightBitsOff, 0);
 }
+
+TEST(SkyDome, JoinSeamGivesTheMeanToTheTwoSidesOfTheSeam)
+{
+	// A picture of 3 texels a row and 4 rows: the seam joins rows 0 and 2, and rows 1 and 3
+	constexpr uint16_t k_Red = 0x7C00;
+	constexpr uint16_t k_Blue = 0x001F;
+	std::array<uint16_t, 12> picture {};
+	picture.fill(0x1234);
+	picture[0] = k_Red;            // row 0, first texel
+	picture[(2 * 3) + 2] = 0;      // row 2, last texel
+	picture[2] = k_Blue;           // row 0, last texel
+	picture[2 * 3] = k_Blue;       // row 2, first texel
+	picture[3] = 0x0021;           // row 1, first texel: green 1, blue 1
+	picture[(3 * 3) + 2] = 0x0042; // row 3, last texel: green 2, blue 2
+
+	sky_dome::JoinSeam(picture, 3, 4);
+
+	// Each colour is the sum divided by 2, rounded down
+	EXPECT_EQ(picture[0], 0x3C00);
+	EXPECT_EQ(picture[(2 * 3) + 2], 0x3C00);
+	EXPECT_EQ(picture[2], k_Blue);
+	EXPECT_EQ(picture[2 * 3], k_Blue);
+	EXPECT_EQ(picture[3], 0x0021);
+	EXPECT_EQ(picture[(3 * 3) + 2], 0x0021);
+	// The texels away from the seam do not change
+	EXPECT_EQ(picture[1], 0x1234);
+	EXPECT_EQ(picture[4], 0x1234);
+}
+
+TEST(SkyDome, JoinSeamClearsTheTopBitAsTheOriginalCreatureIsleDoes)
+{
+	std::array<uint16_t, 4> picture {0x8000 | 0x0400, 0, 0, 0x0400};
+	sky_dome::JoinSeam(picture, 2, 2);
+	// The top bit adds 32 to one red sum: (33 + 1) / 2 = 17, and the mask keeps 17
+	EXPECT_EQ(picture[0], 17U << 10U);
+	EXPECT_EQ(picture[3], 17U << 10U);
+}

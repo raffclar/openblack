@@ -51,9 +51,12 @@ class AnimalSystem final: public AnimalSystemInterface
 {
 public:
 	AnimalSystem() = default;
-	/// The animals of a game, with the rule that tells a script whether an animal has played
-	explicit AnimalSystem(animals::script_play::PlayedRule playedRule)
+	/// The animals of a game, with the rule that tells a script whether an animal has played, and the rule about the
+	/// needs of an animal that a script controls
+	explicit AnimalSystem(animals::script_play::PlayedRule playedRule,
+	                      animals::script_play::NeedsRule needsRule = animals::script_play::NeedsRule::EveryAnimal)
 	    : _playedRule(playedRule)
+	    , _needsRule(needsRule)
 	{
 	}
 
@@ -334,6 +337,7 @@ private:
 
 	/// How a script asks whether an animal has played: the rule of the game that the program plays
 	animals::script_play::PlayedRule _playedRule {animals::script_play::PlayedRule::BackInScript};
+	animals::script_play::NeedsRule _needsRule {animals::script_play::NeedsRule::EveryAnimal};
 	/// The game's turn, and its clock at the last frame in milliseconds
 	uint32_t _turn {0};
 	/// How many flocks have been made, which orders them

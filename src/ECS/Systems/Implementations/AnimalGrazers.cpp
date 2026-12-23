@@ -614,6 +614,11 @@ void AnimalSystem::NeedsTurn(entt::entity entity, Animal& animal)
 	{
 		return;
 	}
+	// In Creature Isle, an animal that a script controls does not see to its needs and does not grow up
+	if (!animals::script_play::SeesToNeeds(_needsRule, registry.AllOf<ScriptControlled>(entity)))
+	{
+		return;
+	}
 	const auto age = AgeOf(animal);
 	if (auto* grazer = registry.TryGet<Grazer>(entity))
 	{

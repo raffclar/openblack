@@ -13,6 +13,7 @@
 #include <entt/signal/sigh.hpp>
 
 #include "ECS/Systems/ForestSystemInterface.h"
+#include "Nature/BigForestRules.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "ECS System implementations should only be included in Locator.cpp"
@@ -24,7 +25,8 @@ namespace openblack::ecs::systems
 class ForestSystem final: public ForestSystemInterface
 {
 public:
-	ForestSystem();
+	/// The forests of the game, whose big forests plant their pines by the rule of the game
+	explicit ForestSystem(big_forest::PineSpotRule pineSpotRule = big_forest::PineSpotRule::Clearance);
 
 	uint32_t Plant(entt::entity spell, components::Spell& miracle, float tribalPower) override;
 	uint32_t RestoreForest(entt::entity spell, components::Spell& miracle, entt::entity landForest) override;
@@ -91,6 +93,8 @@ private:
 	/// The number of a big forest's own forest, 0 when it has none
 	[[nodiscard]] uint32_t ForestNumberOf(entt::entity bigForest) const;
 
+	/// How a shrinking big forest tests a spot for its pine
+	big_forest::PineSpotRule _pineSpotRule {big_forest::PineSpotRule::Clearance};
 	/// The turn a forest last gained a tree planted near another, 0 on a new land
 	uint32_t _lastTreeAddedTurn {0};
 	/// The number the next forest of the land takes when none is given

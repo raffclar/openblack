@@ -85,3 +85,12 @@ TEST(VillagerScriptEditionRules, CreatureIsleStartsAClipAgainForEachPlay)
 	EXPECT_FALSE(villager_rules::RestartsClipForPlay(rules, false, 0));
 	EXPECT_FALSE(villager_rules::RestartsClipForPlay(rules, true, 1));
 }
+
+TEST(AnimalScriptPlay, InCreatureIsleAnAnimalThatAScriptControlsHasNoNeedsTurn)
+{
+	using namespace openblack::animals::script_play;
+	EXPECT_TRUE(SeesToNeeds(NeedsRuleOf(openblack::edition::Edition::Base), true));
+	EXPECT_TRUE(SeesToNeeds(NeedsRuleOf(openblack::edition::Edition::Base), false));
+	EXPECT_FALSE(SeesToNeeds(NeedsRuleOf(openblack::edition::Edition::CreatureIsle), true));
+	EXPECT_TRUE(SeesToNeeds(NeedsRuleOf(openblack::edition::Edition::CreatureIsle), false));
+}

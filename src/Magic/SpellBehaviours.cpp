@@ -422,7 +422,7 @@ bool spells::ApplyDefaultEffect(SpellServicesInterface& services, Spell& spell, 
 			}
 		}
 	}
-	if (GetMagicEffectInfo(services.Info(), spell.magicType).createReactionOnEvent != 0)
+	if (GetMagicEffectInfo(services.Info(), spell.magicType).createReactionOnEvent != 0 && services.ReactsToEvents(spell))
 	{
 		services.ReactToSpell(spell, false);
 	}
