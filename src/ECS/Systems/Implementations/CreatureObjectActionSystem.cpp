@@ -199,8 +199,8 @@ std::optional<float> WeightOf(const ecs::Registry& registry, entt::entity entity
 	}
 	if (const auto* creature = registry.TryGet<const Creature>(entity))
 	{
-		const auto row = creature::InfoRow(creature->species);
-		return row < info.creature.size() ? std::optional(info.creature.at(row).weight) : std::nullopt;
+		const auto* species = LoadedCreatureRow(creature::InfoRow(creature->species));
+		return species != nullptr ? std::optional(species->weight) : std::nullopt;
 	}
 	return std::nullopt;
 }
@@ -577,9 +577,8 @@ std::optional<creature_lead::Living> LivingOf(const ecs::Registry& registry, ent
 		{
 			return std::nullopt;
 		}
-		const auto& info = Locator::infoConstants::value();
-		const auto row = creature::InfoRow(other->species);
-		const auto speed = row < info.creature.size() ? static_cast<int32_t>(info.creature.at(row).speedGroup.speedDefault) : 0;
+		const auto* species = LoadedCreatureRow(creature::InfoRow(other->species));
+		const auto speed = species != nullptr ? static_cast<int32_t>(species->speedGroup.speedDefault) : 0;
 		return creature_lead::CreatureAsLiving(
 		    {map_coords::ToFixed(transform->position.x), map_coords::ToFixed(transform->position.z)}, transform->position.y,
 		    speed,

@@ -117,12 +117,12 @@ std::optional<std::pair<creature_spell_casting::Body, creature_spell_casting::Ra
 	{
 		return std::nullopt;
 	}
-	const auto row = creature::InfoRow(body->species);
-	if (row >= info.creature.size())
+	const auto* speciesRow = LoadedCreatureRow(creature::InfoRow(body->species));
+	if (speciesRow == nullptr)
 	{
 		return std::nullopt;
 	}
-	const auto& species = info.creature.at(row);
+	const auto& species = *speciesRow;
 	return std::pair {creature_spell_casting::Body {.size = ShownSize(*body),
 	                                                .strength = body->strength,
 	                                                .energy = needs->needs.energy,
