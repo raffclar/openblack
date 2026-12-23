@@ -69,7 +69,8 @@ public:
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
 	                            creature_spell_casting::FightGestureRule fightGestures = {},
-	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None)
+	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None,
+	                            bool sleepWalksToClearPlace = true)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -78,6 +79,7 @@ public:
 	    , _handfulExtraFood(handfulExtraFood)
 	    , _fightGestures(fightGestures)
 	    , _startFire(startFire)
+	    , _sleepWalksToClearPlace(sleepWalksToClearPlace)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -788,6 +790,8 @@ private:
 	creature_spell_casting::FightGestureRule _fightGestures;
 	/// The agenda of the edition for the action that starts a fire
 	creature_mind::StartFireAgenda _startFire;
+	/// A creature that sleeps on the spot walks to the clear place first
+	bool _sleepWalksToClearPlace;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

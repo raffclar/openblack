@@ -318,6 +318,7 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 		const physiology::Turn turn {
 		    .moving = needs.moving,
 		    .slowEnergyUse = pace.slowEnergyUse,
+		    .restUsesNoEnergy = _restUsesNoEnergy,
 		    .fastGrowth = pace.fastGrowth,
 		    .phase = phase,
 		    .carriedWeight = needs.carriedWeight,

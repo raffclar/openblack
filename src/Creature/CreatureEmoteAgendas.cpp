@@ -234,16 +234,19 @@ std::vector<Step> creature_emote::LookAtSky(glm::vec3 point, bool evilAtTheMoon,
 	return agenda;
 }
 
-std::vector<Step> creature_emote::SleepAtClearPlace(glm::vec2 place, float radius, const Random& random)
+std::vector<Step> creature_emote::SleepAtClearPlace(glm::vec2 place, float radius, const Random& random, bool walks)
 {
 	std::vector<Step> agenda;
 	if (random(2) == 0)
 	{
 		agenda.push_back({.kind = Step::Kind::Action, .animation = animations::k_Tired, .sleepyEyes = true});
 	}
-	agenda.push_back({.kind = Step::Kind::Move,
-	                  .movement = {.kind = Movement::Kind::ToPoint, .point = place, .maxDistance = radius},
-	                  .gaze = creature_mind::GoingLook()});
+	if (walks)
+	{
+		agenda.push_back({.kind = Step::Kind::Move,
+		                  .movement = {.kind = Movement::Kind::ToPoint, .point = place, .maxDistance = radius},
+		                  .gaze = creature_mind::GoingLook()});
+	}
 	agenda.push_back({.kind = Step::Kind::Static,
 	                  .sequence = {animations::k_StartSleep, animations::k_Sleep, animations::k_EndSleep},
 	                  .untilRested = true,

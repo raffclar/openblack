@@ -7,6 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
 #include <deque>
 #include <memory>
 
@@ -257,6 +258,21 @@ TEST(CreatureEmoteAgendas, SleepingOnTheSpotWalksToTheClearPlaceWithoutFacingDow
 	EXPECT_TRUE(agenda[2].untilRested);
 	EXPECT_EQ(agenda[3].animation, creature_layers::animations::k_Confused);
 	EXPECT_EQ(SleepAtClearPlace({3.0f, 4.0f}, 2.0f, Draws({1})).size(), 3u);
+}
+
+TEST(CreatureEmoteAgendas, InCreatureIsleSleepingOnTheSpotSleepsWhereTheCreatureStands)
+{
+	EXPECT_TRUE(SleepWalksToClearPlace(edition::Edition::Base));
+	EXPECT_FALSE(SleepWalksToClearPlace(edition::Edition::CreatureIsle));
+	const auto agenda =
+	    SleepAtClearPlace({3.0f, 4.0f}, 2.0f, Draws({0}), SleepWalksToClearPlace(edition::Edition::CreatureIsle));
+	ASSERT_EQ(agenda.size(), 3u);
+	EXPECT_EQ(agenda[0].animation, creature_layers::animations::k_Tired);
+	EXPECT_TRUE(agenda[1].untilRested);
+	EXPECT_TRUE(agenda[1].main);
+	EXPECT_EQ(agenda[2].animation, creature_layers::animations::k_Confused);
+	EXPECT_TRUE(std::ranges::none_of(agenda, [](const auto& step) { return step.kind == Step::Kind::Move; }));
+	EXPECT_EQ(SleepAtClearPlace({3.0f, 4.0f}, 2.0f, Draws({1}), false).size(), 2u);
 }
 
 TEST(CreatureEmoteAgendas, SittingByAThingSitsTenToFifteenSeconds)
