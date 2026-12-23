@@ -40,7 +40,8 @@ Response Respond(const Situation& situation) noexcept
 		    .clearScreenFade = true,
 		};
 	}
-	if (situation.shiftOrCtrl || situation.scriptHoldsCinemaBars)
+	// In Creature Isle, a camera that a script holds keeps Escape, after the test of the cinema bars
+	if (situation.shiftOrCtrl || situation.scriptHoldsCinemaBars || situation.scriptCameraKeepsEscape)
 	{
 		return {};
 	}
@@ -70,6 +71,11 @@ std::string_view WhyMenuStaysShut(const Situation& situation) noexcept
 	{
 		return "a script has the cinema bars in for its cut scene, and Escape does nothing then; load a scenario or "
 		       "wait for the bars to go";
+	}
+	if (situation.scriptCameraKeepsEscape)
+	{
+		return "in Creature Isle, a script holds the camera, and Escape does nothing then; wait for the script to let go "
+		       "of the camera";
 	}
 	if (!MenuMayOpen(situation.sinceMenuClosed))
 	{
