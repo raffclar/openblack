@@ -130,6 +130,21 @@ TEST(CreatureScriptAgendas, KickingToAPlaceStartsAtTheOtherSideOfTheThing)
 	EXPECT_EQ(agenda[3].order.object, 7u);
 }
 
+// In Creature Isle, the kick to a place of the game's table goes away from the place that a script last gave the creature
+TEST(CreatureScriptAgendas, TheKickToAPlaceUsesThePlaceThatTheScriptGave)
+{
+	const auto* executor = creature_plan_actions::For("KickAtPos");
+	ASSERT_NE(executor, nullptr);
+	creature_plan_actions::Situation situation;
+	situation.actionPlace = {2702.68f, 2663.2f};
+	const auto agenda = creature_plan_actions::Agenda(*executor, 7, {0.0f, 0.0f}, situation, [](uint32_t) { return 0u; });
+	ASSERT_TRUE(agenda.has_value());
+	ASSERT_FALSE(agenda->empty());
+	EXPECT_EQ((*agenda)[0].movement.kind, Movement::Kind::ToOtherSideOfObject);
+	EXPECT_EQ((*agenda)[0].movement.point, glm::vec2(2702.68f, 2663.2f));
+	EXPECT_EQ((*agenda)[0].movement.object, 7u);
+}
+
 // Looking without going up to it, it watches the thing's foot for 1.1 seconds and a draw of up to 1.2 more, cut to
 // whole turns of a tenth of a second
 TEST(CreatureScriptAgendas, LookingWithoutApproachingWatchesTheFootAWhile)

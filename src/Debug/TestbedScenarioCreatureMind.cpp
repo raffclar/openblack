@@ -896,6 +896,21 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "mind.leash_kick_ball",
+	    .name = "Kick a ball on the leash",
+	    .facet = Facet::Mind,
+	    .description = "A grown-up tiger on the learning leash with a toy ball in front of it. The player tells it to act "
+	                   "on the ball. Start the game with --edition creature-isle to see the rule of Creature Isle.",
+	    .expected = "In Creature Isle, the tiger does not nod. It kicks the ball about two to four times for its desire "
+	                "to play. In the base game, its desires choose what it does to the ball, and it nods first.",
+	    .framing = {.shot = Shot::Overview, .include = {{-20.0f, 10.0f}, {20.0f, -150.0f}}},
+	    .creatures = {CreatureSetup {.species = CreatureType::Tiger, .needs = Content()}},
+	    .objects = {{.type = MobileStaticInfo::ToyBall, .offset = {0.0f, -25.0f}}},
+	    .commands = {Leash(0, LeashType::Rope, 1.0f), OnObject(Kind::LeashOrderOn, 0, 0, 2.0f, false),
+	                 Act(Kind::TakeOffLeash, 0, 20.0f)},
+	});
+
+	all.push_back({
 	    .id = "mind.mimic_same_kind",
 	    .name = "Mimic the player on a thing of the same kind",
 	    .facet = Facet::Mind,
