@@ -225,6 +225,29 @@ TEST(CreaturePhysiology, EnergyRunsDownSlowerForBigOrSleepingCreatures)
 	EXPECT_NEAR(asleep.energy, 1.0f - (0.01f / 4.025f), k_Tolerance);
 }
 
+TEST(CreaturePhysiology, InCreatureIsleABodyThatRestsUsesNoEnergy)
+{
+	EXPECT_FALSE(RestUsesNoEnergy(edition::Edition::Base));
+	EXPECT_TRUE(RestUsesNoEnergy(edition::Edition::CreatureIsle));
+	const auto species = Fake();
+	auto resting = Start(species);
+	resting.energy = 0.8f;
+	Shape restingShape {.fatness = 0.5f, .strength = 0.5f, .size = 0.0f};
+	auto turn = Standing();
+	turn.slowEnergyUse = true;
+	turn.restUsesNoEnergy = RestUsesNoEnergy(edition::Edition::CreatureIsle);
+	TickTurn(resting, restingShape, species, turn);
+	EXPECT_FLOAT_EQ(resting.energy, 0.8f);
+
+	// Without the plan to rest, the rule does not change the energy that the body uses
+	auto standing = Start(species);
+	standing.energy = 0.8f;
+	Shape standingShape {.fatness = 0.5f, .strength = 0.5f, .size = 0.0f};
+	turn.slowEnergyUse = false;
+	TickTurn(standing, standingShape, species, turn);
+	EXPECT_LT(standing.energy, 0.8f);
+}
+
 TEST(CreaturePhysiology, HungryCreaturesBurnFat)
 {
 	const auto species = Fake();

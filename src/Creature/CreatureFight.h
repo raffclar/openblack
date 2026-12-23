@@ -23,6 +23,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 #include "FightMarks.h"
 #include "Physics/Body.h"
@@ -359,6 +360,28 @@ public:
 
 /// How many of the queued moves are blows at a band (not blocks, steps, miracles or the special move)
 [[nodiscard]] uint32_t QueuedBlows(std::span<const QueuedMove> moves);
+/// The queued moves that a script counts as the hits of a creature in a fight
+enum class HitCount : uint8_t
+{
+	/// Only the blows at a band
+	Blows,
+	/// Each move except a block: also the steps, the miracles and the special move
+	AllButBlocks,
+};
+/// The base game counts only the blows. Creature Isle counts each move except a block.
+[[nodiscard]] constexpr HitCount HitCountOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return HitCount::Blows;
+	case edition::Edition::CreatureIsle:
+		return HitCount::AllButBlocks;
+	}
+	return HitCount::Blows;
+}
+/// How many of the queued moves a script counts as hits
+[[nodiscard]] uint32_t QueuedHits(std::span<const QueuedMove> moves, HitCount count);
 /// In Creature Isle, whether a fighter has not played what a script asked: it plays a blow, or a move that is not a
 /// block waits in its queue
 [[nodiscard]] bool BusyInFight(size_t animation, std::span<const QueuedMove> moves);

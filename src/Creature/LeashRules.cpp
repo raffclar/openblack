@@ -169,15 +169,21 @@ bool creature_leash::AreaStopsAct(bool wantsToHangAroundAtHome, bool templePart)
 
 bool creature_leash::RefusesWalk(const AgendaArea& area, glm::vec2 destination)
 {
-	if (!IsConfined(area.radius, area.leashed, area.leashWorks) || area.walkingBack || area.scriptControlled || area.toTeleport)
+	if (!IsConfined(area.radius, area.leashed, area.leashWorks) || area.walkingBack || area.scriptControlled)
 	{
 		return false;
 	}
 	// Each step rounds to a float, in the order of the game: the square of the north-south distance comes first
-	const float across = x87::Sub(destination.x, area.centre.x);
-	const float along = x87::Sub(destination.y, area.centre.y);
-	const float distance = x87::Sqrt(x87::Add(x87::Mul(along, along), x87::Mul(across, across)));
-	return distance > area.radius;
+	const auto distance = [destination](glm::vec2 from) {
+		const float across = x87::Sub(destination.x, from.x);
+		const float along = x87::Sub(destination.y, from.y);
+		return x87::Sqrt(x87::Add(x87::Mul(along, along), x87::Mul(across, across)));
+	};
+	if (!area.toTeleport && distance(area.centre) > area.radius)
+	{
+		return true;
+	}
+	return area.tykeHome.has_value() && distance(area.tykeHome->home) > area.tykeHome->largest;
 }
 
 bool creature_leash::WalksBack(const Confinement& confinement)

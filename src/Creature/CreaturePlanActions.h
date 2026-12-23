@@ -618,6 +618,8 @@ struct Situation
 	/// The agenda of the edition for the actions that plan a building, and whether what the plan is about is a town
 	creature_planned_build::Agenda plannedBuild {creature_planned_build::Agenda::None};
 	bool activityIsTown {false};
+	/// The rule of the edition: a creature that sleeps on the spot walks to the clear place first
+	bool sleepWalksToClearPlace {true};
 	/// Whether it has enough life to start a fight
 	bool healthyEnoughToFight {false};
 	float radius {0.0f};

@@ -44,7 +44,9 @@
 #include "ECS/Components/CreatureFriends.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Map.h"
 #include "ECS/NearestSearch.h"
@@ -403,6 +405,11 @@ bool ecs::systems::mind_detail::MayBeAngryWith(const ecs::Registry& registry, en
 	// A creature is never angry with a friend
 	if (other == creature || AreFriends(registry, other, creature) || IsDead(registry, other, tables) ||
 	    !Locator::infoConstants::has_value())
+	{
+		return false;
+	}
+	if (!creature_activity::TykeMayAttack(registry.AllOf<Tyke>(creature), registry.AllOf<ScriptControlled>(creature),
+	                                      registry.AllOf<ScriptControlled>(other)))
 	{
 		return false;
 	}

@@ -163,13 +163,14 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 	shape.strength = Clamp01(shape.strength * species.strengthDecay);
 
 	// It uses up its energy, more slowly the bigger it looks (shrunk in its pen, faster). It uses its energy much more
-	// slowly when the plan asks for it.
+	// slowly when the plan asks for it. In Creature Isle, it uses no energy then.
 	auto divisor = std::clamp(1.0f + (k_EnergySizeFactor * std::clamp(ShownSize(shape), 0.0f, 2.0f)), 1.0f, 2.0f);
 	if (turn.slowEnergyUse)
 	{
 		divisor += k_RestingEnergyDivisor;
 	}
-	needs.energy = Clamp01(needs.energy - (species.energyDrain / divisor));
+	const bool usesEnergy = !(turn.slowEnergyUse && turn.restUsesNoEnergy);
+	needs.energy = Clamp01(usesEnergy ? needs.energy - (species.energyDrain / divisor) : needs.energy);
 	// Hungry, it burns its fat
 	if (needs.energy < k_FatBurnBelowEnergy)
 	{
