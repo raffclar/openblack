@@ -32,6 +32,7 @@
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Physics.h"
+#include "ECS/Components/Spell.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
@@ -547,6 +548,22 @@ TEST_F(ScriptVortexNatives, APositionIsTheMapPositionOfTheThing)
 		EXPECT_EQ(glm::vec3(results[0].first.floatVal, results[1].first.floatVal, results[2].first.floatVal), expected)
 		    << native;
 	}
+}
+
+// A spell has no transform. GET_POSITION gives the map position where it acts now, not where it was cast.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, ASpellIsAtThePlaceWhereItActsNow)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto spell = registry.Create();
+	auto& data = registry.Assign<ecs::components::Spell>(spell);
+	data.castPlace = {.x = map_coords::ToFixed(712.0f), .z = map_coords::ToFixed(2647.0f)};
+	data.place = {.x = map_coords::ToFixed(730.0f), .z = map_coords::ToFixed(2660.0f), .altitude = 3.0f};
+	const auto results = Call("GET_POSITION", {Object(spell)});
+	ASSERT_EQ(results.size(), 3u);
+	EXPECT_EQ(
+	    glm::vec3(results[0].first.floatVal, results[1].first.floatVal, results[2].first.floatVal),
+	    glm::vec3(map_coords::ToMetres(map_coords::ToFixed(730.0f)), 3.0f, map_coords::ToMetres(map_coords::ToFixed(2660.0f))));
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro

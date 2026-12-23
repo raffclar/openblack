@@ -1675,6 +1675,13 @@ void GetPosition() // 023 GET_POSITION
 			// Anything else is at its map position, at the height of the land there plus its altitude
 			position = ecs::thing_map_place::PointOf(registry, object);
 		}
+		else if (const auto* spell = registry.TryGet<const ecs::components::Spell>(object); spell != nullptr)
+		{
+			// A spell has no transform. It is at the map position where it acts now, for example a tornado that moves.
+			const auto xz = map_coords::ToMetres(spell->place);
+			const float land = Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(xz) : 0.0f;
+			position = {xz.x, land + spell->place.altitude, xz.y};
+		}
 	}
 
 	PushVec(position);
