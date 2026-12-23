@@ -60,6 +60,7 @@
 #include "Creature/TykeFollow.h"
 #include "ECS/Archetypes/LeashMarkerArchetype.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/Ball.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureCannotDrop.h"
@@ -658,6 +659,13 @@ bool Force(entt::entity creature, ForcedPlan plan, const orders::Interruption& i
 	plan.stopsWalk = interruption.stopsWalk;
 	plan.endsBody = interruption.endsBody;
 	return Locator::creatureMindSystem::has_value() && Locator::creatureMindSystem::value().ForcePlan(creature, plan);
+}
+
+/// What a creature kicks on an order, in the game that the program plays. A program with no edition service plays the
+/// base game.
+orders::KickRules KickRules()
+{
+	return orders::KickRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base);
 }
 
 /// The order tells the creature to hurry, when it does
@@ -3373,6 +3381,7 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
 	const auto fishSkill = static_cast<size_t>(CreatureActionKnownAbout::Fish);
 	const auto hurlRules = ecs::CreatureHurlRules();
+	const auto* fixed = registry.TryGet<const MobileStatic>(object);
 	const auto attempts = orders::OnThing({
 	    .fishFarm = registry.AllOf<FishFarm>(object),
 	    .hungry = thinking != nullptr && thinking->desires.has_value() && thinking->desires->IsActivated(Desire::Hunger),
@@ -3389,6 +3398,8 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	    .height = height,
 	    .onlyHurls = hurlRules.leashedOnlyHurls && IsLeashed(creature),
 	    .egg = ecs::IsHurlEgg(registry, hurlRules, object),
+	    .kickable = orders::KicksOnOrder(KickRules(), registry.AllOf<Ball>(object),
+	                                     fixed != nullptr ? std::optional(fixed->type) : std::nullopt),
 	});
 	const auto interruption = orders::OnThingInterrupts(attempts);
 	if (orders::Acknowledges(attempts))
@@ -3466,6 +3477,11 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 				desire = Desire::Curiosity;
 			}
 			break;
+		case orders::Attempt::KickBall:
+			// In Creature Isle, the creature kicks the ball around for its desire to play. The order gives no help text,
+			// marks nothing and teaches nothing.
+			return Force(creature, {.desire = Desire::Play, .action = orders::k_KickBallAction, .object = object},
+			             interruption);
 		case orders::Attempt::Hurl:
 			if (Force(creature, {.desire = Desire::Play, .action = orders::k_HurlAction, .object = object}, interruption))
 			{

@@ -70,7 +70,8 @@ public:
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
 	                            creature_spell_casting::FightGestureRule fightGestures = {}, bool sleepWalksToClearPlace = true,
 	                            bool scriptedWalkIgnoresNoRoute = false, bool heldFoodFailsEatFromPile = false,
-	                            bool scriptedWalkIgnoresFailedStart = false, bool heldActSetsFaintMark = false)
+	                            bool scriptedWalkIgnoresFailedStart = false, bool heldActSetsFaintMark = false,
+	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -83,6 +84,7 @@ public:
 	    , _heldFoodFailsEatFromPile(heldFoodFailsEatFromPile)
 	    , _scriptedWalkIgnoresFailedStart(scriptedWalkIgnoresFailedStart)
 	    , _heldActSetsFaintMark(heldActSetsFaintMark)
+	    , _startFire(startFire)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -199,6 +201,7 @@ public:
 	bool CarryOutForScript(entt::entity creature, std::vector<creature_mind::Step> agenda) override;
 	void SetScriptFocus(entt::entity creature, std::optional<creature_mind::Gaze> focus) override;
 	bool ScriptDoAction(entt::entity creature, uint32_t action, entt::entity target, std::optional<entt::entity> with) override;
+	bool ScriptDoActionAtPlace(entt::entity creature, uint32_t action, entt::entity target, glm::vec2 place) override;
 	bool ObeyGodOrder(entt::entity creature, uint32_t action, entt::entity object) override;
 	[[nodiscard]] bool HasPlayed(entt::entity creature) override;
 	[[nodiscard]] bool HasPlayedInIsle(entt::entity creature) override;
@@ -801,6 +804,8 @@ private:
 	bool _scriptedWalkIgnoresFailedStart;
 	/// The act on a thing in the hand sets the mark that the creature fainted (see creature_mind::HeldActSetsFaintMark)
 	bool _heldActSetsFaintMark;
+	/// The agenda of the edition for the action that starts a fire
+	creature_mind::StartFireAgenda _startFire;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

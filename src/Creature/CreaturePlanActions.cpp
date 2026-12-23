@@ -344,10 +344,10 @@ constexpr std::array k_Executors {
     Executor {.action = "CastTornado", .target = Target::Anything, .build = Build::CastAggressive},
     Executor {.action = "CastLightningStorm", .target = Target::Anything, .build = Build::CastAggressive},
     // Fire: putting it out with the water miracle, setting a thing alight with a burning thing, and the action of
-    // starting a fire, which the game never carries out
+    // starting a fire, which only Creature Isle carries out
     Executor {.action = "PutOutFireWithMagicWater", .target = Target::Burning, .build = Build::CastWater},
     Executor {.action = "SetFireToObject", .target = Target::Unburnt, .build = Build::SetFire},
-    Executor {.action = "StartFire", .build = Build::Never},
+    Executor {.action = "StartFire", .build = Build::StartFire},
     // The desire to follow the player copies the player's last deed again; the action itself makes no steps
     Executor {.action = "MimicPlayer", .build = Build::MimicPlayer},
     Executor {.action = "SleepAtHome", .build = Build::SleepAtHome, .activity = Activity::Sleep},
@@ -1442,8 +1442,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::Kick:
 		return creature_mind::KickThing(*object);
 	case Build::KickToPlace:
-		// The order of a script to act on a thing gives no place, and the place is then the corner of the map
-		return creature_mind::KickThingTo(*object, glm::vec2(0.0f));
+		// The place is the last place that a script gave the creature. An order with no place keeps the place from before.
+		return creature_mind::KickThingTo(*object, situation.actionPlace);
 	case Build::ShowHate:
 		return creature_mind::ShowCreatureYouHateHim(*object, situation.height, situation.thingHeight, random);
 	case Build::SitDown:
@@ -1628,6 +1628,13 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::CastForestAt(cast->magicType, *object, *cast->place, cast->height);
 	case Build::SetFire:
 		return creature_mind::SetFireTo(*object, situation.instrument, situation.handFull);
+	case Build::StartFire:
+		// The action needs a thing to start the fire at
+		if (!object.has_value())
+		{
+			return std::nullopt;
+		}
+		return creature_mind::StartFireBy(situation.startFire, *object, objectPoint, situation.radius);
 	case Build::LookForever:
 		return creature_mind::LookForever(*object);
 	case Build::ExamineHeld:

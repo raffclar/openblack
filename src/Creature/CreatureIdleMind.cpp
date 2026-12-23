@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <type_traits>
 
@@ -846,8 +847,14 @@ std::optional<int32_t> creature_mind::WaitTurns(float seconds)
 	{
 		return std::nullopt;
 	}
-	// The game multiplies in float and then cuts off the fraction
+	// The game multiplies in float and then cuts off the fraction. A number out of the range of the result gives the
+	// lowest number, as the game does.
 	const float turns = seconds * static_cast<float>(k_WaitTurnsPerSecond);
+	constexpr float k_Limit = 2147483648.0f;
+	if (turns <= -k_Limit || turns >= k_Limit)
+	{
+		return std::numeric_limits<int32_t>::min();
+	}
 	return static_cast<int32_t>(turns);
 }
 
