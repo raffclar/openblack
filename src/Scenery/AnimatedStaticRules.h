@@ -79,6 +79,20 @@ constexpr float k_BallistaArmSide = std::bit_cast<float>(0x3DAE147Bu);
 	return openState == k_Open ? k_BallistaShootPackClip : k_BallistaPullBackPackClip;
 }
 
+/// A whole turn, as the game keeps it in a float
+constexpr float k_AimWholeTurn = 6.28318548f;
+
+/// The yaw of the aim of the ballista that a turn from a script gives: a whole turn less the turn. A script reads the
+/// same turn back.
+[[nodiscard]] constexpr float AimYawFromTurn(float radians) noexcept
+{
+	return k_AimWholeTurn - radians;
+}
+[[nodiscard]] constexpr float TurnFromAimYaw(float yaw) noexcept
+{
+	return k_AimWholeTurn - yaw;
+}
+
 /// The place of the clip of the arm after a frame. The arm plays its clip on to its resting place whatever the open
 /// state of the ballista, and stays there.
 [[nodiscard]] uint32_t StepBallistaClip(uint32_t place, uint32_t elapsed, uint32_t restingPlace);
