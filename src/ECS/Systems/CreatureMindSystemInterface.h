@@ -568,6 +568,9 @@ public:
 	virtual void LearnFromMaster(entt::entity /*tyke*/, entt::entity /*master*/) {}
 	/// In Creature Isle, the first tyke of a master, if it has one
 	[[nodiscard]] virtual std::optional<entt::entity> FirstTyke(entt::entity /*master*/) const { return std::nullopt; }
+	/// The sightings of a miracle that the creature needs before it knows the miracle, by the rule of the edition. In
+	/// Creature Isle, a tyke has its own rule.
+	[[nodiscard]] virtual float MiracleSightingsNeeded(entt::entity /*creature*/, size_t /*miracle*/) { return 0.0f; }
 	/// The creature knows every leash: each leash word of its mind becomes 1. A script that makes a creature from a mind
 	/// file does this after the creature takes up the file.
 	virtual void LearnEveryLeash(entt::entity /*creature*/) {}

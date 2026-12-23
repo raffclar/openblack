@@ -122,7 +122,13 @@ void openblack::ecs::reflection::RegisterFields_Components_a(entt::meta_ctx& con
 	    .Field<&components::AnimatedStaticPose::inDrawList>("inDrawList")
 	    .Field<&components::AnimatedStaticPose::onScreen>("onScreen")
 	    .Field<&components::AnimatedStaticPose::bones>("bones")
-	    .Field<&components::AnimatedStaticPose::stones>("stones");
+	    .Field<&components::AnimatedStaticPose::stones>("stones")
+	    .Field<&components::AnimatedStaticPose::armPullsBack>("armPullsBack")
+	    .Field<&components::AnimatedStaticPose::pivot>("pivot")
+	    .Field<&components::AnimatedStaticPose::arm>("arm");
+	Reflect<components::BallistaPart>(context)
+	    .Field<&components::BallistaPart::ballista>("ballista")
+	    .Field<&components::BallistaPart::lightFrom>("lightFrom");
 	Reflect<components::PlinthStone>(context)
 	    .Field<&components::PlinthStone::plinth>("plinth")
 	    .Field<&components::PlinthStone::pickable>("pickable");
