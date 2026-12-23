@@ -608,6 +608,19 @@ TEST(InfoLayout, OnlyCreatureIsleGivesMobileStaticsThePhysicsOfTheMarble)
 	EXPECT_LT(isle.marbleMobileStatics->last, TableOf(isle, Table::MobileStatic).rows);
 }
 
+TEST(InfoLayout, OnlyCreatureIsleGivesTheSoftBallThePhysicsOfTheFootball)
+{
+	const auto& base = LayoutOf(edition::Edition::Base);
+	const auto& isle = LayoutOf(edition::Edition::CreatureIsle);
+	for (size_t row = 0; row < 100; ++row)
+	{
+		EXPECT_FALSE(GivesMobileStaticFootballPhysics(base, row)) << row;
+		// The soft ball is row 74
+		EXPECT_EQ(GivesMobileStaticFootballPhysics(isle, row), row == 74) << row;
+	}
+	EXPECT_LT(isle.footballMobileStatics->last, TableOf(isle, Table::MobileStatic).rows);
+}
+
 TEST(InfoLayout, OnlyCreatureIsleListsTheStaticsThatACreaturePicksUp)
 {
 	const auto& base = LayoutOf(edition::Edition::Base);

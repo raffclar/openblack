@@ -143,6 +143,12 @@ StaticMaterial MaterialOfStatic(MobileStaticInfo type, const InfoConstants& info
 	{
 		material.row = MaterialRow::Marble;
 	}
+	// The info of the edition can give a row the physics of its own football. Only the info of Creature Isle does.
+	else if (Locator::infoExtras::has_value() &&
+	         info::GivesMobileStaticFootballPhysics(Locator::infoExtras::value().Layout(), static_cast<size_t>(type)))
+	{
+		material.row = MaterialRow::IsleFootball;
+	}
 	return material;
 }
 

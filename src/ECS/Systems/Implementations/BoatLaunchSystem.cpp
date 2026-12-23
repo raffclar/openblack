@@ -352,8 +352,12 @@ std::vector<entt::entity> BoatLaunchSystem::MakeParts(rules::Stage stage)
 		// The boat casts its shadow only on the beach, in the launch of the explorers
 		const bool castsShadow =
 		    role == BoatFilmPart::Role::Boat && stage == rules::Stage::Launch && film == rules::Film::Launch;
-		registry.Assign<BoatFilmPart>(entity, role, static_cast<uint8_t>(index), 0, castsShadow);
-		if (animated)
+		// In Creature Isle, the plane cuts the boat of the missionaries. A cut boat is drawn by itself, as a posed thing.
+		const bool cutByPlane =
+		    role == BoatFilmPart::Role::Boat && stage == rules::Stage::Launch && rules::BoatCutByPlane(film);
+		const bool white = role == BoatFilmPart::Role::DeckPart && !rules::DeckTakesBoatLight(film);
+		registry.Assign<BoatFilmPart>(entity, role, static_cast<uint8_t>(index), 0, castsShadow, cutByPlane, white);
+		if (animated || cutByPlane)
 		{
 			registry.Assign<AnimatedStaticPose>(entity);
 		}
