@@ -350,3 +350,18 @@ TEST(MagicTables, theRowsThatCreatureIsleAddsComeAfterTheRowsOfTheBaseGame)
 	FillMagicRecordsFromSeeds(*info);
 	EXPECT_EQ(info->moreMagicCreatureSpell[1].spellSeedType, SpellSeedType::CreatureSpellFast);
 }
+
+TEST(MagicTables, aNumberPastTheRowsOfTheTablesNamesNoMagicType)
+{
+	auto info = MakeTables();
+	EXPECT_EQ(MagicTypeOfNumber(*info, 0), MagicType::None);
+	EXPECT_EQ(MagicTypeOfNumber(*info, 1), MagicType::Fireball);
+	EXPECT_EQ(MagicTypeOfNumber(*info, static_cast<int64_t>(k_MagicTypeCount) - 1), MagicType::CreatureSpellItchy);
+	EXPECT_EQ(MagicTypeOfNumber(*info, static_cast<int64_t>(k_MagicTypeCount)), std::nullopt);
+	EXPECT_EQ(MagicTypeOfNumber(*info, 90), std::nullopt);
+	EXPECT_EQ(MagicTypeOfNumber(*info, -1), std::nullopt);
+	// The tables of Creature Isle have two rows more
+	info->moreMagicTypes = 2;
+	EXPECT_EQ(MagicTypeOfNumber(*info, static_cast<int64_t>(k_MagicTypeCount) + 1), MagicType::CreatureSpellFast);
+	EXPECT_EQ(MagicTypeOfNumber(*info, static_cast<int64_t>(k_MostMagicTypes)), std::nullopt);
+}
