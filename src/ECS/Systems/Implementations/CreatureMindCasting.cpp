@@ -1668,7 +1668,7 @@ void CreatureMindSystem::CastFastBeforeLongWalk(entt::entity creature, std::vect
 	}
 	// The creature casts the miracle at itself from the casting pose, as at any other thing
 	creature_self_fast::CastBefore(agenda, *walk,
-	                               {.kind = creature_mind::Step::Kind::Cast,
+	                               {.kind = creature_mind::Step::Kind::CastBeforeWalk,
 	                                .seconds = creature_mind::k_CastHoldSeconds,
 	                                .animation = creature_mind::k_CastPose[1],
 	                                .sequence = creature_mind::k_CastPose,

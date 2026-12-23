@@ -101,15 +101,8 @@ void openblack::creature_self_fast::CastBefore(std::vector<Step>& agenda, size_t
 	{
 		return;
 	}
-	const size_t main = creature_mind::MainStep(agenda);
-	const bool marked =
-	    std::ranges::any_of(agenda, [](const Step& step) { return step.main || step.kind == Step::Kind::Cast; });
+	// The cast is a step on the way, so the main step of the agenda does not change
+	cast.kind = Step::Kind::CastBeforeWalk;
 	cast.main = false;
 	agenda.insert(agenda.begin() + static_cast<std::ptrdiff_t>(walk), std::move(cast));
-	// An agenda with no main step has its last step as the main step. Mark that step, so that the cast does not take its
-	// place.
-	if (!marked && main + 1 < agenda.size())
-	{
-		agenda[main + 1].main = true;
-	}
 }

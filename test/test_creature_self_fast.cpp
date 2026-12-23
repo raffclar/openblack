@@ -158,16 +158,32 @@ TEST(CreatureSelfFast, AWalkNearbyStartsFromTheCreature)
 	EXPECT_EQ(FirstLongWalk(agenda, places), 1u);
 }
 
-TEST(CreatureSelfFast, TheCastKeepsTheLastStepAsTheMainStepOfAnAgendaWithNoMainStep)
+TEST(CreatureSelfFast, TheCastIsAStepOnTheWayAndTheMainStepDoesNotChange)
 {
+	// An agenda with no main step keeps its last step as the main step
 	std::vector<Step> agenda {WalkTo({900.0f, 0.0f})};
 	CastBefore(agenda, 0, Cast());
 	ASSERT_EQ(agenda.size(), 2u);
-	EXPECT_EQ(agenda[0].kind, Step::Kind::Cast);
+	EXPECT_EQ(agenda[0].kind, Step::Kind::CastBeforeWalk);
+	EXPECT_FALSE(agenda[0].main);
 	EXPECT_EQ(creature_mind::MainStep(agenda), 1u);
+	EXPECT_FALSE(agenda[1].main);
 	// A main step after the walk stays the main step
 	std::vector<Step> late {WalkTo({900.0f, 0.0f}), Wait(true), Wait()};
 	CastBefore(late, 0, Cast());
 	EXPECT_EQ(creature_mind::MainStep(late), 2u);
-	EXPECT_FALSE(late[3].main);
+	// A main step before the walk stays the main step, and the steps after it still count as seen
+	std::vector<Step> early {Wait(true), WalkTo({900.0f, 0.0f}), Wait()};
+	CastBefore(early, 1, Cast());
+	ASSERT_EQ(early.size(), 4u);
+	EXPECT_EQ(early[1].kind, Step::Kind::CastBeforeWalk);
+	EXPECT_EQ(creature_mind::MainStep(early), 0u);
+	EXPECT_TRUE(creature_mind::AtOrPastMainStep(early, 1, false));
+}
+
+TEST(CreatureSelfFast, TheCastBeforeAWalkDoesWhatACastDoes)
+{
+	const Step cast {.kind = Step::Kind::CastBeforeWalk, .seconds = 3.0f, .cast = {.magicType = 43, .object = 5}};
+	EXPECT_EQ(creature_mind::SubStateOf(cast), creature_sub_states::SubState::CastSpellAtObject);
+	EXPECT_EQ(creature_mind::HandsNeededFor(cast), creature_mind::HandsNeededFor(Step {.kind = Step::Kind::Cast}));
 }

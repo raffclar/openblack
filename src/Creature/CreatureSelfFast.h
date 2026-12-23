@@ -106,9 +106,8 @@ struct Places
 /// A walk to a point near the creature starts from the place of the creature.
 [[nodiscard]] std::optional<size_t> FirstLongWalk(std::span<const creature_mind::Step> agenda, const Places& places);
 
-/// Puts the step of the cast before the walk at the index. In an agenda with no main step, the last step stays the main
-/// step. A cast counts as a main step, so in an agenda whose main step comes before the walk, the cast becomes the main
-/// step.
+/// Puts the step of the cast before the walk at the index. The step is a cast before a walk, so it is never the main step
+/// of the agenda, and the main step does not change.
 void CastBefore(std::vector<creature_mind::Step>& agenda, size_t walk, creature_mind::Step cast);
 
 } // namespace openblack::creature_self_fast
