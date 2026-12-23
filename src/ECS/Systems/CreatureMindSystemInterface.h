@@ -552,6 +552,8 @@ public:
 	/// In Creature Isle, a creature becomes the tyke of a master: it gets what the master learned about things, and it
 	/// refuses the food that the master refuses
 	virtual void LearnFromMaster(entt::entity /*tyke*/, entt::entity /*master*/) {}
+	/// In Creature Isle, the first tyke of a master, if it has one
+	[[nodiscard]] virtual std::optional<entt::entity> FirstTyke(entt::entity /*master*/) const { return std::nullopt; }
 	/// The creature knows every leash: each leash word of its mind becomes 1. A script that makes a creature from a mind
 	/// file does this after the creature takes up the file.
 	virtual void LearnEveryLeash(entt::entity /*creature*/) {}

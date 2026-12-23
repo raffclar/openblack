@@ -40,6 +40,11 @@ namespace openblack::ecs::systems
 class CreatureCaveSystem final: public CreatureCaveSystemInterface
 {
 public:
+	/// The edition selects the rules of the scrolls one time, at the start
+	explicit CreatureCaveSystem(creature_cave::ScrollRules rules = creature_cave::k_BaseScrollRules)
+	    : _scrollRules(rules)
+	{
+	}
 	void Reset() override { _creatureShown = true; }
 	/// The state is the switch of the scripts that shows the creature
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -68,6 +73,7 @@ public:
 	[[nodiscard]] bool CursorOverCaveCreature(const screen_pick::View& view) const override;
 
 private:
+	creature_cave::ScrollRules _scrollRules;
 	/// Makes the copy of the player's creature by the fire as the creature room is first drawn on a visit, and drops it
 	/// as the player leaves the temple
 	void KeepCaveCreature();
