@@ -774,17 +774,6 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 		return get(fmt::format("HELP_TEXT_HOW_MUCH_{:02}", std::clamp(level, 0, 4) + 1));
 	};
 	const auto* creature = facts.creature ? &*facts.creature : nullptr;
-	// The texts about the player's creature are a blank line without one
-	const auto aboutCreature = [&](const auto& write) {
-		if (creature != nullptr)
-		{
-			write(*creature);
-		}
-		else
-		{
-			text.AddNewLine();
-		}
-	};
 
 	switch (content)
 	{
@@ -822,41 +811,66 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 	{
 		text.Add(get("HELP_TEXT_ROOM_CREATURE_SCROLL_TITLE"));
 		text.AddNewLine();
-		aboutCreature([&](const CreatureFacts& c) { named("HELP_TEXT_ROOM_CREATURE_SCROLL_NAME", c.name); });
-		aboutCreature([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_AGE", c.age); });
-		text.AddNewLine();
-		aboutCreature([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_HEALTH", c.health); });
-		aboutCreature(
-		    [&](const CreatureFacts& c) { named("HELP_TEXT_ROOM_CREATURE_SCROLL_ALIGNMENT", alignment(c.alignment)); });
-		aboutCreature([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_ENERGY", c.energy); });
-		aboutCreature([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_STRENGTH", c.strength); });
-		aboutCreature([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_FATNESS", c.fatness); });
-		aboutCreature([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_EXHAUSTION", c.exhaustion); });
-		aboutCreature([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_DEHYDRATION", c.dehydration); });
-		aboutCreature([&](const CreatureFacts& c) {
-			const auto n = std::clamp(static_cast<int32_t>((c.warmth + 1.0f) * 0.5f * 5.0f), 0, 4);
-			named("HELP_TEXT_ROOM_CREATURE_SCROLL_WARMTH", get(fmt::format("HELP_TEXT_HOW_WARM_{:02}", n + 1)));
-		});
-		aboutCreature([&](const CreatureFacts& c) {
-			named("HELP_TEXT_ROOM_CREATURE_SCROLL_ILLNESS",
-			      get(fmt::format("HELP_TEXT_HOW_ILL_{:02}", temple_scrolls::IllnessText(c.illness) + 1)));
-		});
-		aboutCreature([&](const CreatureFacts& c) {
-			named("HELP_TEXT_ROOM_CREATURE_SCROLL_SPELLS_RECEIVED",
-			      c.miracleApplied ? get(fmt::format("HELP_TEXT_CREATURE_RECEIVED_SPELL_{:02}", *c.miracleApplied + 1))
-			                       : get("HELP_TEXT_DIALOG_ADDITION_101"));
-		});
-		aboutCreature([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_AMOUNTOFPOO", c.poo); });
-		text.AddNewLine();
-		constexpr std::array<std::string_view, 7> k_Tallies {
-		    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFPEOPLEKILLED",    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFANIMALSKILLED",
-		    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFCREATURESKILLED", "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFBATTLESFOUGHT",
-		    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFBATTLESWON",      "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFPOOS",
-		    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFMUSHROOMSEATEN",
+		// The lines of the creature, or blank lines without one. The tyke has the same lines.
+		const auto attributes = [&](const CreatureFacts* about) {
+			const auto line = [&](const auto& write) {
+				if (about != nullptr)
+				{
+					write(*about);
+				}
+				else
+				{
+					text.AddNewLine();
+				}
+			};
+			line([&](const CreatureFacts& c) { named("HELP_TEXT_ROOM_CREATURE_SCROLL_NAME", c.name); });
+			line([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_AGE", c.age); });
+			text.AddNewLine();
+			line([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_HEALTH", c.health); });
+			line([&](const CreatureFacts& c) { named("HELP_TEXT_ROOM_CREATURE_SCROLL_ALIGNMENT", alignment(c.alignment)); });
+			line([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_ENERGY", c.energy); });
+			line([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_STRENGTH", c.strength); });
+			line([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_FATNESS", c.fatness); });
+			line([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_EXHAUSTION", c.exhaustion); });
+			line([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_DEHYDRATION", c.dehydration); });
+			line([&](const CreatureFacts& c) {
+				const auto n = std::clamp(static_cast<int32_t>((c.warmth + 1.0f) * 0.5f * 5.0f), 0, 4);
+				named("HELP_TEXT_ROOM_CREATURE_SCROLL_WARMTH", get(fmt::format("HELP_TEXT_HOW_WARM_{:02}", n + 1)));
+			});
+			line([&](const CreatureFacts& c) {
+				named("HELP_TEXT_ROOM_CREATURE_SCROLL_ILLNESS",
+				      get(fmt::format("HELP_TEXT_HOW_ILL_{:02}", temple_scrolls::IllnessText(c.illness) + 1)));
+			});
+			line([&](const CreatureFacts& c) {
+				named("HELP_TEXT_ROOM_CREATURE_SCROLL_SPELLS_RECEIVED",
+				      c.miracleApplied ? get(fmt::format("HELP_TEXT_CREATURE_RECEIVED_SPELL_{:02}", *c.miracleApplied + 1))
+				                       : get("HELP_TEXT_DIALOG_ADDITION_101"));
+			});
+			line([&](const CreatureFacts& c) { number("HELP_TEXT_ROOM_CREATURE_SCROLL_AMOUNTOFPOO", c.poo); });
+			text.AddNewLine();
+			constexpr std::array<std::string_view, 7> k_Tallies {
+			    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFPEOPLEKILLED",
+			    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFANIMALSKILLED",
+			    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFCREATURESKILLED",
+			    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFBATTLESFOUGHT",
+			    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFBATTLESWON",
+			    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFPOOS",
+			    "HELP_TEXT_ROOM_CREATURE_SCROLL_NUMBEROFMUSHROOMSEATEN",
+			};
+			for (size_t i = 0; i < k_Tallies.size(); ++i)
+			{
+				line([&](const CreatureFacts& c) { number(k_Tallies.at(i), c.tallies.at(i)); });
+			}
 		};
-		for (size_t i = 0; i < k_Tallies.size(); ++i)
+		attributes(creature);
+		// In Creature Isle, the lines of the creature's first tyke follow, with no title. A blank line comes before and
+		// after the mark of the tyke's colour.
+		if (creature != nullptr && facts.tyke.has_value())
 		{
-			aboutCreature([&](const CreatureFacts& c) { number(k_Tallies.at(i), c.tallies.at(i)); });
+			text.AddNewLine();
+			text.Add(TempleScrollText::k_TykeInk);
+			text.AddNewLine();
+			attributes(&*facts.tyke);
 		}
 		text.End();
 		break;
@@ -878,10 +892,10 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 		}
 		// In Creature Isle, the same actions of the creature's first tyke follow, after the mark of the tyke's colour.
 		// The mark has no new line after it.
-		if (!creature->tykeActions.empty())
+		if (facts.tyke.has_value())
 		{
 			text.Add(TempleScrollText::k_TykeInk);
-			for (const auto& action : creature->tykeActions)
+			for (const auto& action : facts.tyke->actions)
 			{
 				text.Add(get(action.known ? fmt::format("HELP_TEXT_TYKE_LESSON_LEARN_NORMAL_ACTION_{:02}", action.text)
 				                          : fmt::format("HELP_TEXT_TYKE_LESSON_HASNT_LEARN_NORMAL_ACTION_{:02}", action.text)));
@@ -935,11 +949,22 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 		text.AddNewLine();
 		if (creature != nullptr)
 		{
-			for (const auto& miracle : creature->miracles)
+			const auto miracles = [&](const CreatureFacts& about) {
+				for (const auto& miracle : about.miracles)
+				{
+					text.Add(helpText(miracle.text));
+					text.Add(gui::ToUtf16(fmt::format("{}%", miracle.percent)));
+					text.AddNewLine();
+				}
+			};
+			miracles(*creature);
+			// In Creature Isle, the miracles of the creature's first tyke follow, after a blank line and the mark of the
+			// tyke's colour. Each line has the text for a tyke.
+			if (facts.tyke.has_value())
 			{
-				text.Add(helpText(miracle.text));
-				text.Add(gui::ToUtf16(fmt::format("{}%", miracle.percent)));
 				text.AddNewLine();
+				text.Add(TempleScrollText::k_TykeInk);
+				miracles(*facts.tyke);
 			}
 		}
 		text.End();

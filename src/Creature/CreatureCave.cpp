@@ -79,11 +79,8 @@ temple_scrolls::CreatureFacts FactsOf(const Snapshot& snapshot)
 	{
 		facts.miracleApplied = static_cast<int32_t>(*snapshot.spellOn);
 	}
+	facts.tallies = snapshot.tallies;
 	facts.actions = ScrollActionsOf(snapshot.skills, snapshot.firstScrollSkill);
-	if (snapshot.tykeSkills.has_value())
-	{
-		facts.tykeActions = ScrollActionsOf(*snapshot.tykeSkills, snapshot.firstScrollSkill);
-	}
 	// The personality, in the scroll's order. Of anger and compassion, only the one felt more strongly now, and neither
 	// when they are even.
 	for (const auto& [desire, text] : k_Personality)

@@ -133,7 +133,8 @@ TEST(InfoLayout, CreatureIsleAddsColumnsToTheRows)
 	          (Column {.at = 256, .size = 4, .kind = ColumnKind::ScrollToolTip}));
 	EXPECT_EQ(TableOf(layout, Table::FieldType).FileRowSize(), 332);
 	EXPECT_EQ(TableOf(layout, Table::MagicEffect).FileRowSize(), 272);
-	EXPECT_EQ(TableOf(layout, Table::MagicEffect).Columns()[0], (Column {.at = 248, .size = 4, .kind = ColumnKind::Unknown}));
+	EXPECT_EQ(TableOf(layout, Table::MagicEffect).Columns()[0],
+	          (Column {.at = 248, .size = 4, .kind = ColumnKind::TykeLearntText}));
 	EXPECT_EQ(TableOf(layout, Table::ToolTips).FileRowSize(), 12);
 	for (const auto table : {Table::CreatureDesireForType, Table::CreatureInitialSource1, Table::CreatureInitialSource2})
 	{

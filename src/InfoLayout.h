@@ -153,6 +153,9 @@ enum class ColumnKind : uint8_t
 	AtRestMultiplier,
 	/// A number that only Creature Isle has. Its meaning is not known yet.
 	Unknown,
+	/// The help text of a tyke that has learnt the miracle of the row. In Creature Isle, the creature room's scroll of
+	/// miracles shows it for the first tyke.
+	TykeLearntText,
 	/// One float for each species that only Creature Isle has: the chicken, then the crocodile
 	NewSpecies,
 	/// The help text of the tooltip over a scroll that is not started. In Creature Isle, each kind of scroll has its own.
