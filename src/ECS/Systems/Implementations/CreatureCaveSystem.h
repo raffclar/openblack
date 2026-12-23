@@ -60,6 +60,7 @@ public:
 	[[nodiscard]] creature_cave::Screen& GetScreen() override { return _screen; }
 	[[nodiscard]] std::optional<entt::entity> GetCreature() const override;
 	[[nodiscard]] std::optional<creature_cave::Snapshot> Snapshot() const override;
+	[[nodiscard]] std::optional<creature_cave::Snapshot> TykeSnapshot() const override;
 	bool ApplyTattoo(uint8_t site, uint8_t design, glm::u8vec3 colour) override;
 	bool RemoveTattoo(uint8_t site) override;
 	void SetCreatureShown(bool shown) override { _creatureShown = shown; }
@@ -74,6 +75,8 @@ public:
 
 private:
 	creature_cave::ScrollRules _scrollRules;
+	/// What the cave knows of a creature. A tyke's miracles have the texts for a tyke.
+	[[nodiscard]] std::optional<creature_cave::Snapshot> SnapshotOf(entt::entity creature, bool tyke) const;
 	/// Makes the copy of the player's creature by the fire as the creature room is first drawn on a visit, and drops it
 	/// as the player leaves the temple
 	void KeepCaveCreature();
