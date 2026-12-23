@@ -606,6 +606,9 @@ struct Step
 		/// the things on the land. Each step ends at once.
 		NavigationOff,
 		NavigationOn,
+		/// In Creature Isle, a cast that the creature makes on the way to the main step of its agenda, as the Fast
+		/// miracle on itself before a long walk. It does all that a cast does, but it is never the main step.
+		CastBeforeWalk,
 	};
 	Kind kind {Kind::Wait};
 	float seconds {0.0f};

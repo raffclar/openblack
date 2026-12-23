@@ -900,8 +900,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
 	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition),
-	    creature_spell_casting::FightGestureRuleOf(mindEdition), creature_mind::StartFireAgendaOf(mindEdition),
-	    creature_emote::SleepWalksToClearPlace(mindEdition));
+	    creature_self_fast::RuleOf(mindEdition), creature_spell_casting::FightGestureRuleOf(mindEdition),
+	    creature_mind::StartFireAgendaOf(mindEdition), creature_emote::SleepWalksToClearPlace(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();

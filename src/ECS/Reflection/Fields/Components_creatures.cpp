@@ -59,6 +59,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creatures(entt::meta_
 	    .Field<&components::CreatureAntiSpell::shields>("shields")
 	    .Field<&components::CreatureAntiSpell::flashes>("flashes");
 	Reflect<components::CreatureFast> {context};
+	Reflect<components::SelfFastTurn>(context).Field<&components::SelfFastTurn::turn>("turn");
 	Reflect<components::CreatureSquat>(context)
 	    .Field<&components::CreatureSquat::turns>("turns")
 	    .Field<&components::CreatureSquat::smokePlan>("smokePlan");

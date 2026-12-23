@@ -490,17 +490,25 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 	// area refuses one of its walks, and the creature does not want the action while the area holds it. An agenda that
 	// the forced plan gives itself only loses the walks that the area refuses.
 	bool refused = false;
+	size_t walks = agenda->size();
 	if (const auto area = AgendaAreaOf(registry, creature, plan.action, plan.walksBack); area.has_value())
 	{
 		if (plan.agenda.has_value())
 		{
 			agenda = creature_agenda_area::WithoutRefusedWalks(area->first, area->second, std::move(*agenda));
+			walks = agenda->size();
 		}
 		else
 		{
-			refused = creature_agenda_area::RefusesAgenda(area->first, area->second, *agenda);
+			const auto refusedWalk = std::ranges::find_if(*agenda, [&](const creature_mind::Step& step) {
+				return creature_agenda_area::RefusesStep(area->first, area->second, step);
+			});
+			refused = refusedWalk != agenda->end();
+			walks = static_cast<size_t>(refusedWalk - agenda->begin());
 		}
 	}
+	// In Creature Isle, the creature can cast Fast on itself before a long walk. Only the walks before a refused walk count.
+	CastFastBeforeLongWalk(creature, *agenda, walks);
 	if (refused && action.has_value())
 	{
 		mind->leftAreaActions.resize(std::max(mind->leftAreaActions.size(), tables->actions.size()), false);

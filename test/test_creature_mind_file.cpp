@@ -1421,7 +1421,7 @@ TEST(CreatureMindFile, ACreatureIsleFileKeepsTheValuesOfTheLiveCreature)
 	const auto learnt = FreshIsleMind(desires);
 	auto file = creature_mind_model::ToFile(desires, learnt, 13, 0.0f, 0, 3);
 	file.tattooBits = 0x80;
-	file.unknown7 = 4321;
+	file.unknown7 = 99;
 	creature_mind_model::ToIsleFile(file, {.lessonsOpen = {true, false, true, true, false, true},
 	                                       .tyke = true,
 	                                       .masterPlace = 2,
@@ -1433,6 +1433,7 @@ TEST(CreatureMindFile, ACreatureIsleFileKeepsTheValuesOfTheLiveCreature)
 	                                       .canDrop = false,
 	                                       .dumb = true,
 	                                       .rightHandOnly = true,
+	                                       .selfFastTurn = 4321,
 	                                       .life = 0.25f});
 	MindFileData read;
 	ASSERT_EQ(Read(Write(file), read, MindNames::Always, k_IsleLimits), MindResult::Success);
@@ -1440,7 +1441,7 @@ TEST(CreatureMindFile, ACreatureIsleFileKeepsTheValuesOfTheLiveCreature)
 	EXPECT_EQ(read.actionsSeen[1].third, 0u);
 	EXPECT_EQ(read.actionsSeen[4].third, 0u);
 	EXPECT_EQ(read.actionsSeen[5].third, 1u);
-	// The tattoo bits byte is written two times, and the turn of the last Fast on itself stays as the file had it
+	// The tattoo bits byte is written two times. The turn of the last Fast on itself is the turn of the creature.
 	EXPECT_EQ(read.tattooBits, uint8_t {0x80});
 	EXPECT_EQ(read.tattooBitsAgain, uint8_t {0x80});
 	EXPECT_EQ(read.unknown7, 4321u);
@@ -1466,6 +1467,7 @@ TEST(CreatureMindFile, ACreatureIsleFileKeepsTheValuesOfTheLiveCreature)
 	                                        .canDrop = false,
 	                                        .dumb = true,
 	                                        .rightHandOnly = true,
+	                                        .selfFastTurn = 4321,
 	                                        .life = 0.25f});
 	EXPECT_EQ(Write(again), Write(read));
 }

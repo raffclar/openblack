@@ -244,6 +244,10 @@ creature_mind_model::IsleMindValues IsleValuesOf(const ecs::Registry& registry, 
 	values.canDrop = !registry.AllOf<CreatureCannotDrop>(creature);
 	values.dumb = registry.AllOf<DumbCreature>(creature);
 	values.rightHandOnly = registry.AllOf<CreatureRightHandOnly>(creature);
+	if (const auto* fast = registry.TryGet<const SelfFastTurn>(creature); fast != nullptr)
+	{
+		values.selfFastTurn = fast->turn;
+	}
 	if (const auto* needs = registry.TryGet<const CreatureNeeds>(creature); needs != nullptr)
 	{
 		values.life = needs->needs.life;
@@ -330,6 +334,18 @@ void TakeIsleValues(ecs::Registry& registry, entt::entity creature, const creatu
 		Mark<CreatureRightHandOnly>(registry, creature, *file.rightHandOnly != 0);
 	}
 	TakeLinkValues(registry, creature, file);
+	// The creature keeps the game turn of its last cast of Fast on itself before a long walk
+	if (file.unknown7.has_value())
+	{
+		if (*file.unknown7 != 0)
+		{
+			registry.AssignOrReplace<SelfFastTurn>(creature, *file.unknown7);
+		}
+		else
+		{
+			registry.Remove<SelfFastTurn>(creature);
+		}
+	}
 	// The life of the file is set as a script sets it
 	auto* needs = registry.TryGet<CreatureNeeds>(creature);
 	if (file.unknown9.has_value() && needs != nullptr &&
