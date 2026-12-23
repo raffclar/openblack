@@ -138,6 +138,7 @@
 #include "Input/GameActionMapInterface.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/IsleScriptMarkRules.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
 #include "Sound/SoundRequestInterface.h"
@@ -2453,6 +2454,12 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 		if (body == nullptr || transform == nullptr)
 		{
 			return;
+		}
+		// In Creature Isle, a tyke with no activated desire goes back to the stage of a tyke before all else
+		if (registry.AllOf<Tyke>(entity) && mind != nullptr && mind->desires.has_value() &&
+		    creature_tyke::ReturnsToTykeStage(*mind->desires) && Locator::creatureMindSystem::has_value())
+		{
+			Locator::creatureMindSystem::value().MoveToStage(entity, script::isle_marks::k_TykeStage);
 		}
 		// In Creature Isle, the creature counts as led by the leash of its player
 		ShareLeash(entity);
