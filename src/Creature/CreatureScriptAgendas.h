@@ -56,6 +56,8 @@ constexpr float k_FacePlaceSeconds = 0.1f;
 /// Hurl: from where it stands, it throws the held thing at the thing to act on, with an angry face. It aims at the place
 /// of the thing as the throw starts. The point is the place of a thing that has gone.
 [[nodiscard]] std::vector<Step> HurlHeld(uint32_t thing, glm::vec2 point);
+/// Bowl: in Creature Isle, it lets go of the held thing with the bowl animation, which rolls the thing ahead
+[[nodiscard]] std::vector<Step> Bowl();
 
 /// Turning to face a thing and watching it for a day
 [[nodiscard]] std::vector<Step> LookForever(uint32_t thing);

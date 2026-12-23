@@ -70,4 +70,18 @@ struct ReportedHand
 	bool insideTemple {false};
 };
 
+/// The cursor of a player in the window, as the last view report that a turn did tells it. In Creature Isle, a script
+/// reads the cursor. The left hand of the player gets this component when a script first asks for the cursor. From then
+/// on, the view reports of the player carry the cursor. A game where no script asks keeps no cursor.
+struct ReportedPointer
+{
+	/// A view report carried the cursor. False until the first report after the script asked.
+	bool reported {false};
+	/// The place of the cursor in pixels from the top left of the window
+	uint16_t x {0};
+	uint16_t y {0};
+	/// The buttons of the mouse that are down, as the masks of the game
+	uint8_t buttons {0};
+};
+
 } // namespace openblack::ecs::components

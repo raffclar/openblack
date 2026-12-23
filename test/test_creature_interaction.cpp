@@ -528,6 +528,24 @@ TEST(CreatureObjectActions, InCreatureIsleACreaturePicksUpAListedStaticThatNoScr
 	EXPECT_FALSE(MayPickUpKind({.rule = KindRule::ListedStatic, .canBePickedUp = true, .toy = true}, {}));
 }
 
+TEST(CreatureObjectActions, InCreatureIsleAScriptedCreaturePicksUpALockedAnimal)
+{
+	using creature_object_actions::KindFacts;
+	using creature_object_actions::KindRule;
+	using creature_object_actions::MayPickUpKind;
+	const KindFacts isle {.rule = KindRule::ScriptedLiving, .canBePickedUp = true};
+	const KindFacts base {.rule = KindRule::Whole, .canBePickedUp = true};
+	// The wolf of the herding trial takes a sheep that the script locked, also when it is out of the map
+	EXPECT_TRUE(MayPickUpKind(isle, {.cannotBePickedUp = true, .creatureScripted = true}));
+	EXPECT_TRUE(MayPickUpKind(isle, {.cannotBePickedUp = true, .creatureScripted = true, .inMapOrHeldByCreature = false}));
+	// The creature of the player does not take it, and the base game refuses each creature
+	EXPECT_FALSE(MayPickUpKind(isle, {.cannotBePickedUp = true}));
+	EXPECT_FALSE(MayPickUpKind(base, {.cannotBePickedUp = true, .creatureScripted = true}));
+	// The whole rule holds for an animal that no script locked
+	EXPECT_TRUE(MayPickUpKind(isle, {}));
+	EXPECT_FALSE(MayPickUpKind(isle, {.creatureScripted = true, .inMapOrHeldByCreature = false}));
+}
+
 TEST(CreatureObjectActions, TheFactsThatARuleDoesNotReadDoNotChangeItsAnswer)
 {
 	using creature_object_actions::KindFacts;
@@ -535,9 +553,9 @@ TEST(CreatureObjectActions, TheFactsThatARuleDoesNotReadDoNotChangeItsAnswer)
 	using creature_object_actions::MayPickUpKind;
 	using creature_object_actions::PickUpFacts;
 	using creature_object_actions::PickUpFactsUsed;
-	constexpr std::array k_Rules {KindRule::Never, KindRule::Always,   KindRule::Toy,
-	                              KindRule::Bird,  KindRule::Mushroom, KindRule::Pile,
-	                              KindRule::Whole, KindRule::Scaffold, KindRule::ListedStatic};
+	constexpr std::array k_Rules {KindRule::Never,        KindRule::Always,        KindRule::Toy,   KindRule::Bird,
+	                              KindRule::Mushroom,     KindRule::Pile,          KindRule::Whole, KindRule::Scaffold,
+	                              KindRule::ListedStatic, KindRule::ScriptedLiving};
 	const std::array lifts {std::optional<creature_object_actions::LiftFacts> {},
 	                        std::optional(creature_object_actions::LiftFacts {.reach = 1.0f, .creatureWeight = 1.0f}),
 	                        std::optional(creature_object_actions::LiftFacts {.thingRadius = 2.0f, .reach = 1.0f})};
@@ -554,8 +572,8 @@ TEST(CreatureObjectActions, TheFactsThatARuleDoesNotReadDoNotChangeItsAnswer)
 			                      .handCanTake = (kindBits & 16u) != 0,
 			                      .listed = (kindBits & 32u) != 0};
 			const auto used = creature_object_actions::PickUpFactsUsedBy(kind);
-			// Each set of the eight pick-up flags, with each lift
-			for (uint32_t bits = 0; bits < (1u << 8); ++bits)
+			// Each set of the nine pick-up flags, with each lift
+			for (uint32_t bits = 0; bits < (1u << 9); ++bits)
 			{
 				for (const auto& lift : lifts)
 				{
@@ -564,6 +582,7 @@ TEST(CreatureObjectActions, TheFactsThatARuleDoesNotReadDoNotChangeItsAnswer)
 					                         .worshippingForCreaturesPlayer = (bits & 4u) != 0,
 					                         .inScript = (bits & 8u) != 0,
 					                         .computerCreatureNotScripted = (bits & 16u) != 0,
+					                         .creatureScripted = (bits & 256u) != 0,
 					                         .townArtefact = (bits & 32u) != 0,
 					                         .inMapOrHeldByCreature = (bits & 64u) != 0,
 					                         .leashTiedToIt = (bits & 128u) != 0,

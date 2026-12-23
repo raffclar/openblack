@@ -16,6 +16,7 @@
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptAnimation.h"
 #include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/ScriptRemind.h"
 #include "ECS/Components/ScriptSpotVisual.h"
@@ -92,6 +93,21 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	Reflect<components::InScript> {context};
 	Reflect<components::ScriptControlled> {context};
 	Reflect<components::ScriptMarker> {context};
+	Reflect<components::ScriptDolphin>(context)
+	    .Field<&components::ScriptDolphin::position>("position")
+	    .Field<&components::ScriptDolphin::turnStart>("turnStart")
+	    .Field<&components::ScriptDolphin::destination>("destination")
+	    .Field<&components::ScriptDolphin::angle>("angle")
+	    .Field<&components::ScriptDolphin::speed>("speed")
+	    .Field<&components::ScriptDolphin::move>("move")
+	    .Field<&components::ScriptDolphin::onTrip>("onTrip")
+	    .Field<&components::ScriptDolphin::from>("from")
+	    .Field<&components::ScriptDolphin::to>("to")
+	    .Field<&components::ScriptDolphin::waited>("waited")
+	    .Field<&components::ScriptDolphin::drawnClip>("drawnClip")
+	    .Field<&components::ScriptDolphin::clipPlace>("clipPlace")
+	    .Field<&components::ScriptDolphin::clipCarry>("clipCarry")
+	    .Field<&components::ScriptDolphin::drawn>("drawn");
 	Reflect<components::ScriptHighlight>(context)
 	    .Field<&components::ScriptHighlight::kind>("kind")
 	    .Field<&components::ScriptHighlight::scriptId>("scriptId")

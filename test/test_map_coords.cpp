@@ -108,3 +108,14 @@ TEST(MapCoords, TheLandUnderTheHandIsReadAtTheMapPositionOfToFixed)
 	}
 	EXPECT_EQ(gameRead(2620.5266f), map_coords::ToFixed(2620.5266f));
 }
+
+TEST(MapCoords, APointOffTheMapComesToTheCellAtTheEdge)
+{
+	constexpr int32_t k_LastCell = 511 << 16;
+	const auto held = map_coords::HeldOnMap({.x = (600 << 16) | 0x1234, .z = -0x10000 | 0x42, .altitude = 2.0f});
+	EXPECT_EQ(held.x, k_LastCell | 0x1234);
+	EXPECT_EQ(held.z, 0x42);
+	EXPECT_EQ(held.altitude, 2.0f);
+	const map_coords::MapCoords inside {.x = (300 << 16) | 7, .z = 9, .altitude = 0.0f};
+	EXPECT_EQ(map_coords::HeldOnMap(inside), inside);
+}

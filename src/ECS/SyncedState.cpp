@@ -55,6 +55,11 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "Shark", .field = "clipPlace", .marker = ""},
     {.component = "Shark", .field = "heading", .marker = ""},
     {.component = "Shark", .field = "drawn", .marker = ""},
+    // In Creature Isle, a dolphin plays its clip in the frames, drawn between its places of the last two turns
+    {.component = "ScriptDolphin", .field = "drawnClip", .marker = ""},
+    {.component = "ScriptDolphin", .field = "clipPlace", .marker = ""},
+    {.component = "ScriptDolphin", .field = "clipCarry", .marker = ""},
+    {.component = "ScriptDolphin", .field = "drawn", .marker = ""},
     {.component = "AnimatedStaticPose", .field = "", .marker = ""},
     // The villagers are drawn gliding between their turns
     {.component = "VillagerPose", .field = "place", .marker = ""},

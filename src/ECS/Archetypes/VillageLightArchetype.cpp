@@ -16,10 +16,12 @@
 #include <glm/vec3.hpp>
 
 #include "3D/VillageLights.h"
+#include "Common/Edition.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "Graphics/Texture2D.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
@@ -34,6 +36,7 @@ entt::entity VillageLightArchetype::Create(const glm::vec3& position, VillageLig
 	// Everything about it is drawn from the C runtime's numbers rather than the game's
 	auto& random = Locator::gameRandom::value();
 
+	const auto edition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	const auto light = registry.Create();
 	registry.Assign<Transform>(light, position, glm::mat3(1.0f), glm::vec3(1.0f));
 	registry.Assign<VillageLight>(light, VillageLight {
@@ -42,6 +45,7 @@ entt::entity VillageLightArchetype::Create(const glm::vec3& position, VillageLig
 	                                         .flicker = glm::vec2(0.0f),
 	                                         .glowSize = village_lights::k_GlowSize,
 	                                         .owner = owner,
+	                                         .burnsByDay = owner == entt::null && village_lights::LoneLightBurnsByDay(edition),
 	                                     });
 
 	auto& textures = Locator::resources::value().GetTextures();

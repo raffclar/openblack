@@ -11,6 +11,7 @@
 
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/CreatureLocomotion.h"
+#include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Registry.h"
@@ -35,6 +36,10 @@ std::optional<map_coords::MapCoords> ecs::script_destination::Of(const Registry&
 	if (const auto* walk = registry.TryGet<const WallHug>(thing); walk != nullptr && registry.AllOf<Villager>(thing))
 	{
 		return map_coords::MapCoords {.x = walk->goalPlace.x, .z = walk->goalPlace.y, .altitude = walk->goalHeight};
+	}
+	if (const auto* dolphin = registry.TryGet<const ScriptDolphin>(thing))
+	{
+		return dolphin->destination;
 	}
 	return std::nullopt;
 }

@@ -29,6 +29,7 @@
 
 #include "3D/L3DMesh.h"
 #include "3D/LowResolutionTextures.h"
+#include "3D/MeshPartVertices.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Graphics/BufferPages.h"
 #include "Graphics/GraphicsDeviceInterface.h"
@@ -1104,4 +1105,37 @@ TEST_F(MeshPrepare, ManyThreadsTakeAndGiveRunsAtOnce)
 	}
 	EXPECT_EQ(pages.PageCount(), 0U);
 	EXPECT_EQ(pages.KeptBytes(), 0U);
+}
+
+TEST(MeshPartVertices, APartWithoutBonesUsesTheVerticesOfTheBody)
+{
+	using mesh_part_vertices::Part;
+	using mesh_part_vertices::SourceOf;
+	// A body with bones, then two boxes without bones, as a giant of Creature Isle
+	const std::vector<Part> giant {
+	    {.hasBones = true, .hasGroups = true, .vertices = 585},
+	    {.hasBones = false, .hasGroups = false, .vertices = 8},
+	    {.hasBones = false, .hasGroups = false, .vertices = 37},
+	};
+	EXPECT_EQ(SourceOf(giant, 0), 0U);
+	EXPECT_EQ(SourceOf(giant, 1), 0U);
+	EXPECT_EQ(SourceOf(giant, 2), 0U);
+}
+
+TEST(MeshPartVertices, APartOfAModelWithoutBonesKeepsItsOwnVertices)
+{
+	using mesh_part_vertices::Part;
+	using mesh_part_vertices::SourceOf;
+	const std::vector<Part> house {
+	    {.hasBones = false, .hasGroups = false, .vertices = 100},
+	    {.hasBones = false, .hasGroups = false, .vertices = 8},
+	};
+	EXPECT_EQ(SourceOf(house, 0), 0U);
+	EXPECT_EQ(SourceOf(house, 1), 1U);
+	// The body has too few vertices for the part
+	const std::vector<Part> small {
+	    {.hasBones = true, .hasGroups = true, .vertices = 4},
+	    {.hasBones = false, .hasGroups = false, .vertices = 8},
+	};
+	EXPECT_EQ(SourceOf(small, 1), 1U);
 }

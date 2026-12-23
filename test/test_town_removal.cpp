@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Reward.h"
@@ -158,4 +159,38 @@ TEST(TownRemoval, ForgetDoesNothingToAThingThatIsNotATown)
 	const auto thing = registry.Create();
 	town_removal::Forget(registry, thing);
 	EXPECT_TRUE(registry.Valid(thing));
+}
+
+TEST(TownRemoval, ABuildingJoinsATownAsItsNewestBuilding)
+{
+	Registry registry;
+	const auto town = MakeTown(registry, 10);
+	const auto older = registry.Create();
+	const auto hut = registry.Create();
+	registry.Assign<Abode>(hut).townId = k_NoTown;
+	registry.Get<Town>(town).abodes = {older};
+	EXPECT_TRUE(town_removal::JoinIfStillThere(registry, hut, town));
+	EXPECT_EQ(registry.Get<const Abode>(hut).townId, 10U);
+	EXPECT_EQ(registry.Get<const Town>(town).abodes, (std::vector<entt::entity> {hut, older}));
+}
+
+TEST(TownRemoval, ABuildingDoesNotJoinATownThatWent)
+{
+	Registry registry;
+	const auto town = MakeTown(registry, 11);
+	const auto wonder = registry.Create();
+	registry.Assign<Abode>(wonder).townId = k_NoTown;
+	// The wonder left this town, and the town had nothing more, so the town went
+	town_removal::Forget(registry, town);
+	EXPECT_FALSE(town_removal::JoinIfStillThere(registry, wonder, town));
+	EXPECT_EQ(registry.Get<const Abode>(wonder).townId, k_NoTown);
+}
+
+TEST(TownRemoval, OnlyABuildingJoinsATown)
+{
+	Registry registry;
+	const auto town = MakeTown(registry, 12);
+	const auto rock = registry.Create();
+	EXPECT_FALSE(town_removal::JoinIfStillThere(registry, rock, town));
+	EXPECT_TRUE(registry.Get<const Town>(town).abodes.empty());
 }

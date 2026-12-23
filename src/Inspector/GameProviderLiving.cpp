@@ -31,6 +31,7 @@
 #include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Reward.h"
+#include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/Shark.h"
 #include "ECS/Components/SoundTag.h"
 #include "ECS/Components/TownArtefact.h"
@@ -40,6 +41,7 @@
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/WalkPath.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/Components/WaterCannon.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/Registry.h"
@@ -53,6 +55,7 @@
 #include "ECS/Systems/ChimneySmokeSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
 #include "ECS/Systems/FireflySystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
@@ -69,6 +72,7 @@
 #include "ECS/Systems/VillageLightSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/WalkPathSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "GameProviderShared.h"
 #include "InfoConstants.h"
@@ -460,6 +464,58 @@ std::unique_ptr<ProviderInterface> LivingProvider()
 		                  }
 		                  return Json {{"wake_timer", sharks.GetWakeTimer()}, {"sharks", std::move(items)}};
 	                  }));
+	provider->Add(Query("dolphins", "In Creature Isle, the dolphins that the scripts make: where each is and was at the "
+	                                "start of the turn, its destination, its move, its speed and its trip"),
+	              Serve<Locator::dolphinSystem>(
+	                  "the dolphins", [](const ecs::systems::DolphinSystemInterface& /*dolphins*/, const QueryContext& /*c*/) {
+		                  Json items = Json::array();
+		                  if (const auto* registry = Registry(); registry != nullptr)
+		                  {
+			                  registry->Each<const ecs::components::ScriptDolphin>(
+			                      [&items, registry](entt::entity entity, const ecs::components::ScriptDolphin& dolphin) {
+				                      const auto metres = [](const map_coords::MapCoords& at) {
+					                      return Point(glm::vec2(map_coords::ToMetres(at.x), map_coords::ToMetres(at.z)));
+				                      };
+				                      auto item = Listed(*registry, entity);
+				                      item["at"] = metres(dolphin.position);
+				                      item["turn_start"] = metres(dolphin.turnStart);
+				                      item["destination"] = metres(dolphin.destination);
+				                      item["angle"] = dolphin.angle;
+				                      item["speed"] = dolphin.speed;
+				                      item["move"] = static_cast<int32_t>(dolphin.move.move);
+				                      item["on_trip"] = dolphin.onTrip;
+				                      item["from"] = metres(dolphin.from);
+				                      item["to"] = metres(dolphin.to);
+				                      item["waited"] = dolphin.waited;
+				                      item["clip"] = dolphin.drawnClip;
+				                      item["clip_place"] = dolphin.clipPlace;
+				                      items.push_back(std::move(item));
+			                      });
+		                  }
+		                  return Json {{"dolphins", std::move(items)}};
+	                  }));
+	provider->Add(
+	    Query("water_cannons", "In Creature Isle, the water cannons that the scripts make: the pivot of each barrel, "
+	                           "its aim, its burst of shots and the shots in the game"),
+	    Serve<Locator::waterCannonSystem>("the water cannons", [](const ecs::systems::WaterCannonSystemInterface& /*cannons*/,
+	                                                              const QueryContext& /*context*/) {
+		    Json items = Json::array();
+		    if (const auto* registry = Registry(); registry != nullptr)
+		    {
+			    registry->Each<const ecs::components::WaterCannon>(
+			        [&items, registry](entt::entity entity, const ecs::components::WaterCannon& cannon) {
+				        auto item = Listed(*registry, entity);
+				        item["pivot"] = Point(cannon.pivot);
+				        item["aim_across"] = cannon.aim.across;
+				        item["aim_up"] = cannon.aim.up;
+				        item["pause_turn"] = cannon.burst.pauseTurn;
+				        item["burst_shots"] = cannon.burst.shots;
+				        item["shots"] = cannon.shots.size();
+				        items.push_back(std::move(item));
+			        });
+		    }
+		    return Json {{"water_cannons", std::move(items)}};
+	    }));
 	provider->Add(Query("intro", "The opening's light falling onto the boy and the god's hand lifting him and setting him "
 	                             "down: the stage, the light's state and head, the chasing camera, the hand's clip time and "
 	                             "where it holds the boy"),

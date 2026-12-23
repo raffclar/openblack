@@ -21,6 +21,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Dice.h"
 #include "ECS/PhysicsClasses.h"
 #include "ECS/PhysicsGround.h"
 #include "ECS/Registry.h"
@@ -99,6 +100,10 @@ DynamicsSystem::StartOfThrow(entt::entity object, const std::optional<std::pair<
 FromHandResult DynamicsSystem::LetGoFromHand(entt::entity object, const FromHand& release)
 {
 	auto& registry = Entities();
+	if (IsAvailable(object))
+	{
+		dice::StartRoll(registry, object);
+	}
 	if (!IsAvailable(object) || registry.AllOf<InPhysics>(object))
 	{
 		return {};

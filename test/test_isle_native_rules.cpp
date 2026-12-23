@@ -61,6 +61,16 @@ TEST(IsleNativeRules, MouseDownGivesTwoForTheRightButton)
 	EXPECT_EQ(MouseDownValue(2U, false), 0U);
 }
 
+TEST(IsleNativeRules, TheCursorGivesItsPlaceOverTheSizeOfTheWindow)
+{
+	EXPECT_FLOAT_EQ(PointerShare(0, 800), 0.0f);
+	EXPECT_FLOAT_EQ(PointerShare(400, 800), 0.5f);
+	EXPECT_FLOAT_EQ(PointerShare(800, 800), 1.0f);
+	EXPECT_FLOAT_EQ(PointerShare(150, 600), 0.25f);
+	// A window of no size gives 0
+	EXPECT_FLOAT_EQ(PointerShare(10, 0), 0.0f);
+}
+
 TEST(IsleNativeRules, AGrownCreatureNeedsTheTimesOfItsSpeciesRoundedDown)
 {
 
@@ -96,4 +106,15 @@ TEST(IsleNativeRules, TheSpellSkillIsTheShareOfTheSightingsAtMostOne)
 	// No sightings needed: a sighting gives 1, and none gives the result of zero over zero
 	EXPECT_FLOAT_EQ(SpellSkill(2, 0.0f), 1.0f);
 	EXPECT_TRUE(std::isnan(SpellSkill(0, 0.0f)));
+}
+
+TEST(IsleNativeRules, TheFragmentRadiusIsASphere)
+{
+	const glm::vec3 point {10.0f, 0.0f, 10.0f};
+	// The height counts
+	EXPECT_FALSE(InFragmentRadius(point, {10.0f, 500.0f, 15.0f}, 10.0f));
+	EXPECT_TRUE(InFragmentRadius(point, {10.0f, 6.0f, 10.0f}, 10.0f));
+	// A piece at exactly the radius is in it
+	EXPECT_TRUE(InFragmentRadius(point, {13.0f, 0.0f, 14.0f}, 5.0f));
+	EXPECT_FALSE(InFragmentRadius(point, {13.0f, 0.0f, 14.0f}, 4.9f));
 }

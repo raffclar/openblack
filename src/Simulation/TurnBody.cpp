@@ -45,6 +45,7 @@
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/CreatureCarried.h"
+#include "ECS/Dice.h"
 #include "ECS/Map.h"
 #include "ECS/OwnTemple.h"
 #include "ECS/RealWeatherLand.h"
@@ -76,6 +77,7 @@
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/CreatureWebPageSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
@@ -134,6 +136,7 @@
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WalkPathSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
@@ -861,6 +864,12 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 		// The things that the scripts walk along tracks move on
 		Locator::walkPathSystem::value().ProcessTurn();
 		break;
+	case Step::WaterCannons:
+		Locator::waterCannonSystem::value().ProcessTurn();
+		break;
+	case Step::Dolphins:
+		Locator::dolphinSystem::value().ProcessTurn();
+		break;
 	case Step::Mists:
 		// The mists that a script fades take a step of their size and their alpha
 		if (Locator::mistSystem::has_value())
@@ -873,6 +882,13 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 		if (Locator::puzzleGameSystem::has_value())
 		{
 			Locator::puzzleGameSystem::value().ProcessTurn();
+		}
+		break;
+	case Step::Dice:
+		// The base game has no dice, so nothing occurs there
+		if (Locator::dynamicsSystem::has_value())
+		{
+			ecs::dice::ProcessTurn(Locator::entitiesRegistry::value(), Locator::dynamicsSystem::value());
 		}
 		break;
 	case Step::Footpaths:

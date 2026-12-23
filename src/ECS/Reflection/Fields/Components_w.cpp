@@ -15,6 +15,7 @@
 
 #include "ECS/Components/WalkPath.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/Components/WaterCannon.h"
 #include "ECS/Components/Weather.h"
 #include "ECS/Components/Wonder.h"
 #include "ECS/Components/Workshop.h"
@@ -63,6 +64,14 @@ void openblack::ecs::reflection::RegisterFields_Components_w(entt::meta_ctx& con
 	    .Field<&components::WallHug::turnsUntilStepRebuild>("turnsUntilStepRebuild")
 	    .Field<&components::WallHug::position>("position")
 	    .Field<&components::WallHug::placedAt>("placedAt");
+	Reflect<components::WaterCannon>(context)
+	    .Field<&components::WaterCannon::barrel>("barrel")
+	    .Field<&components::WaterCannon::pivot>("pivot")
+	    .Field<&components::WaterCannon::aim>("aim")
+	    .Field<&components::WaterCannon::burst>("burst")
+	    .Field<&components::WaterCannon::shots>("shots");
+	Reflect<components::WaterCannonBarrel>(context).Field<&components::WaterCannonBarrel::cannon>("cannon");
+	Reflect<components::WaterCannonShot>(context).Field<&components::WaterCannonShot::struck>("struck");
 	Reflect<components::WeatherInfo>(context)
 	    .Field<&components::WeatherInfo::temperature>("temperature")
 	    .Field<&components::WeatherInfo::rain>("rain")

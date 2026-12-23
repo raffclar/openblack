@@ -37,6 +37,7 @@
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DojoPlinthSystemInterface.h"
+#include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
@@ -66,6 +67,7 @@
 #include "ECS/Systems/VillageLightSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
@@ -288,6 +290,13 @@ void PlayFrameEffects(FrameViewInterface& view)
 		}
 		// The sharks swim between their last two turns and leave their wakes
 		Locator::sharkSystem::value().Update(gameTime, clock.GetTurnFraction());
+		// In Creature Isle, the dolphins swim between their last two turns and play their clips
+		Locator::dolphinSystem::value().Update(gameTime, clock.GetTurnFraction());
+		// In Creature Isle, the shots of the water cannons leave drops of water, and a mark shows where a shot lands
+		if (view.ShowsWorld())
+		{
+			Locator::waterCannonSystem::value().Update(clock.GetFramePaceTime(), gameTime);
+		}
 		// The opening's light falls and its hand lifts the boy and sets him down, by the frame's game time
 		Locator::introSystem::value().Update(static_cast<uint32_t>(clock.GetFrameGameTime().count()));
 		// The explorers' boat is pushed into the sea and sails away, by the frame's game time

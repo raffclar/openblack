@@ -26,6 +26,7 @@ class Registry;
 /// - A villager: the goal of its walk, and the height of the goal above the land.
 /// - An animal: the goal of its move, and the height above the land that it wants to have there.
 /// - A creature: the place that its walks set (see CreatureLocomotion::scriptDestination).
+/// - In Creature Isle, a dolphin that a script made: the place that its move goes to.
 /// Any other thing has no destination.
 namespace openblack::ecs::script_destination
 {

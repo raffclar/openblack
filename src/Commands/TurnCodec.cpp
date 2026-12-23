@@ -412,7 +412,8 @@ void WriteAction(Writer& out, const Action& action)
 		               out.Number(command.cameraOrders);
 		               out.Byte(static_cast<uint8_t>((command.cameraArrived ? 1u : 0u) | (command.gripsLand ? 2u : 0u) |
 		                                             (command.otherButton ? 4u : 0u) | (command.mouseWheel ? 8u : 0u) |
-		                                             (command.cameraTurned ? 16u : 0u) | (command.insideTemple ? 32u : 0u)));
+		                                             (command.cameraTurned ? 16u : 0u) | (command.insideTemple ? 32u : 0u) |
+		                                             (command.pointer.has_value() ? 64u : 0u)));
 		               out.Number(command.cameraIcons);
 		               // The keys held, as their count and then each key's number
 		               out.Byte(static_cast<uint8_t>(command.keysHeld.count()));
@@ -424,6 +425,13 @@ void WriteAction(Writer& out, const Action& action)
 			               }
 		               }
 		               out.Number(command.mouseButtons);
+		               // The cursor follows only when the flags say so
+		               if (command.pointer.has_value())
+		               {
+			               out.Number(command.pointer->x);
+			               out.Number(command.pointer->y);
+			               out.Byte(command.pointer->buttons);
+		               }
 	               },
 	               [&out](const GiveCallOff& command) { out.Entity(command.creature); },
 	               [&out](const CreatureTattoo& command) {
@@ -1074,7 +1082,7 @@ DecodeError ReadAction(Reader& in, Action& action)
 		report.inclusionDistance = in.Float();
 		report.cameraOrders = in.Number<uint32_t>();
 		const auto flags = in.Byte();
-		if (flags > 63)
+		if (flags > 127)
 		{
 			return DecodeError::Value;
 		}
@@ -1100,6 +1108,14 @@ DecodeError ReadAction(Reader& in, Action& action)
 			report.keysHeld.set(key);
 		}
 		report.mouseButtons = in.Number<uint32_t>();
+		if ((flags & 64u) != 0)
+		{
+			player_commands::PointerReport pointer {};
+			pointer.x = in.Number<uint16_t>();
+			pointer.y = in.Number<uint16_t>();
+			pointer.buttons = in.Byte();
+			report.pointer = pointer;
+		}
 		action = report;
 		return DecodeError::None;
 	}

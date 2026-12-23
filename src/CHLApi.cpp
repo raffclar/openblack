@@ -589,6 +589,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CreatureCreateRelativeToCreature = 66;
 		    constexpr uint32_t k_CreatureSetKnowsAction = 68;
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
+		    constexpr uint32_t k_SetHeadingAndSpeed = 121;
+		    constexpr uint32_t k_SetActive = 248;
 		    constexpr uint32_t k_CreateHighlight = 265;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
 		    constexpr uint32_t k_SetCreatureFollowMaster = 463;
@@ -600,6 +602,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GameDeleteFire = 465;
 		    constexpr uint32_t k_GetObjectEp = 466;
 		    constexpr uint32_t k_CreatePlayerTemple = 469;
+		    constexpr uint32_t k_SetDieRollCheck = 475;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
@@ -608,11 +611,14 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetObjectColour = 503;
 		    constexpr uint32_t k_EffectFromFile = 504;
 		    constexpr uint32_t k_AlexSpecialEffectPosition = 505;
+		    constexpr uint32_t k_SetBookmarkOnObject = 499;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    constexpr uint32_t k_CreatureCanLearn = 510;
 		    constexpr uint32_t k_CreatureSetRightHandOnly = 512;
 		    constexpr uint32_t k_GameHoldWidescreen = 513;
 		    constexpr uint32_t k_StopDialogueSound = 515;
+		    constexpr uint32_t k_GetLastObjectWhichHitLand = 517;
+		    constexpr uint32_t k_ClearHitLandObject = 518;
 		    constexpr uint32_t k_SetDrawScoreboard = 519;
 		    constexpr uint32_t k_SetVillagerSound = 522;
 		    constexpr uint32_t k_ClearSpellsOnObject = 523;
@@ -623,6 +629,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_ThingJcSpecial = 342;
 		    constexpr uint32_t k_PlayJcSpecial = 319;
 		    constexpr uint32_t k_InWidescreen = 490;
+		    constexpr uint32_t k_DeleteFragmentsInRadius = 506;
+		    constexpr uint32_t k_GetObjectObjectLeashedTo = 526;
 		    constexpr uint32_t k_StartCountdownTimer = 458;
 		    constexpr uint32_t k_SetCreatureQueueFightMove = 385;
 		    constexpr uint32_t k_SetFightCameraExit = 412;
@@ -641,13 +649,21 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
 		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
 		    constexpr uint32_t k_MouseDown = 489;
+		    constexpr uint32_t k_GetMouseAcross = 486;
+		    constexpr uint32_t k_GetMouseDown = 487;
+		    constexpr uint32_t k_SetDolphinMove = 488;
+		    constexpr uint32_t k_FireGun = 494;
+		    constexpr uint32_t k_GunAnglePitch = 495;
 		    constexpr uint32_t k_StartCannonCamera = 470;
 		    constexpr uint32_t k_EndCannonCamera = 471;
 		    constexpr uint32_t k_GetLandingPos = 472;
 		    constexpr uint32_t k_SetCameraHeadingFollow = 476;
+		    // The two camera functions do the same work in the original Creature Isle
+		    constexpr uint32_t k_SetCameraAutoTrack = 508;
 		    constexpr uint32_t k_SetCannonStrength = 477;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    constexpr uint32_t k_SetOnFire = 168;
+		    constexpr uint32_t k_PlaySpiritAnimInWorld = 502;
 		    switch (number)
 		    {
 		    case k_SetWidescreen:
@@ -666,6 +682,8 @@ void CHLApi::UseIsleFunctions()
 			    return CreatureSetKnowsActionOfIsle;
 		    case k_CreatureSetPlayer:
 			    return CreatureSetPlayerOfIsle;
+		    case k_SetActive:
+			    return SetActiveOfIsle;
 		    case k_CreateHighlight:
 			    return CreateHighlightOfIsle;
 		    case k_ThingPlayAnim:
@@ -704,6 +722,8 @@ void CHLApi::UseIsleFunctions()
 			    return EffectFromFile;
 		    case k_AlexSpecialEffectPosition:
 			    return AlexSpecialEffectPosition;
+		    case k_SetBookmarkOnObject:
+			    return SetBookmarkOnObject;
 		    case k_CreatureHelpOn:
 			    return CreatureHelpOn;
 		    case k_CreatureCanLearn:
@@ -714,6 +734,14 @@ void CHLApi::UseIsleFunctions()
 			    return GameHoldWidescreen;
 		    case k_StopDialogueSound:
 			    return StopDialogueSound;
+		    case k_GetLastObjectWhichHitLand:
+			    return GetLastObjectWhichHitLand;
+		    case k_ClearHitLandObject:
+			    return ClearHitLandObject;
+		    case k_SetHeadingAndSpeed:
+			    return SetHeadingSpeedAndSpin;
+		    case k_SetDieRollCheck:
+			    return SetDieRollCheck;
 		    case k_SetDrawScoreboard:
 			    return SetDrawScoreboard;
 		    case k_SetVillagerSound:
@@ -734,6 +762,10 @@ void CHLApi::UseIsleFunctions()
 			    return PlayJcSpecialOfIsle;
 		    case k_InWidescreen:
 			    return InWidescreen;
+		    case k_DeleteFragmentsInRadius:
+			    return DeleteFragmentsInRadius;
+		    case k_GetObjectObjectLeashedTo:
+			    return GetObjectObjectLeashedTo;
 		    case k_StartCountdownTimer:
 			    return StartCountdownTimerOfIsle;
 		    case k_SetCreatureQueueFightMove:
@@ -770,6 +802,18 @@ void CHLApi::UseIsleFunctions()
 			    return GetCreatureSpellSkill;
 		    case k_MouseDown:
 			    return MouseDown;
+		    case k_GetMouseAcross:
+			    return GetMouseAcross;
+		    case k_GetMouseDown:
+			    return GetMouseDown;
+		    case k_SetDolphinMove:
+			    return SetDolphinMove;
+		    case k_FireGun:
+			    return FireGun;
+		    case k_GunAnglePitch:
+			    return GunAnglePitch;
+		    case k_PlaySpiritAnimInWorld:
+			    return PlaySpiritAnimInWorld;
 		    case k_StartCannonCamera:
 			    return StartCannonCamera;
 		    case k_EndCannonCamera:
@@ -777,6 +821,7 @@ void CHLApi::UseIsleFunctions()
 		    case k_GetLandingPos:
 			    return GetLandingPos;
 		    case k_SetCameraHeadingFollow:
+		    case k_SetCameraAutoTrack:
 			    return SetCameraHeadingFollow;
 		    case k_SetCannonStrength:
 			    return SetCannonStrength;

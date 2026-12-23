@@ -257,6 +257,8 @@ struct PickUpFacts
 	bool inScript {false};
 	/// The creature belongs to a computer player, and isn't under a script's control
 	bool computerCreatureNotScripted {false};
+	/// A script controls the creature
+	bool creatureScripted {false};
 	/// A rock, static or dead tree that has been made a town's artefact
 	bool townArtefact {false};
 	/// It stands in the map, out of any hand, flight or tornado; or it is what the creature already holds
@@ -303,6 +305,9 @@ enum class KindRule : uint8_t
 	/// In Creature Isle, a static other than a rock: only when its row is in the list of the info, and a script did not
 	/// say that it cannot be picked up
 	ListedStatic,
+	/// In Creature Isle, a person or an animal: the whole rule. Also, a creature that a script controls may pick up one
+	/// that a script said cannot be picked up, whatever else holds.
+	ScriptedLiving,
 };
 
 /// The kinds of thing that differ in how a creature picks them up

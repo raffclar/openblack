@@ -90,6 +90,7 @@ void StartDialogue();
 void EndDialogue();
 void IsDialogueReady();
 void PlaySpiritAnim();
+void PlaySpiritAnimInWorld();
 void SpiritPlayed();
 void ClingSpirit();
 void FlySpirit();
@@ -462,6 +463,7 @@ void GetObjectDestination();
 void AddReference();
 void RemoveReference();
 void SetHeadingAndSpeed();
+void SetHeadingSpeedAndSpin();
 void SetAffectedByWind();
 void GetTargetRelativePos();
 void StopPointing();
@@ -483,8 +485,11 @@ void GetSlowestSpeed();
 void GetObjectHeld199();
 void GetHitObject();
 void GetObjectWhichHit();
+void GetLastObjectWhichHitLand();
+void ClearHitLandObject();
 void CreateWithAngleAndScale();
 void SetActive();
+void SetActiveOfIsle();
 void ThingValid();
 void RemoveReactionOfType();
 void GetObjectFade();
@@ -522,6 +527,11 @@ void GetCreatureCurrentAction();
 void GetCreatureSpellSkill();
 void SetObjectLightbulb();
 void MouseDown();
+void GetMouseAcross();
+void GetMouseDown();
+void SetDolphinMove();
+void FireGun();
+void GunAnglePitch();
 void StartCannonCamera();
 void EndCannonCamera();
 void SetCannonStrength();
@@ -548,6 +558,7 @@ void EnableObjectImmuneToSpells();
 void IsObjectImmuneToSpells();
 // In CHLApi/ObjectNatives.cpp. In Creature Isle, a script gets the world position of a point of the model of a thing.
 void GetObjectEp();
+void SetBookmarkOnObject();
 // In CHLApi/ObjectNatives.cpp. In Creature Isle, a script turns the navigation of a creature off or on.
 void SetObjectNavigation();
 // In CHLApi/ObjectNatives.cpp. The Creature Isle form of THING_JC_SPECIAL, which can raise a plinth of the Dojo.
@@ -559,6 +570,10 @@ void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
 void SetOnFireOfIsle();
 void GameDeleteFire();
+// In CHLApi/EffectNatives.cpp. A script removes the pieces broken off buildings in a sphere.
+void DeleteFragmentsInRadius();
+// In CHLApi/CreatureNatives.cpp. A script asks for the thing that the leash of a player is tied to.
+void GetObjectObjectLeashedTo();
 // In CHLApi/CreatureNatives.cpp. The fights of Creature Isle: the queue, the lock, the queued moves only, the exit.
 void SetCreatureQueueFightMoveOfIsle();
 void CreatureClearFightQueue();
@@ -585,6 +600,7 @@ void StopDialogueSound();
 void RunTextOfIsle();
 // In CHLApi/ChallengeNatives.cpp. A script gives a score board its number.
 void SetObjectScore();
+void SetDieRollCheck();
 // In CHLApi/ChallengeNatives.cpp. The Creature Isle form of CREATE_HIGHLIGHT: the challenge comes first.
 void CreateHighlightOfIsle();
 void SnapshotOfIsle();

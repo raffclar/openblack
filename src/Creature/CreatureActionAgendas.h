@@ -175,6 +175,9 @@ constexpr uint32_t k_HateLots = 2;
 constexpr size_t k_HateTaunt = 222;
 /// The creature kicks a thing: it goes near the thing, turns to face it, and kicks it
 [[nodiscard]] std::vector<Step> KickThing(uint32_t thing);
+/// In Creature Isle, the creature kicks a thing to a place: it runs to the side of the thing away from the place. Then it
+/// kicks the thing as above.
+[[nodiscard]] std::vector<Step> KickThingTo(uint32_t thing, glm::vec2 place);
 /// The creature turns to face a thing to kick for this time before it kicks
 constexpr float k_FaceToKickSeconds = 0.1f;
 

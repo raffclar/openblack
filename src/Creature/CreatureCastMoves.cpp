@@ -137,6 +137,21 @@ glm::vec3 creature_cast_moves::GetAwayPoint(const glm::vec3& creature, const glm
 	return (direction * distance) + creature;
 }
 
+glm::vec3 creature_cast_moves::OtherSideOf(const glm::vec3& thing, const glm::vec3& place, float creatureRadius)
+{
+	auto direction = place - thing;
+	if (direction != glm::vec3(0.0f))
+	{
+		direction *= 1.0f / x87::LengthZyx(direction);
+	}
+	return thing - (direction * creatureRadius);
+}
+
+bool creature_cast_moves::IsAtOtherSide(const glm::vec3& creature, const glm::vec3& side, float reach)
+{
+	return x87::LengthZyx(creature - side) < reach + k_OtherSideSpare;
+}
+
 std::optional<glm::vec2> creature_cast_moves::FindClearArea(glm::vec2 point, float width, const ClearCell& clear)
 {
 	const auto centreX = static_cast<int32_t>(std::floor(point.x / k_CellSize));

@@ -41,6 +41,12 @@ struct PlayerCameraBookmarks
 	std::optional<uint32_t> lastTown;
 	size_t current {0};
 	std::optional<size_t> followed;
+
+	/// Whether the bookmark of the slot is set on the thing
+	[[nodiscard]] bool IsOn(size_t slot, entt::entity thing) const
+	{
+		return thing != entt::null && slots.at(slot).set && slots.at(slot).thing == thing;
+	}
 };
 
 /// The camera's bookmarks: the number keys keep places on the land or on things, and the camera jumps back to them. A

@@ -18,6 +18,7 @@
 #include "ECS/Components/DebugCheats.h"
 #include "ECS/Components/DestructionGhost.h"
 #include "ECS/Components/DetailMeshes.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/DojoPlinths.h"
@@ -119,6 +120,12 @@ void openblack::ecs::reflection::RegisterFields_Components_d(entt::meta_ctx& con
 	Reflect<components::DetailMeshes>(context)
 	    .Field<&components::DetailMeshes::meshes>("meshes")
 	    .Field<&components::DetailMeshes::importance>("importance");
+	Reflect<components::Die>(context)
+	    .Field<&components::Die::lastXAngle>("lastXAngle")
+	    .Field<&components::Die::lastZAngle>("lastZAngle")
+	    .Field<&components::Die::xHalfTurns>("xHalfTurns")
+	    .Field<&components::Die::zHalfTurns>("zHalfTurns")
+	    .Field<&components::Die::rollCheck>("rollCheck");
 	Reflect<components::Disciple>(context).Field<&components::Disciple::type>("type");
 	Reflect<components::DiscipleTrade>(context)
 	    .Field<&components::DiscipleTrade::town>("town")

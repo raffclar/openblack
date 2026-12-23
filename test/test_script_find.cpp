@@ -47,6 +47,7 @@
 #include "ECS/ScriptFind.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "ScriptHeaders/ScriptObjectTypes.h"
 
 using namespace openblack;
 using namespace openblack::ecs;
@@ -382,6 +383,13 @@ TEST(ScriptFind, AMiracleInTheHandFromAGlobeIsAOneShotMiracle)
 	EXPECT_EQ(globeKind->subtype, 25u);
 	EXPECT_TRUE(script_find::Matches(*globeKind, ScriptType::MobileObject, 25));
 	EXPECT_FALSE(script_find::Matches(*globeKind, ScriptType::MobileObject, 24));
+	// In Creature Isle, the globe is a one-shot miracle of its seed
+	const auto isleKind = script_find::KindOf(registry, globe, openblack::script::object_types::k_IsleTable.globe);
+	ASSERT_TRUE(isleKind.has_value());
+	EXPECT_EQ(isleKind->type, ScriptType::OneShotSpell);
+	EXPECT_EQ(isleKind->subtype, static_cast<uint32_t>(SpellSeedType::Food));
+	EXPECT_EQ(script_find::GameTypeOf(registry, globe, ScriptType::OneShotSpell), ScriptType::OneShotSpell);
+	EXPECT_EQ(openblack::script::object_types::k_BaseTable.globe, ScriptType::MobileObject);
 	// The miracle tapped from it is a one-shot miracle (script type 30), and any other is a seed (script type 24)
 	EXPECT_EQ(static_cast<int>(ScriptType::OneShotSpell), 30);
 	EXPECT_EQ(static_cast<int>(ScriptType::SpellSeed), 24);

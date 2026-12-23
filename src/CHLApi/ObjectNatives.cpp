@@ -47,6 +47,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/Mists.h"
+#include "3D/PackNumbers.h"
 #include "3D/ScreenPick.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Animals/AnimalMove.h"
@@ -81,11 +82,13 @@
 #include "ECS/Archetypes/MobileObjectArchetype.h"
 #include "ECS/Archetypes/MobileStaticArchetype.h"
 #include "ECS/Archetypes/PuzzleTotemArchetype.h"
+#include "ECS/Archetypes/ScriptDolphinArchetype.h"
 #include "ECS/Archetypes/ScriptMarkerArchetype.h"
 #include "ECS/Archetypes/SharkArchetype.h"
 #include "ECS/Archetypes/StreetLanternArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
+#include "ECS/Archetypes/WaterCannonArchetype.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/ChallengeRecords.h"
 #include "ECS/Components/Abode.h"
@@ -99,6 +102,7 @@
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/Flock.h"
@@ -127,10 +131,12 @@
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellSeed.h"
+#include "ECS/Components/StreetLantern.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownAggression.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/VillageLight.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/WallHug.h"
@@ -172,6 +178,7 @@
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
 #include "ECS/Systems/DojoPlinthSystemInterface.h"
+#include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/HandDemoSystemInterface.h"
@@ -207,6 +214,7 @@
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WalkPathSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
@@ -234,6 +242,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/TownBelief.h"
 #include "Physics/Body.h"
+#include "Physics/WaterCannonRules.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptCreateRules.h"
@@ -292,6 +301,23 @@ namespace
 const info::InfoExtras* LoadedExtras()
 {
 	return Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+}
+
+/// In Creature Isle, the model of the dolphin: the mobile object row of the dolphin, the first row after the rows of the
+/// base game. Nothing when the info file has no such row.
+std::optional<MeshId> DolphinModel()
+{
+	const auto* extras = LoadedExtras();
+	if (extras == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto row = extras->ExtraRow<GMobileObjectInfo>(info::Table::MobileObject, 0);
+	if (!row.has_value())
+	{
+		return std::nullopt;
+	}
+	return row->meshId;
 }
 } // namespace
 
@@ -637,11 +663,40 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		return field;
 	}
 	case ObjectType::Die:
+	{
+		// In Creature Isle, a die is a mobile static of the die row, on the land under the place asked for. The subtype has
+		// no effect.
+		const auto die =
+		    MobileStaticArchetype::Create(OnGround(position), MobileStaticInfo::ToyDie, 0.0f, 0.0f, yAngleRadians, 0.0f, scale);
+		if (die != entt::null)
+		{
+			Locator::entitiesRegistry::value().Assign<ecs::components::Die>(die);
+		}
+		return die;
+	}
 	case ObjectType::Dolphin:
+	{
+		// In Creature Isle, a dolphin with the model of its own mobile object row. The height of the script has no effect.
+		const auto model = DolphinModel();
+		if (!model.has_value())
+		{
+			break;
+		}
+		return ScriptDolphinArchetype::Create(position, *model, yAngleRadians, scale);
+	}
 	case ObjectType::Cannon:
-		// The things of Creature Isle that openblack does not make yet
-		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "Creature Isle object type {} is not made yet", static_cast<int>(type));
-		return entt::null;
+	{
+		// In Creature Isle, a water cannon on the land. It always has its own row and its own size.
+		constexpr auto k_CannonRow = static_cast<MobileStaticInfo>(86);
+		const auto* row = GMobileStaticInfo::FindRow(k_CannonRow);
+		if (row == nullptr)
+		{
+			break;
+		}
+		const auto& numbers = pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle);
+		const auto barrel = static_cast<MeshId>(pack_numbers::GameModel(numbers, water_cannon::k_BarrelPackModel));
+		return WaterCannonArchetype::Create(OnGround(position), row->meshId, barrel, yAngleRadians);
+	}
 	case ObjectType::Vortex:
 	{
 		// A vortex of the three kinds; the game makes nothing for any other
@@ -873,7 +928,7 @@ std::vector<ecs::script_find::Candidate> ScriptFindCandidates(const ScriptFindRe
 		{
 			continue;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, thing);
+		const auto kind = ecs::script_find::KindOf(registry, thing, ObjectTypes().globe);
 		if (!kind.has_value() || !ecs::script_find::Matches(*kind, request.type, request.subtype))
 		{
 			continue;
@@ -920,7 +975,7 @@ entt::entity FindCreatureForScript(uint32_t subtype, const glm::vec3& position, 
 	registry.Each<const ecs::components::Creature, const ecs::components::LivingListPlace, const Transform>(
 	    [&registry, &made](entt::entity entity, const ecs::components::Creature& /*creature*/,
 	                       const ecs::components::LivingListPlace& place, const Transform& /*transform*/) {
-		    const auto kind = ecs::script_find::KindOf(registry, entity);
+		    const auto kind = ecs::script_find::KindOf(registry, entity, ObjectTypes().globe);
 		    made.emplace_back(place.made, ecs::script_find::CreatureCandidate {
 		                                      .entity = entity,
 		                                      .at = ecs::thing_map_place::Of(registry, entity),
@@ -1119,6 +1174,12 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 	{
 		return;
 	}
+	// In Creature Isle, a dolphin swims to the point. A point off the map gives the edge of the map.
+	if (Locator::dolphinSystem::has_value() &&
+	    Locator::dolphinSystem::value().SwimTo(object, map_coords::HeldOnMap(map_coords::FromMetres({position.x, position.z}))))
+	{
+		return;
+	}
 	// TODO(opening): computer players and other things
 	NotImplemented();
 }
@@ -1288,7 +1349,7 @@ void CallIn() // 055 CALL_IN
 		{
 			continue;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, member);
+		const auto kind = ecs::script_find::KindOf(registry, member, ObjectTypes().globe);
 		if (kind.has_value() && ecs::script_find::Matches(*kind, objectType, subtype))
 		{
 			Locator::scriptObjects::value().Register(member, false);
@@ -1351,7 +1412,7 @@ void CallInByDistance(bool near)
 		{
 			continue;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, member);
+		const auto kind = ecs::script_find::KindOf(registry, member, ObjectTypes().globe);
 		if (!kind.has_value() || !ecs::script_find::Matches(*kind, objectType, subtype))
 		{
 			continue;
@@ -1528,10 +1589,12 @@ void RemoveReference() // 111 REMOVE_REFERENCE
 	}
 }
 
-void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
+namespace
 {
-	// The thing is sent off towards the place at the speed: a thing at rest is thrown, tumbling at random, by no one; a
-	// thing already flying only changes its velocity
+/// Send the thing towards the place at the speed. No one throws a thing at rest: it gets the given spin, or a random spin
+/// when there is none. A thing in flight only changes its velocity.
+void SendTowardsPlace(std::optional<glm::vec3> givenSpin)
+{
 	const auto speed = Popf();
 	const auto place = PopVec();
 	const auto object = PopObject();
@@ -1565,12 +1628,31 @@ void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
 		}
 		return;
 	}
-	auto& random = Locator::gameRandom::value();
-	glm::vec3 spin;
-	spin.x = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
-	spin.y = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
-	spin.z = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
+	glm::vec3 spin(0.0f);
+	if (givenSpin.has_value())
+	{
+		spin = *givenSpin;
+	}
+	else
+	{
+		auto& random = Locator::gameRandom::value();
+		spin.x = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
+		spin.y = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
+		spin.z = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
+	}
 	dynamics.InitialisePhysics(object, {.velocity = velocity, .spin = spin});
+}
+} // namespace
+
+void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
+{
+	SendTowardsPlace(std::nullopt);
+}
+
+void SetHeadingSpeedAndSpin() // Creature Isle 121 SET_HEADING_AND_SPEED
+{
+	// In Creature Isle, a script can also give the spin of the thing, as it does for the die that the ogre rolls
+	SendTowardsPlace(script::property_rules::GivenSpin(PopVec()));
 }
 
 void SetAffectedByWind() // 131 SET_AFFECTED_BY_WIND
@@ -1861,8 +1943,45 @@ void IsOfType() // 192 IS_OF_TYPE
 		Pushb(false);
 		return;
 	}
-	const auto kind = ecs::script_find::KindOf(registry, object);
+	const auto kind = ecs::script_find::KindOf(registry, object, ObjectTypes().globe);
 	Pushb(kind.has_value() && ecs::script_find::Matches(*kind, static_cast<ObjectType>(type), subtype));
+}
+
+void SetDolphinMove() // Creature Isle 488 SET_DOLPHIN_MOVE
+{
+	// The dolphin swims to the first place, then to the second place and back, and it waits at each place
+	const auto to = PopVec();
+	const auto from = PopVec();
+	const auto object = PopObject();
+	const auto place = [](const glm::vec3& point) {
+		return map_coords::MapCoords {.x = map_coords::ToFixed(point.x), .z = map_coords::ToFixed(point.z), .altitude = 0.0f};
+	};
+	if (object == entt::null || !Locator::dolphinSystem::has_value() ||
+	    !Locator::dolphinSystem::value().StartTrip(object, place(from), place(to)))
+	{
+		ScriptMessage("That's not a dolphin");
+	}
+}
+
+void FireGun() // Creature Isle 494 FIRE_GUN
+{
+	const auto object = PopObject();
+	if (object == entt::null || !Locator::waterCannonSystem::has_value() || !Locator::waterCannonSystem::value().Fire(object))
+	{
+		ScriptMessage("That's not a cannon");
+	}
+}
+
+void GunAnglePitch() // Creature Isle 495 GUN_ANGLE_PITCH
+{
+	const auto down = Popf();
+	const auto across = Popf();
+	const auto object = PopObject();
+	if (object == entt::null || !Locator::waterCannonSystem::has_value() ||
+	    !Locator::waterCannonSystem::value().Aim(object, across, down))
+	{
+		ScriptMessage("That's not a cannon");
+	}
 }
 
 void ClearHitObject() // 193 CLEAR_HIT_OBJECT
@@ -1970,6 +2089,18 @@ void GetObjectWhichHit() // 225 GET_OBJECT_WHICH_HIT
 	Pusho(hitter == entt::null ? 0 : static_cast<uint32_t>(hitter));
 }
 
+void GetLastObjectWhichHitLand() // Creature Isle 517 GET_LAST_OBJECT_WHICH_HIT_LAND
+{
+	// The last thing whose body touched the land, none once it has gone
+	const auto landed = Locator::dynamicsSystem::value().GetLastObjectWhichHitLand();
+	Pusho(landed == entt::null ? 0 : static_cast<uint32_t>(landed));
+}
+
+void ClearHitLandObject() // Creature Isle 518 CLEAR_HIT_LAND_OBJECT
+{
+	Locator::dynamicsSystem::value().ClearHitLandObject();
+}
+
 void CreateWithAngleAndScale() // 252 CREATE_WITH_ANGLE_AND_SCALE
 {
 	// The angle is given in degrees
@@ -1981,7 +2112,22 @@ void CreateWithAngleAndScale() // 252 CREATE_WITH_ANGLE_AND_SCALE
 	CreateForScript(type, subtype, position, angle, scale);
 }
 
-void SetActive() // 255 SET_ACTIVE
+namespace
+{
+/// Sets a street lantern or a country lantern active: its flames then burn by day too
+void SetLanternActive(entt::entity lantern, bool active)
+{
+	Locator::entitiesRegistry::value().Each<ecs::components::VillageLight>(
+	    [lantern, active](ecs::components::VillageLight& light) {
+		    if (light.owner == lantern)
+		    {
+			    light.burnsByDay = active;
+		    }
+	    });
+}
+
+/// Sets a thing active, or not. `lanterns` tells whether the game knows an active lantern.
+void SetThingActive(bool lanterns)
 {
 	const auto object = PopObject();
 	const auto active = Pop().intVal != 0;
@@ -2011,7 +2157,23 @@ void SetActive() // 255 SET_ACTIVE
 		}
 		return;
 	}
+	if (lanterns && registry.AllOf<ecs::components::StreetLantern>(object))
+	{
+		SetLanternActive(object, active);
+		return;
+	}
 	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid object type");
+}
+} // namespace
+
+void SetActive() // 255 SET_ACTIVE
+{
+	SetThingActive(false);
+}
+
+void SetActiveOfIsle() // SET_ACTIVE of Creature Isle, which knows a lantern too
+{
+	SetThingActive(true);
 }
 
 void ThingValid() // 256 THING_VALID
@@ -2514,7 +2676,7 @@ void CallFlying() // 383 CALL_FLYING
 		{
 			return;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, thing);
+		const auto kind = ecs::script_find::KindOf(registry, thing, ObjectTypes().globe);
 		if (!kind.has_value() || !ecs::script_find::Matches(*kind, objectType, subtype))
 		{
 			return;
@@ -2785,6 +2947,30 @@ void GetObjectEp() // Creature Isle 466 GET_OBJECT_EP
 	    ecs::workshop::BuildingMatrix(ecs::placed_turn::AnglesOf(registry, object), ecs::placed_turn::CanLean(registry, object),
 	                                  transform->scale.x, transform->position);
 	PushVec(ecs::workshop::SpecialPointOf(points.at(static_cast<size_t>(point)), matrix));
+}
+
+void SetBookmarkOnObject() // Creature Isle 499 SET_BOOKMARK_ON_OBJECT
+{
+	// In Creature Isle, a script keeps the camera bookmarks off a thing. Its scripts put no bookmark on a thing.
+	const auto object = PopObject();
+	if (Pop().intVal != 0)
+	{
+		NotImplemented();
+		return;
+	}
+	if (object == entt::null || !Locator::cameraBookmarkSystem::has_value())
+	{
+		return;
+	}
+	auto& bookmarks = Locator::cameraBookmarkSystem::value();
+	const auto kept = bookmarks.GetPlayerBookmarks();
+	for (size_t slot = 0; slot < kept.slots.size(); ++slot)
+	{
+		if (kept.IsOn(slot, object))
+		{
+			bookmarks.ClearBookmark(slot);
+		}
+	}
 }
 
 } // namespace openblack::chlapi

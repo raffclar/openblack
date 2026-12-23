@@ -448,6 +448,14 @@ TEST(ScriptHeading, TheTumbleIsMinusOneToOne)
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(ScriptHeading, InCreatureIsleAScriptCanGiveTheSpin)
+{
+	// A spin of zero asks for a random spin
+	EXPECT_FALSE(GivenSpin(glm::vec3(0.0f)).has_value());
+	EXPECT_EQ(GivenSpin({0.0f, 0.5f, 0.0f}), glm::vec3(0.0f, 0.5f, 0.0f));
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST(ScriptHeading, TheTumbleRoundsEachStepToAFloat)
 {
 	// The draw less 100 rounds to a float before the multiplication by the float 0.01

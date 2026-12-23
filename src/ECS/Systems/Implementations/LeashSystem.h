@@ -118,10 +118,22 @@ private:
 	void TieWithoutLeash(entt::entity creature, entt::entity object);
 	/// The hand ties the leash: a fight of the creature stops, and what it does stops as a failure
 	void FailForTie(entt::entity creature);
-	/// Puts the leash on for the player, unless the rules refuse it, which is logged and remembered
-	bool PutOnFor(PlayerNames player, entt::entity creature, LeashType type);
+	/// Puts the leash on for the player, unless the rules refuse it, which is logged and remembered. A script of Creature
+	/// Isle can also put it on a creature that the player does not lead.
+	bool PutOnFor(PlayerNames player, entt::entity creature, LeashType type, bool alsoNotLed = false);
+	/// In Creature Isle, the creature gets a copy of the leash of its player, which another creature of the player wears.
+	/// The copy goes when the leash of the player is off. A creature that wears the leash itself does not change.
+	void ShareLeash(entt::entity creature);
+	/// Gives each creature of the player the copy of the leash of the player, or removes the copy
+	void ShareLeashOf(PlayerNames owner);
+	/// In Creature Isle, the creature that wears the leash of which the creature has a copy. Else the creature itself.
+	[[nodiscard]] entt::entity WearerFor(entt::entity creature) const;
 	/// Carries out what a shortcut does to the player's creature
 	bool Carry(PlayerNames player, entt::entity creature, const creature_leash::KeyCommand& command);
+	/// Why the player may not put the leash on the creature. The caller can let the player also leash a creature that the
+	/// player does not lead.
+	[[nodiscard]] creature_leash::Refusal WhyNotFor(PlayerNames player, entt::entity creature, LeashType type,
+	                                                bool alsoNotLed) const;
 	void Refuse(PlayerNames player, entt::entity creature, creature_leash::Refusal why);
 	/// The player's leash on their own temple that matches the worn leash becomes the picked one
 	void PickPost(PlayerNames owner, LeashType worn);

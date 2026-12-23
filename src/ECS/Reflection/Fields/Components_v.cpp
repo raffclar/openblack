@@ -42,7 +42,8 @@ void openblack::ecs::reflection::RegisterFields_Components_v(entt::meta_ctx& con
 	    .Field<&components::VillageLight::flickerTimer>("flickerTimer")
 	    .Field<&components::VillageLight::flicker>("flicker")
 	    .Field<&components::VillageLight::glowSize>("glowSize")
-	    .Field<&components::VillageLight::owner>("owner");
+	    .Field<&components::VillageLight::owner>("owner")
+	    .Field<&components::VillageLight::burnsByDay>("burnsByDay");
 	Reflect<components::VillageLightSprite>(context)
 	    .Field<&components::VillageLightSprite::light>("light")
 	    .Field<&components::VillageLightSprite::index>("index");

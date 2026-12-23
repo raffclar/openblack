@@ -373,6 +373,23 @@ TEST(Spirits, PlayAnimAndPlayed)
 	EXPECT_FALSE(f.control.SpiritPlayingAnim(1));
 }
 
+TEST(Spirits, AnAnimInTheWorldTakesTheAdvisorThereAndAnAnimOnTheScreenBringsItBack)
+{
+	Fixture f;
+	const glm::vec3 place {600.0f, 0.0f, 1077.0f};
+	f.control.SpiritPlayAnimInWorld(1, place, 73, 1.0f);
+	EXPECT_TRUE(f.control.SpiritPlayingAnim(1));
+	EXPECT_EQ(f.control.Dude(0).InWorld(), 0.0f);
+	f.Frames(5);
+	EXPECT_GT(f.control.Dude(0).InWorld(), 0.0f);
+	EXPECT_EQ(f.control.Dude(1).InWorld(), 0.0f);
+	// An anim on the screen clears the world target as its flight starts
+	f.control.SpiritPlayAnim(1, 0.5f, 0.5f, 0, 1.0f);
+	f.control.SpiritPlayAnim(1, 0.2f, 0.2f, 24, 1.0f);
+	f.Frames(30);
+	EXPECT_EQ(f.control.Dude(0).InWorld(), 0.0f);
+}
+
 TEST(Spirits, AudioTags)
 {
 	int errors = 0;

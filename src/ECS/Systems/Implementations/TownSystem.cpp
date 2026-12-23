@@ -1378,11 +1378,20 @@ void TownSystem::BuildingLeft(entt::entity town)
 	}
 }
 
+void TownSystem::Remove(entt::entity town)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (town == entt::null || !registry.Valid(town) || !registry.AllOf<Town>(town))
+	{
+		return;
+	}
+	RemoveTown(town);
+}
+
 void TownSystem::RemoveTown(entt::entity town)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Town: town {} goes from the game with its last building",
-	                    registry.Get<const Town>(town).id);
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Town: town {} goes from the game", registry.Get<const Town>(town).id);
 	// It leaves its player, who counts one town less that offers each of its miracles, and its stone hands go
 	if (Locator::spellIconSystem::has_value())
 	{

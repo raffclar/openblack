@@ -714,6 +714,40 @@ std::optional<entt::entity> TownTiedTo(const Registry& registry, entt::entity ob
 	           ? std::optional(found->second)
 	           : std::nullopt;
 }
+
+/// The game lets the scripts tie the leash of any creature: Creature Isle only
+bool ScriptsTieAnyCreature()
+{
+	return Locator::edition::has_value() && leash::ScriptTiesAnyCreature(Locator::edition::value().GetEdition());
+}
+
+/// In Creature Isle, whether the leash of a creature that its player does not lead stays on: a script tied it to a thing
+bool TiedByScriptOnly(const CreatureLeash& leashes)
+{
+	return ScriptsTieAnyCreature() && leashes.worn.has_value() && leashes.worn->tiedTo.has_value();
+}
+
+/// Each player has one leash that leads all the creatures of the player: Creature Isle only
+bool OneLeashForEachPlayer()
+{
+	return Locator::edition::has_value() && leash::OneLeashForEachPlayer(Locator::edition::value().GetEdition());
+}
+
+/// The creature of the owner that wears the leash of the owner, and not a copy of it. None when the leash of the owner
+/// is off. The search does not examine the given creature.
+std::optional<entt::entity> WearerOf(Registry& registry, PlayerNames owner, entt::entity except)
+{
+	std::optional<entt::entity> found;
+	registry.Each<const CreatureLeash, const Creature>(
+	    [&found, owner, except](entt::entity entity, const CreatureLeash& leashes, const Creature& body) {
+		    if (!found.has_value() && entity != except && body.owner == owner && leashes.worn.has_value() &&
+		        !leashes.worn->shared && leashes.worn->holder == owner)
+		    {
+			    found = entity;
+		    }
+	    });
+	return found;
+}
 } // namespace
 
 bool LeashSystem::Knows(entt::entity creature, LeashType type) const
@@ -837,6 +871,11 @@ void LeashSystem::ClaimOnArrival(entt::entity creature)
 
 leash::Refusal LeashSystem::WhyNot(PlayerNames player, entt::entity creature, LeashType type) const
 {
+	return WhyNotFor(player, creature, type, false);
+}
+
+leash::Refusal LeashSystem::WhyNotFor(PlayerNames player, entt::entity creature, LeashType type, bool alsoNotLed) const
+{
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* body = registry.Valid(creature) ? registry.TryGet<const Creature>(creature) : nullptr;
 	if (body == nullptr)
@@ -848,7 +887,7 @@ leash::Refusal LeashSystem::WhyNot(PlayerNames player, entt::entity creature, Le
 	    player,
 	    {
 	        .owner = body->owner,
-	        .leashable = body->leashable,
+	        .leashable = body->leashable || alsoNotLed,
 	        .knowsLearningLeash = Knows(creature, LeashType::Rope),
 	        .knowsType = Knows(creature, type),
 	        .heldBy = leashes != nullptr && leashes->worn.has_value() ? std::optional(leashes->worn->holder) : std::nullopt,
@@ -879,9 +918,9 @@ bool LeashSystem::PutOn(entt::entity creature, LeashType type)
 	return PutOnFor(body->owner, creature, type);
 }
 
-bool LeashSystem::PutOnFor(PlayerNames player, entt::entity creature, LeashType type)
+bool LeashSystem::PutOnFor(PlayerNames player, entt::entity creature, LeashType type, bool alsoNotLed)
 {
-	if (const auto why = WhyNot(player, creature, type); why != leash::Refusal::None)
+	if (const auto why = WhyNotFor(player, creature, type, alsoNotLed); why != leash::Refusal::None)
 	{
 		Refuse(player, creature, why);
 		return false;
@@ -960,6 +999,13 @@ void LeashSystem::TakeOff(entt::entity creature)
 	{
 		return;
 	}
+	// A copy of the leash of the player goes, and the leash of the player stays on the creature that wears it
+	if (leashes->worn->shared)
+	{
+		leashes->worn.reset();
+		leashes->confinementRadius = 0.0f;
+		return;
+	}
 	EndOrder(creature);
 	leashes = registry.TryGet<CreatureLeash>(creature);
 	if (leashes->worn.has_value())
@@ -976,6 +1022,11 @@ void LeashSystem::TakeOff(entt::entity creature)
 	if (leash::TakingOffEndsDominantDesire(leashes->selected) && Locator::creatureMindSystem::has_value())
 	{
 		Locator::creatureMindSystem::value().EndDominantDesire(creature);
+	}
+	// In Creature Isle, the other creatures of the player are off the leash too
+	if (const auto* body = registry.TryGet<const Creature>(creature); body != nullptr)
+	{
+		ShareLeashOf(body->owner);
 	}
 }
 
@@ -1001,6 +1052,8 @@ bool LeashSystem::Carry(PlayerNames player, entt::entity creature, const leash::
 		Refuse(player, creature, why);
 		return false;
 	}
+	// In Creature Isle, the command acts on the leash of the player, which another creature of the player can wear
+	creature = WearerFor(creature);
 	switch (command.kind)
 	{
 	case Kind::None:
@@ -1053,7 +1106,7 @@ bool LeashSystem::Shake(PlayerNames player)
 	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "Player {} shook the leash off creature {}", PlayerNumber(player),
 	                   entt::to_integral(*creature));
-	TakeOff(*creature);
+	TakeOff(WearerFor(*creature));
 	return true;
 }
 
@@ -1303,13 +1356,44 @@ bool LeashSystem::Tie(entt::entity creature, entt::entity object, leash::TieSour
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {}'s leash can't be tied to that", entt::to_integral(creature));
 		return false;
 	}
+	// In Creature Isle, the player has one leash. The tie moves it from the creature that wears it to this creature.
+	std::optional<entt::entity> wearer;
+	if (const auto* body = registry.TryGet<const Creature>(creature); body != nullptr && OneLeashForEachPlayer())
+	{
+		if (auto* copy = registry.TryGet<CreatureLeash>(creature);
+		    copy != nullptr && copy->worn.has_value() && copy->worn->shared)
+		{
+			copy->worn.reset();
+		}
+		wearer = WearerOf(registry, body->owner, creature);
+	}
 	if (!IsLeashed(creature))
 	{
 		const auto* picked = registry.TryGet<const CreatureLeash>(creature);
-		if (!PutOn(creature, picked != nullptr ? picked->selected : LeashType::Rope))
+		auto type = picked != nullptr ? picked->selected : LeashType::Rope;
+		if (wearer.has_value())
 		{
+			type = registry.Get<const CreatureLeash>(*wearer).worn->type;
+		}
+		// A script of Creature Isle, and the load of a game of Creature Isle, also tie a creature that its player does
+		// not lead
+		const auto* body = registry.TryGet<const Creature>(creature);
+		const bool alsoNotLed =
+		    (source == leash::TieSource::Script || source == leash::TieSource::LoadedGame) && ScriptsTieAnyCreature();
+		if (!(body != nullptr ? PutOnFor(body->owner, creature, type, alsoNotLed) : PutOn(creature, type)))
+		{
+			ShareLeash(creature);
 			return false;
 		}
+	}
+	if (wearer.has_value())
+	{
+		// The leash and its switch go to this creature. The creature that wore it keeps no rope.
+		auto& old = registry.Get<CreatureLeash>(*wearer);
+		registry.Get<CreatureLeash>(creature).worn->works = old.worn->works;
+		old.worn.reset();
+		old.confinementRadius = 0.0f;
+		registry.Remove<CreatureLeashRope>(*wearer);
 	}
 	else if (const auto* body = registry.TryGet<const Creature>(creature); body != nullptr)
 	{
@@ -1353,6 +1437,11 @@ bool LeashSystem::Tie(entt::entity creature, entt::entity object, leash::TieSour
 		TakeThingOrder(creature, object);
 		LeadByOrder(registry, creature);
 	}
+	// In Creature Isle, all the creatures of the player count as tied to the thing
+	if (const auto* body = registry.TryGet<const Creature>(creature); body != nullptr)
+	{
+		ShareLeashOf(body->owner);
+	}
 	return true;
 }
 
@@ -1383,6 +1472,10 @@ void LeashSystem::UntieToHand(entt::entity creature)
 	}
 	// The rope keeps its shape and swings to the hand
 	leashes->worn->tiedTo.reset();
+	if (const auto* body = registry.TryGet<const Creature>(creature); body != nullptr)
+	{
+		ShareLeashOf(body->owner);
+	}
 }
 
 void LeashSystem::PlayHandAttachSound(entt::entity creature)
@@ -1492,6 +1585,67 @@ bool LeashSystem::FreeOfHome(entt::entity creature) const
 		return false;
 	}
 	return leash::FreeOfHome(gutils::GetDistanceInMetres(transform->position, *home), temple.has_value());
+}
+
+void LeashSystem::ShareLeash(entt::entity creature)
+{
+	if (!OneLeashForEachPlayer())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* leashes = registry.TryGet<CreatureLeash>(creature);
+	const auto* body = registry.TryGet<const Creature>(creature);
+	if (leashes == nullptr || body == nullptr || (leashes->worn.has_value() && !leashes->worn->shared))
+	{
+		return;
+	}
+	const auto wearer = WearerOf(registry, body->owner, creature);
+	if (!wearer.has_value())
+	{
+		if (leashes->worn.has_value())
+		{
+			leashes->worn.reset();
+			leashes->confinementRadius = 0.0f;
+		}
+		return;
+	}
+	auto copy = *registry.Get<const CreatureLeash>(*wearer).worn;
+	copy.shared = true;
+	leashes->worn = copy;
+}
+
+void LeashSystem::ShareLeashOf(PlayerNames owner)
+{
+	if (!OneLeashForEachPlayer())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	std::vector<entt::entity> creatures;
+	registry.Each<const CreatureLeash, const Creature>(
+	    [&creatures, owner](entt::entity entity, const CreatureLeash& /*leashes*/, const Creature& body) {
+		    if (body.owner == owner)
+		    {
+			    creatures.push_back(entity);
+		    }
+	    });
+	for (const auto creature : creatures)
+	{
+		ShareLeash(creature);
+	}
+}
+
+entt::entity LeashSystem::WearerFor(entt::entity creature) const
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
+	const auto* body = registry.TryGet<const Creature>(creature);
+	if (leashes == nullptr || body == nullptr || !leashes->worn.has_value() || !leashes->worn->shared)
+	{
+		return creature;
+	}
+	return WearerOf(registry, body->owner, creature).value_or(creature);
 }
 
 bool LeashSystem::IsLeashed(entt::entity creature) const
@@ -2300,6 +2454,8 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 		{
 			return;
 		}
+		// In Creature Isle, the creature counts as led by the leash of its player
+		ShareLeash(entity);
 		// In Creature Isle, a tyke in another region of the land than its master goes to a teleport stone before all
 		// else. This ends the turn of the leash for the tyke.
 		if (TeleportToMaster(entity))
@@ -2332,7 +2488,8 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 				mind->leash.miracleSightingWeight = leash::MiracleSightingWeight(false);
 			}
 		}
-		else if (!body->leashable || leashes.worn->holder != body->owner)
+		else if (!leashes.worn->shared &&
+		         ((!body->leashable && !TiedByScriptOnly(leashes)) || leashes.worn->holder != body->owner))
 		{
 			// Made someone else's or no longer the one its owner leads, the leash comes off
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {}'s leash comes off: it isn't its holder's to lead",
@@ -2345,13 +2502,13 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 			auto& worn = *leashes.worn;
 			// The thing that the leash is tied to has gone: the leash is in the hand again. The rope keeps its shape and
 			// swings to the hand.
-			if (worn.tiedTo.has_value() &&
+			if (!worn.shared && worn.tiedTo.has_value() &&
 			    (!registry.Valid(*worn.tiedTo) || registry.TryGet<const Transform>(*worn.tiedTo) == nullptr))
 			{
 				worn.tiedTo.reset();
 			}
-			// Held in the hand, the leash's lengths follow the creature's size
-			if (!worn.tiedTo.has_value())
+			// Held in the hand, the leash's lengths follow the creature's size. A copy keeps the lengths of the leash.
+			if (!worn.shared && !worn.tiedTo.has_value())
 			{
 				const auto lengths = LengthsOf(registry, entity, worn);
 				worn.slackLength = lengths.slack;
@@ -2417,7 +2574,8 @@ void LeashSystem::Update(float seconds)
 	const auto hand = DrawnHandPoint();
 	registry.Each<CreatureLeash, const Creature, const Transform>(
 	    [&](entt::entity entity, CreatureLeash& leashes, const Creature& /*creature*/, const Transform& /*transform*/) {
-		    if (!leashes.worn.has_value())
+		    // A copy of the leash of the player has no rope
+		    if (!leashes.worn.has_value() || leashes.worn->shared)
 		    {
 			    registry.Remove<CreatureLeashRope>(entity);
 			    return;

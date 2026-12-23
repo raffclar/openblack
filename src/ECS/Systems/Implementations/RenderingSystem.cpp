@@ -36,6 +36,7 @@
 #include "3D/L3DMesh.h"
 #include "3D/PhysicsDrawMatrix.h"
 #include "Animals/BirdRules.h"
+#include "Animals/ScriptDolphin.h"
 #include "Camera/Camera.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureEnvironmentMap.h"
@@ -85,6 +86,7 @@
 #include "ECS/Components/Reward.h"
 #include "ECS/Components/RisingSoul.h"
 #include "ECS/Components/Scaffold.h"
+#include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SeeThrough.h"
 #include "ECS/Components/Shark.h"
@@ -1587,10 +1589,10 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 	const openblack::ecs::ComponentLookup<MorphWithTerrain> terrainMorphs(registry);
 	const openblack::ecs::ComponentLookup<ScaffoldGhost> ghosts(registry);
 	const openblack::ecs::ComponentLookup<CreedObject> creeds(registry);
-	const openblack::ecs::ComponentLookups<Abode, Field, Swayable, ResourcePile, InHand, Pot, CreatureSpells, Fire, ObjectGlow,
-	                                       SeeThrough, WorshipIcon, Temple, ChangedMaterials, TownDesireFlag, WorkshopFlag,
-	                                       WorshipSiteFlag, GateLantern, BuildProgress, Feature, AnimalPose, HeldByCreature,
-	                                       Villager, Animal, InPhysics, SnowLevel, BuildingDamage, Creature, TownCentreIcon>
+	const openblack::ecs::ComponentLookups<
+	    Abode, Field, Swayable, ResourcePile, InHand, Pot, CreatureSpells, Fire, ObjectGlow, SeeThrough, WorshipIcon, Temple,
+	    ChangedMaterials, TownDesireFlag, WorkshopFlag, WorshipSiteFlag, GateLantern, BuildProgress, Feature, AnimalPose,
+	    HeldByCreature, Villager, Animal, InPhysics, SnowLevel, BuildingDamage, Creature, TownCentreIcon, ScriptDolphin>
 	    stores(registry);
 	const openblack::ecs::object_detail::Stores detailStores(registry);
 	const openblack::ecs::systems::DrawnStores drawnStores(registry);
@@ -2013,6 +2015,11 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 				look.y = static_cast<float>(poison->tint);
 				added = graphics::object_tint::SumAdded(added, poison->added);
 			}
+		}
+		// A dolphin has a model with no texture: it shows only the colour of the model in the light
+		if (stores.AllOf<ScriptDolphin>(entity))
+		{
+			look.y = static_cast<float>(animals::script_dolphin::k_DrawnColour);
 		}
 		// The look with no charring and no glow of a fire, which the second draw of a felled tree has
 		const float usualTint = look.y;

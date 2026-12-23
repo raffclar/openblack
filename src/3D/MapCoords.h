@@ -191,6 +191,20 @@ struct MapCoords
 	return InBounds(CellOf(point), cells);
 }
 
+/// A position off the map comes onto its nearest cell at the edge. The part of the cell stays.
+[[nodiscard]] constexpr MapCoords HeldOnMap(MapCoords coords, uint32_t cells = k_MapCells)
+{
+	const auto hold = [cells](int32_t value) {
+		const auto cell = static_cast<int32_t>(SignedCellOf(value));
+		const auto last = static_cast<int32_t>(cells) - 1;
+		const auto held = cell < 0 ? 0 : (cell > last ? last : cell);
+		return static_cast<int32_t>((static_cast<uint32_t>(held) << 16u) | (static_cast<uint32_t>(value) & 0xFFFFu));
+	};
+	coords.x = hold(coords.x);
+	coords.z = hold(coords.z);
+	return coords;
+}
+
 /// The index cx * cells + cz of a position's map cell, -1 off the map
 [[nodiscard]] constexpr int32_t CellIndex(const MapCoords& coords, uint32_t cells = k_MapCells)
 {

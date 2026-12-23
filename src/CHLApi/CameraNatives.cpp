@@ -434,13 +434,43 @@ void InWidescreen() // Creature Isle 490 IN_WIDESCREEN
 	Pushb(director.IsWideScreenOn() && director.GetWideScreenOwner() != 0);
 }
 
+namespace
+{
+/// The cursor of the first player, as the last view report that carried it tells it. The first call asks the player's
+/// view reports to carry the cursor. Thus every computer and the game server get the same answer.
+std::optional<ecs::systems::HandSystemInterface::ReportedPointer> ScriptPointer()
+{
+	return Locator::handSystem::has_value() ? Locator::handSystem::value().AskForPointer(PlayerNames::PLAYER_ONE)
+	                                        : std::nullopt;
+}
+} // namespace
+
 void MouseDown() // Creature Isle 489 MOUSE_DOWN
 {
 	// In Creature Isle, whether the left button of the mouse is down, or the right button for a false value. The right
 	// button gives 2 when it is down.
 	const bool left = Pop().uintVal != 0;
-	const auto buttons = Locator::gameActionSystem::has_value() ? Locator::gameActionSystem::value().GetPointerButtons() : 0U;
+	const auto pointer = ScriptPointer();
+	const auto buttons = pointer.has_value() ? pointer->buttons : 0U;
 	Push(VMValue(script::isle_native_rules::MouseDownValue(buttons, left)), DataType::Boolean);
+}
+
+void GetMouseAcross() // Creature Isle 486 GET_MOUSE_ACROSS
+{
+	// In Creature Isle, the place of the cursor across the window: 0 at the left edge and 1 at the right edge
+	const auto pointer = ScriptPointer();
+	const auto view = ScriptView();
+	Pushf(pointer.has_value() && view.has_value() ? script::isle_native_rules::PointerShare(pointer->place.x, view->screen.x)
+	                                              : 0.0f);
+}
+
+void GetMouseDown() // Creature Isle 487 GET_MOUSE_DOWN
+{
+	// In Creature Isle, the place of the cursor down the window: 0 at the top edge and 1 at the bottom edge
+	const auto pointer = ScriptPointer();
+	const auto view = ScriptView();
+	Pushf(pointer.has_value() && view.has_value() ? script::isle_native_rules::PointerShare(pointer->place.y, view->screen.y)
+	                                              : 0.0f);
 }
 
 void GameHoldWidescreen() // Creature Isle 513 GAME_HOLD_WIDESCREEN

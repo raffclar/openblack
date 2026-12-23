@@ -105,8 +105,6 @@ using creature_desires::Desire;
 using Kind = creature_mind::Movement::Kind;
 
 constexpr float k_TurnsPerSecond = 10.0f;
-/// The miracles a creature casts are numbered from the first to the last magic type
-constexpr uint32_t k_LastCreatureMagic = 41;
 /// A creature tries a power-up miracle only once grown past this stage
 constexpr uint32_t k_PowerUpPhase = 7;
 
@@ -323,13 +321,14 @@ CreatureLocomotionSystemInterface::Pace KeptOrRun(const CreatureCasting& casting
 
 std::optional<uint32_t> CreatureMindSystem::CastMagicOf(uint32_t action)
 {
-	const auto& info = Locator::infoConstants::value();
-	if (action >= info.creatureAction.size())
+	// The rows of the info file past the base rows are actions too
+	const auto* row = LoadedCreatureAction(action);
+	if (row == nullptr)
 	{
 		return std::nullopt;
 	}
-	const auto magic = info.creatureAction.at(action).magicType;
-	if (magic == 0 || magic > k_LastCreatureMagic)
+	const auto magic = row->magicType;
+	if (magic == 0 || !magic::HasMagicType(Locator::infoConstants::value(), static_cast<MagicType>(magic)))
 	{
 		return std::nullopt;
 	}
@@ -901,6 +900,9 @@ void CreatureMindSystem::StartSubMove(entt::entity creature, const creature_mind
 	case Kind::ToThrowAtPoint:
 		casting.move = CreatureCasting::Move::ToThrowAtPoint;
 		break;
+	case Kind::ToOtherSideOfObject:
+		casting.move = CreatureCasting::Move::ToOtherSide;
+		break;
 	case Kind::TurnToFaceCamera:
 		casting.move = CreatureCasting::Move::TurnToCamera;
 		break;
@@ -1142,6 +1144,47 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 			break;
 		case CreatureLocomotionSystemInterface::MoveResult::InvalidDestination:
 			fail();
+			break;
+		}
+		break;
+	}
+	case CreatureCasting::Move::ToOtherSide:
+	{
+		if (!at.has_value())
+		{
+			fail();
+			break;
+		}
+		const float reach =
+		    object_measures::TwoDRadius(registry, creature) + object_measures::TwoDRadius(registry, casting->target);
+		const auto side =
+		    cast_moves::OtherSideOf(MapPoint(*at), MapPoint(casting->point), object_measures::TwoDRadius(registry, creature));
+		if (!start && cast_moves::IsAtOtherSide(MapPoint(here), side, reach) && !locomotion.IsMoving(creature))
+		{
+			done();
+			break;
+		}
+		casting->phase = 1;
+		const auto target = Flat(side);
+		if (locomotion.IsMoving(creature) && casting->destination.has_value() &&
+		    cast_moves::SameDestination(*casting->destination, target))
+		{
+			break;
+		}
+		switch (locomotion.MoveTo(creature, target, KeptOrRun(*casting), 0.0f, reach))
+		{
+		case CreatureLocomotionSystemInterface::MoveResult::Started:
+			casting->destination = target;
+			break;
+		case CreatureLocomotionSystemInterface::MoveResult::Busy:
+			// It tries again next turn
+			break;
+		case CreatureLocomotionSystemInterface::MoveResult::InvalidDestination:
+			// Where it cannot walk, it goes on to the next step from where it stands
+			if (!start)
+			{
+				done();
+			}
 			break;
 		}
 		break;

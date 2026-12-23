@@ -228,6 +228,21 @@ void OwnReportSystem::ReportView(uint32_t worldCameraIcons)
 	    .mouseButtons = mouse.buttons,
 	    .insideTemple = Locator::temple::has_value() && Locator::temple::value().Active(),
 	};
+	// The cursor goes only after a script of the world asked for it, so that a game where no script asks sends the same
+	// reports as before
+	const auto ownHand = Locator::handSystem::value().GetOwnHands()[static_cast<size_t>(HandSystemInterface::Side::Left)];
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (Locator::gameActionSystem::has_value() && registry.Valid(ownHand) &&
+	    registry.AllOf<ecs::components::ReportedPointer>(ownHand))
+	{
+		const auto& actions = Locator::gameActionSystem::value();
+		const auto place = actions.GetMousePosition();
+		report.pointer = player_commands::PointerReport {
+		    .x = pixels(static_cast<int>(place.x)),
+		    .y = pixels(static_cast<int>(place.y)),
+		    .buttons = static_cast<uint8_t>(actions.GetPointerButtons() & 0xFFu),
+		};
+	}
 	// The keys held, by the game's number of each key
 	if (Locator::gameActionSystem::has_value())
 	{
