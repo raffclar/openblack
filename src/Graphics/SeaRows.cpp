@@ -329,6 +329,22 @@ sea_rows::Ripple sea_rows::AdvanceRipple(Ripple ripple, std::chrono::millisecond
 	return ripple;
 }
 
+sea_rows::Ripple sea_rows::AdvanceRippleByGameTime(Ripple ripple, std::chrono::milliseconds frameGameTime)
+{
+	if (frameGameTime.count() == 0)
+	{
+		return ripple;
+	}
+	// The game multiplies the milliseconds by the steps in a second and by a single precision thousandth, then adds the
+	// result to the single precision total
+	constexpr float k_Thousandth = 0.001f;
+	const double steps = static_cast<double>(frameGameTime.count()) * static_cast<double>(k_GameTimeStepsPerSecond) *
+	                     static_cast<double>(k_Thousandth);
+	ripple.total = static_cast<float>(steps + static_cast<double>(ripple.total));
+	ripple.step = static_cast<uint8_t>(static_cast<uint32_t>(openblack::x87::ToInteger(ripple.total)) % Ripple::k_Steps);
+	return ripple;
+}
+
 namespace
 {
 /// The rows' texture moves on by the frame's wind, and each offset goes back by whole periods towards 0
