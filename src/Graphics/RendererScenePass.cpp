@@ -2809,7 +2809,21 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		{
 			submitDesc.detailLevel = renderCtx.instanceLevels.at(instance);
 		}
+		// A thing cut by a plane shows nothing below the plane
+		const auto cutBefore = submitDesc.cutBelow;
+		if (still->cutBelow.has_value())
+		{
+			submitDesc.cutBelow = still->cutBelow;
+		}
+		// A white thing takes the white in place of the land's light, and then the light of the sun shades it
+		const auto lookBefore = submitDesc.objectLook;
+		if (still->white)
+		{
+			submitDesc.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = glm::vec3(255.0f), .alpha = 1.0f};
+		}
 		drawInstances(meshId, *placers, fading ? false : placers->materialBlending, instance, 1, &entityPose);
+		submitDesc.cutBelow = cutBefore;
+		submitDesc.objectLook = lookBefore;
 		submitDesc.detailLevel = 1;
 	};
 	// The posed things that only the frames make, as the worm on the apple barrel, are in the first segment

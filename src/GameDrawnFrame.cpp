@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "3D/TempleDoors.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
+#include "ECS/BoatLaunchRules.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/BoatFilm.h"
@@ -133,9 +135,13 @@ DrawnFrame::EntityLook LookOf(DrawnFrame& frame, const ecs::Registry& registry, 
 	}
 	if (const auto* pose = registry.TryGet<const ecs::components::AnimatedStaticPose>(entity))
 	{
+		const auto* filmPart = registry.TryGet<const ecs::components::BoatFilmPart>(entity);
 		look.still = DrawnFrame::StillLook {
 		    .bones = KeepBones(frame, pose->bones),
-		    .boatFilmPart = registry.AllOf<ecs::components::BoatFilmPart>(entity),
+		    .boatFilmPart = filmPart != nullptr,
+		    .cutBelow =
+		        filmPart != nullptr && filmPart->cutByPlane ? std::optional(ecs::boat_launch::k_BoatCutHeight) : std::nullopt,
+		    .white = filmPart != nullptr && filmPart->white,
 		};
 	}
 	return look;

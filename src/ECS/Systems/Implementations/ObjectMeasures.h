@@ -32,7 +32,8 @@ namespace openblack::ecs::systems::object_measures
 /// The part of a thing whose model gives its radius on the ground and its height. A town centre's totem measures as the
 /// icon on its plinth; every other thing measures as itself.
 [[nodiscard]] entt::entity MeasuredPart(const Registry& registry, entt::entity entity);
-/// A thing's radius on the ground, 0 for one without a model. Fields and teleport stones have fixed radii. A need flag
+/// A thing's radius on the ground, 0 for one without a model. Fields and teleport stones have fixed radii. A fireball
+/// has the radius of its particle. A need flag
 /// of a worship site has the radius of its model at its first size. A food pile is as wide as it is raised by what it
 /// holds.
 [[nodiscard]] float TwoDRadius(const Registry& registry, entt::entity entity);
