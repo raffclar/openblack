@@ -31,6 +31,7 @@
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
+#include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/OneOffSpellSeed.h"
@@ -185,6 +186,11 @@ float object_measures::TwoDRadius(const Registry& registry, entt::entity entity)
 	if (registry.AllOf<TeleportStone>(entity))
 	{
 		return creature_obstacles::k_TeleportStoneWidth;
+	}
+	// A fireball is as wide as its scale, which its particle gives it at each step
+	if (const auto* ball = registry.TryGet<const MagicFireBall>(entity))
+	{
+		return ball->radius;
 	}
 	const auto half = HalfExtentsOf(registry, MeasuredPart(registry, entity));
 	const float radius = half.has_value() ? std::max(half->x, half->z) : 0.0f;

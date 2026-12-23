@@ -122,6 +122,7 @@
 #include "ECS/WorkshopRules.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/AreaEffect.h"
 #include "Magic/Impressiveness.h"
@@ -192,8 +193,9 @@ const GLivingInfo* LivingInfoOf(const ecs::Registry& registry, entt::entity enti
 	const auto& info = Locator::infoConstants::value();
 	if (const auto* creature = registry.TryGet<const Creature>(entity))
 	{
-		const auto row = creature::InfoRow(creature->species);
-		return row < info.creature.size() ? &info.creature.at(row) : nullptr;
+		// In Creature Isle, the chicken and the crocodile have rows after the rows of the info struct
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		return info::CreatureRowIn(info, extras, creature::InfoRow(creature->species));
 	}
 	if (const auto* villager = registry.TryGet<const Villager>(entity))
 	{
@@ -2183,12 +2185,14 @@ std::optional<float> ReactionSystem::CreatureImpressiveValue(const Active& react
 	}
 	const auto& constants = Locator::infoConstants::value();
 	const auto& body = registry.Get<const Creature>(watched);
-	const auto row = creature::InfoRow(body.species);
-	if (row >= constants.creature.size())
+	// In Creature Isle, the chicken and the crocodile have rows after the rows of the info struct
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	const auto* speciesRow = info::CreatureRowIn(constants, extras, creature::InfoRow(body.species));
+	if (speciesRow == nullptr)
 	{
 		return std::nullopt;
 	}
-	const auto& species = constants.creature.at(row);
+	const auto& species = *speciesRow;
 	// What it last finished doing, the first of the table before it has done anything
 	const auto* mind = registry.TryGet<const CreatureMindState>(watched);
 	const auto action = mind != nullptr ? mind->lastActionDone.value_or(0) : 0;
