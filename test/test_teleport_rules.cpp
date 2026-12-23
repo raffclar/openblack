@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "Common/GUtilsDistance.h"
+#include "Creature/CreatureRoute.h"
 #include "Magic/TeleportRules.h"
 
 using namespace openblack::magic::teleport;
@@ -207,4 +208,14 @@ TEST(TeleportRules, ACarriedCreatureComesOutOfTheFarStoneOnTheTurnThatItsFadeOut
 	EXPECT_EQ(NextCarryStep(false, 0), CarryStep::Arrive);
 	EXPECT_EQ(NextCarryStep(true, 1), CarryStep::FadeIn);
 	EXPECT_EQ(NextCarryStep(true, 0), CarryStep::BackInSight);
+}
+
+TEST(TeleportRules, InCreatureIsleACreatureMustStandWhereTheStoneGoes)
+{
+	using namespace openblack::magic::teleport;
+	// The base game tests only the fixed things near the place
+	EXPECT_EQ(StandingClearance(PlaceRuleOf(openblack::edition::Edition::Base)), std::nullopt);
+	// Creature Isle also tests the place as the end of a walk of a creature, at three times the clearance of a walk
+	EXPECT_EQ(StandingClearance(PlaceRuleOf(openblack::edition::Edition::CreatureIsle)), std::optional(21.3f));
+	EXPECT_FLOAT_EQ(k_StandingClearance, 3.0f * openblack::creature_route::k_DestinationClearance);
 }
