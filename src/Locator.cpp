@@ -1015,9 +1015,10 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::miracleFxSystem::emplace<MiracleFxSystem>();
 	EmplaceChat(profiles.developer);
 	EmplaceGatheringBox(profiles.developer);
-	// Each game has its own rule about the life of a burning field
-	Locator::fireSystem::emplace<ecs::systems::FireSystem>(
-	    fire::FieldLifeRuleOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Each game has its own rules about the life of a burning field and about a thing with no life in a cool fire
+	const auto fireEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::fireSystem::emplace<ecs::systems::FireSystem>(fire::FieldLifeRuleOf(fireEdition),
+	                                                       fire::CoolFireRuleOf(fireEdition));
 	Locator::explosionSystem::emplace<ecs::systems::ExplosionSystem>();
 	Locator::rewardSystem::emplace<ecs::systems::RewardSystem>();
 	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>(ecs::script_objects::PlacesOf(
