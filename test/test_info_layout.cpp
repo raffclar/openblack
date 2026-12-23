@@ -426,6 +426,32 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewFeatureRowsAsFeatureRows)
 	EXPECT_EQ(FeatureRowIn(constants, extras, k_LastRow + 1), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewSpeciesAsCreatureRowsWithTheirBalance)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The chicken is the first row after the rows of the info struct. It burns at 200 degrees, as each species does.
+	constexpr uint32_t k_Chicken = 17;
+	PutWord(block, RowOffset(layout, Table::Creature, k_Chicken) + offsetof(GObjectInfo, combustionTemperature),
+	        std::bit_cast<uint32_t>(200.0f));
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	ASSERT_EQ(extras->ExtraCreatureRows().size(), 2);
+	EXPECT_EQ(CreatureRowIn(constants, extras, 16), &constants.creature.at(16));
+	const auto* chicken = CreatureRowIn(constants, extras, k_Chicken);
+	ASSERT_NE(chicken, nullptr);
+	EXPECT_EQ(chicken->combustionTemperature, 200.0f);
+	// The balance row of the chicken gives it its strength
+	const auto balance = extras->ExtraRow<DifferentCreatureInfo>(Table::DifferentCreature, 0);
+	ASSERT_TRUE(balance.has_value());
+	EXPECT_EQ(std::bit_cast<uint32_t>(chicken->strength), std::bit_cast<uint32_t>(balance->strength));
+	EXPECT_NE(CreatureRowIn(constants, extras, k_Chicken + 1), nullptr);
+	EXPECT_EQ(CreatureRowIn(constants, extras, k_Chicken + 2), nullptr);
+}
+
 TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 {
 	const auto& layout = LayoutOf(edition::Edition::Base);
@@ -451,6 +477,9 @@ TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 	EXPECT_EQ(SpecialVillagerRowCount(constants, extras), 48);
 	EXPECT_EQ(SpecialVillagerRowCount(constants, nullptr), 48);
 	EXPECT_EQ(SpecialVillagerRowIn(constants, extras, 48), nullptr);
+	EXPECT_TRUE(extras->ExtraCreatureRows().empty());
+	EXPECT_EQ(CreatureRowIn(constants, extras, constants.creature.size() - 1), &constants.creature.back());
+	EXPECT_EQ(CreatureRowIn(constants, extras, constants.creature.size()), nullptr);
 }
 
 TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)

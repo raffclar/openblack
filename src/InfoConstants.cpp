@@ -266,25 +266,10 @@ std::optional<GCreatureInfo> openblack::CreatureInfoRow(size_t row)
 	{
 		return std::nullopt;
 	}
-	const auto& constants = Locator::infoConstants::value();
-	if (row < constants.creature.size())
-	{
-		return constants.creature.at(row);
-	}
-	if (!Locator::infoExtras::has_value())
-	{
-		return std::nullopt;
-	}
-	// The extra rows keep the values of the file. The balance row overrides them, as for the rows of the info struct.
-	const auto& extras = Locator::infoExtras::value();
-	auto creature = info::RowOf(constants.creature, extras, info::Table::Creature, row);
-	const auto balance = info::RowOf(constants.differentCreature, extras, info::Table::DifferentCreature, row);
-	if (!creature.has_value() || !balance.has_value())
-	{
-		return std::nullopt;
-	}
-	ApplyCreatureBalance(*creature, *balance);
-	return creature;
+	// The extra rows keep the values of their balance rows, as the rows of the info struct do
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	const auto* creature = info::CreatureRowIn(Locator::infoConstants::value(), extras, row);
+	return creature != nullptr ? std::optional(*creature) : std::nullopt;
 }
 
 void openblack::UpdateInfo(CreatureActionInfo& info, const v100::CreatureActionInfo& old)
