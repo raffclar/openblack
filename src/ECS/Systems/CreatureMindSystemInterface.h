@@ -501,6 +501,8 @@ public:
 	/// Whether the creature has played what it was doing, as scripts ask: its plan is not valid, its agenda is over, or it
 	/// is only idle
 	[[nodiscard]] virtual bool HasPlayed(entt::entity /*creature*/) { return true; }
+	/// As HasPlayed, for the scripts of Creature Isle: a creature that looks at a thing for ever has also played
+	[[nodiscard]] virtual bool HasPlayedInIsle(entt::entity creature) { return HasPlayed(creature); }
 	/// The creature faints: its plan becomes the plan to lie dead, about itself, for its desire to obey. The knock-out
 	/// is the agenda of this plan.
 	virtual void PlanDeath(entt::entity /*creature*/) {}

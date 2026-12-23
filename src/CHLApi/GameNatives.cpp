@@ -213,7 +213,18 @@ void SetInterfaceInteraction() // 063 SET_INTERFACE_INTERACTION
 	}
 }
 
-void Played() // 064 PLAYED
+namespace
+{
+/// Which rule a creature follows when a script asks whether it has played
+enum class CreaturePlayRule
+{
+	Base,
+	/// In Creature Isle, a creature in a fight has played when it plays no blow and no move that is not a block waits
+	/// in its queue. A creature that looks at a thing for ever has also played.
+	Isle,
+};
+
+void PlayedBy(CreaturePlayRule rule)
 {
 	const auto object = PopObject();
 	if (!Locator::entitiesRegistry::value().Valid(object))
@@ -235,9 +246,16 @@ void Played() // 064 PLAYED
 			Pushb(true);
 			return;
 		}
+		// In Creature Isle, a creature in a fight answers by its fight, and its agenda does not change
+		if (rule == CreaturePlayRule::Isle && Locator::creatureFightSystem::has_value() &&
+		    Locator::creatureFightSystem::value().IsFighting(object))
+		{
+			Pushb(!Locator::creatureFightSystem::value().BusyInFight(object));
+			return;
+		}
 		// The answer yes also stops the remaining steps of the agenda, as an idle creature has steps that remain
 		auto& minds = Locator::creatureMindSystem::value();
-		const bool played = minds.HasPlayed(object);
+		const bool played = rule == CreaturePlayRule::Isle ? minds.HasPlayedInIsle(object) : minds.HasPlayed(object);
 		if (played)
 		{
 			minds.ClearAfterPlayed(object);
@@ -271,6 +289,17 @@ void Played() // 064 PLAYED
 	// TODO(opening): the weather and dances
 	NotImplemented();
 	Pushb(true);
+}
+} // namespace
+
+void Played() // 064 PLAYED
+{
+	PlayedBy(CreaturePlayRule::Base);
+}
+
+void PlayedOfIsle() // Creature Isle 061 PLAYED
+{
+	PlayedBy(CreaturePlayRule::Isle);
 }
 
 void RandomUlong() // 065 RANDOM_ULONG
