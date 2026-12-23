@@ -103,6 +103,7 @@
 #include "ECS/CreatureBodyFile.h"
 #include "ECS/CreatureCarried.h"
 #include "ECS/CreatureFromFile.h"
+#include "ECS/CreatureListOrder.h"
 #include "ECS/CreatureNaming.h"
 #include "ECS/CreatureReactionNotice.h"
 #include "ECS/CreatureRemoval.h"
@@ -920,9 +921,9 @@ void SetCreatureDistanceFromHome() // Creature Isle 464 SET_CREATURE_DISTANCE_FR
 
 namespace
 {
-/// In Creature Isle, makes a creature the tyke of another creature, its master. The tyke copies the lessons of the master
-/// only when the script sets the master. A young creature that has the knowledge of the old tyke keeps its own lessons.
-void MakeTykeOf(entt::entity tyke, entt::entity master, bool learnFromMaster)
+/// In Creature Isle, makes a creature the tyke of another creature, its master. The tyke copies the lessons of the master.
+/// A young creature that takes the mind of the old tyke also copies these lessons, after it takes that mind.
+void MakeTykeOf(entt::entity tyke, entt::entity master)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	// The tyke follows its master, with no limit on the distance from its home, and it goes to the stage of a tyke
@@ -931,15 +932,15 @@ void MakeTykeOf(entt::entity tyke, entt::entity master, bool learnFromMaster)
 	    [&order](const ecs::components::TykeMaster& link) { order = std::max(order, link.order + 1); });
 	registry.AssignOrReplace<ecs::components::TykeMaster>(tyke, master, true, order);
 	registry.AssignOrReplace<ecs::components::Tyke>(tyke);
+	// The mind file keeps the place of the master when the link starts
+	registry.AssignOrReplace<ecs::components::TykeLinkRecord>(tyke, ecs::creature_list::PlaceInMadeOrder(registry, master),
+	                                                          true);
 	registry.AssignOrReplace<ecs::components::DistanceFromHome>(tyke, std::numeric_limits<float>::max());
 	if (Locator::creatureMindSystem::has_value())
 	{
 		auto& minds = Locator::creatureMindSystem::value();
 		minds.MoveToStage(tyke, script::isle_marks::k_TykeStage);
-		if (learnFromMaster)
-		{
-			minds.LearnFromMaster(tyke, master);
-		}
+		minds.LearnFromMaster(tyke, master);
 	}
 }
 } // namespace
@@ -964,7 +965,7 @@ void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
 		ScriptMessage("Master Thing should be valid!");
 		return;
 	}
-	MakeTykeOf(tyke, master, true);
+	MakeTykeOf(tyke, master);
 }
 
 void CreatureCreateYoungWithKnowledge() // Creature Isle 514 CREATURE_CREATE_YOUNG_WITH_KNOWLEDGE
@@ -985,6 +986,15 @@ void CreatureCreateYoungWithKnowledge() // Creature Isle 514 CREATURE_CREATE_YOU
 		Pusho(0);
 		return;
 	}
+	// The old tyke keeps its follow, and its mind file gives the master place 0
+	const auto* oldLink = registry.TryGet<const ecs::components::TykeMaster>(oldTyke);
+	const bool oldFollow = oldLink != nullptr ? oldLink->follow
+	                                          : registry.AllOf<ecs::components::TykeLinkRecord>(oldTyke) &&
+	                                                registry.Get<const ecs::components::TykeLinkRecord>(oldTyke).follow;
+	if (registry.AllOf<ecs::components::Tyke>(oldTyke))
+	{
+		registry.AssignOrReplace<ecs::components::TykeLinkRecord>(oldTyke, 0, oldFollow);
+	}
 	registry.Remove<ecs::components::TykeMaster, ecs::components::Tyke>(oldTyke);
 
 	// It stands on the ground at the map position of the place
@@ -1003,7 +1013,7 @@ void CreatureCreateYoungWithKnowledge() // Creature Isle 514 CREATURE_CREATE_YOU
 	}
 	ecs::creature_body_file::Apply(registry, young, ecs::creature_body_file::Capture(registry, oldTyke));
 	registry.Get<ecs::components::Creature>(young).name = registry.Get<const ecs::components::Creature>(oldTyke).name;
-	MakeTykeOf(young, master, false);
+	MakeTykeOf(young, master);
 	if (Locator::helpTextSystem::has_value())
 	{
 		registry.Get<ecs::components::Creature>(oldTyke).name =
@@ -1025,21 +1035,30 @@ void SetCreatureFollowMaster() // Creature Isle 463 SET_CREATURE_FOLLOW_MASTER
 		ScriptMessage("Thing should be valid!");
 		return;
 	}
+	// Each creature keeps the follow. A creature that is not a tyke gets the follow of a tyke when a script gives it a
+	// master.
 	auto* link = registry.TryGet<ecs::components::TykeMaster>(object);
-	if (link == nullptr)
+	if (link != nullptr)
 	{
-		// A creature that is not a tyke gets the follow of a tyke when a script gives it a master
+		link->follow = follow;
+	}
+	if (auto* record = registry.TryGet<ecs::components::TykeLinkRecord>(object); record != nullptr)
+	{
+		record->follow = follow;
+	}
+	else if (follow)
+	{
+		registry.Assign<ecs::components::TykeLinkRecord>(object, -1, true);
+	}
+	if (follow || !registry.AllOf<ecs::components::Tyke>(object))
+	{
 		return;
 	}
-	link->follow = follow;
-	if (follow)
-	{
-		return;
-	}
-	// When the tyke stops, it is free of its master and of the area round the master. The master and the tyke cannot
-	// want to befriend for a time, and the tyke loses that desire.
-	const auto master = link->master;
-	registry.Remove<ecs::components::TykeMaster>(object);
+	// When the tyke stops, it is no longer a tyke, and it is free of its master and of the area round the master. The
+	// master and the tyke cannot want to befriend for a time, and the tyke loses that desire.
+	const auto master = link != nullptr ? link->master : entt::null;
+	registry.Remove<ecs::components::TykeMaster, ecs::components::Tyke>(object);
+	registry.AssignOrReplace<ecs::components::TykeLinkRecord>(object, -1, false);
 	if (Locator::creatureMindSystem::has_value())
 	{
 		auto& minds = Locator::creatureMindSystem::value();

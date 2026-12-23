@@ -170,13 +170,18 @@ std::vector<uint8_t> Table::ToBytes() const
 	return bytes;
 }
 
+bool Table::Fits(std::span<const uint8_t> bytes) const
+{
+	return bytes.size() == (_places.size() * sizeof(Place)) + k_NextBytes;
+}
+
 bool Table::FromBytes(std::span<const uint8_t> bytes)
 {
-	const auto placeBytes = _places.size() * sizeof(Place);
-	if (bytes.size() != placeBytes + k_NextBytes)
+	if (!Fits(bytes))
 	{
 		return false;
 	}
+	const auto placeBytes = _places.size() * sizeof(Place);
 	std::memcpy(_places.data(), bytes.data(), placeBytes);
 	std::memcpy(&_next, bytes.subspan(placeBytes).data(), sizeof(_next));
 	return true;

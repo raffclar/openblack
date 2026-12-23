@@ -642,6 +642,11 @@ TEST(CreatureCarryOver, TheCreatureIsKeptUnderTheProfilesNameAndItsPhysiqueBesid
 	EXPECT_EQ(files.physique, std::filesystem::path("minds") / creaturemind::PhysiqueFileName("C4a4f6e63.erc"));
 }
 
+TEST(CreatureCarryOver, InCreatureIsleTheTykeIsKeptUnderTheProfilesNameAfterAT)
+{
+	EXPECT_EQ(KeptFilesIn("minds", "C4a4f6e63.erc").tyke, std::filesystem::path("minds") / "TC4a4f6e63.erc");
+}
+
 TEST(CreatureCarryOver, ThePhysiqueIsTheBodyAsItIsWithTheAlignmentItIsSavedWith)
 {
 	const auto body = GrownBody();

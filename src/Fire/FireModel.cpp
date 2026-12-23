@@ -276,3 +276,27 @@ float fire::FieldLife(FieldLifeRule rule, float foodShare) noexcept
 	}
 	return 1.0f;
 }
+
+fire::CoolFireRule fire::CoolFireRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return CoolFireRule::LeavesLifeless;
+	case edition::Edition::CreatureIsle:
+		return CoolFireRule::DestroysLifeless;
+	}
+	return CoolFireRule::LeavesLifeless;
+}
+
+bool fire::CoolFireDestroys(CoolFireRule rule, bool cool, float life, bool creature) noexcept
+{
+	switch (rule)
+	{
+	case CoolFireRule::LeavesLifeless:
+		return false;
+	case CoolFireRule::DestroysLifeless:
+		return cool && !(life > 0.0f) && !creature;
+	}
+	return false;
+}

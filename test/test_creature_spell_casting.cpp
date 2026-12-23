@@ -109,3 +109,20 @@ TEST(CreatureSpellCasting, ItPaysTheStaminaOnlyWhenItHasTheCost)
 	EXPECT_FLOAT_EQ(*PayStamina(0.5f, 0.3f), 0.2f);
 	EXPECT_EQ(*PayStamina(1.5f, 0.0f), 1.0f);
 }
+
+// In the base game, the hand waits for each fight miracle that the creature knows. In Creature Isle, the creature must
+// also have seen the miracle all but one of the times that it needs.
+TEST(CreatureSpellCasting, TheHandWaitsForAFightMiracleByTheRuleOfTheGame)
+{
+	EXPECT_EQ(FightGestureRuleOf(openblack::edition::Edition::Base), FightGestureRule::Known);
+	EXPECT_EQ(FightGestureRuleOf(openblack::edition::Edition::CreatureIsle), FightGestureRule::KnownAndSeen);
+	EXPECT_TRUE(WaitsForFightMiracle(FightGestureRule::Known, 0.0f, 15.0f));
+	// Against the times needed less one
+	EXPECT_FALSE(WaitsForFightMiracle(FightGestureRule::KnownAndSeen, 13.0f, 15.0f));
+	EXPECT_TRUE(WaitsForFightMiracle(FightGestureRule::KnownAndSeen, 14.0f, 15.0f));
+	EXPECT_TRUE(WaitsForFightMiracle(FightGestureRule::KnownAndSeen, 40.0f, 15.0f));
+	// Never against less than one
+	EXPECT_FALSE(WaitsForFightMiracle(FightGestureRule::KnownAndSeen, 0.0f, 1.5f));
+	EXPECT_TRUE(WaitsForFightMiracle(FightGestureRule::KnownAndSeen, 1.0f, 1.5f));
+	EXPECT_TRUE(WaitsForFightMiracle(FightGestureRule::KnownAndSeen, 1.0f, std::numeric_limits<float>::quiet_NaN()));
+}

@@ -35,6 +35,7 @@
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/CreaturePlannedBuild.h"
 #include "Creature/CreaturePlanner.h"
+#include "Creature/CreatureSpellCasting.h"
 #include "Creature/CreatureWatching.h"
 #include "Creature/TykeLearning.h"
 #include "ECS/Components/Creature.h"
@@ -67,6 +68,7 @@ public:
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
+	                            creature_spell_casting::FightGestureRule fightGestures = {},
 	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
@@ -74,6 +76,7 @@ public:
 	    , _friends(friends)
 	    , _foodFeedsCreatures(foodFeedsCreatures)
 	    , _handfulExtraFood(handfulExtraFood)
+	    , _fightGestures(fightGestures)
 	    , _startFire(startFire)
 	{
 	}
@@ -193,6 +196,7 @@ public:
 	bool ScriptDoActionAtPlace(entt::entity creature, uint32_t action, entt::entity target, glm::vec2 place) override;
 	bool ObeyGodOrder(entt::entity creature, uint32_t action, entt::entity object) override;
 	[[nodiscard]] bool HasPlayed(entt::entity creature) override;
+	[[nodiscard]] bool HasPlayedInIsle(entt::entity creature) override;
 	void PlanDeath(entt::entity creature) override;
 	void ClearAfterPlayed(entt::entity creature) override;
 	[[nodiscard]] float GetInteractionMagnitude(entt::entity creature) const override;
@@ -655,6 +659,7 @@ private:
 	bool TryMiracleAt(entt::entity creature, MagicType type, glm::vec3 place);
 	/// The part of a try that is the same for a thing and for a place. Return true if the creature can continue.
 	bool StartTry(entt::entity creature, MagicType type, std::optional<entt::entity> target);
+	[[nodiscard]] bool WaitsForFightMiracle(entt::entity creature, MagicType type) override;
 	/// The creature could not cast the miracle: it is frustrated and wants food above all
 	void FrustrateAfterCast(entt::entity creature, MagicType type);
 	/// Does the thing that waited for the creature to complete its work
@@ -697,6 +702,7 @@ private:
 	[[nodiscard]] creature_watching::SightingsNeeded SightingsNeededOf(entt::entity creature, size_t miracle);
 	/// In Creature Isle, the first tyke of the creature. None for a creature that has no tyke (CreatureMindTyke.cpp).
 	[[nodiscard]] static std::optional<entt::entity> FirstTykeOf(entt::entity creature);
+	[[nodiscard]] std::optional<entt::entity> FirstTyke(entt::entity master) const override { return FirstTykeOf(master); }
 	/// In Creature Isle, whether the first tyke of the creature sees what the creature learns now. The tyke then goes to
 	/// look at the thing that the creature reacts to (CreatureMindTyke.cpp).
 	std::optional<entt::entity> TykeThatSeesToo(entt::entity creature);
@@ -771,6 +777,8 @@ private:
 	bool _foodFeedsCreatures;
 	/// The food that each new handful of a creature gets after the limit of the store
 	uint32_t _handfulExtraFood;
+	/// Which fight miracles of the creature the hand waits for
+	creature_spell_casting::FightGestureRule _fightGestures;
 	/// The agenda of the edition for the action that starts a fire
 	creature_mind::StartFireAgenda _startFire;
 	/// The game's tables for the minds, taken once the game's data is loaded

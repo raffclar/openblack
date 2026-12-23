@@ -33,3 +33,20 @@ std::vector<entt::entity> ecs::creature_list::NewestFirst(const Registry& regist
 	std::ranges::transform(list, std::back_inserter(creatures), &living_turn::Living<entt::entity>::id);
 	return creatures;
 }
+
+int32_t ecs::creature_list::PlaceInMadeOrder(const Registry& registry, entt::entity creature)
+{
+	const auto* self = registry.Valid(creature) ? registry.TryGet<const Creature>(creature) : nullptr;
+	if (self == nullptr)
+	{
+		return -1;
+	}
+	int32_t place = 0;
+	registry.Each<const Creature>([&place, self](entt::entity, const Creature& other) {
+		if (other.made < self->made)
+		{
+			++place;
+		}
+	});
+	return place;
+}

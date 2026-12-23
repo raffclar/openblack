@@ -664,6 +664,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    constexpr uint32_t k_DoActionAtPos = 480;
 		    constexpr uint32_t k_SetOnFire = 168;
+		    constexpr uint32_t k_Played = 61;
 		    constexpr uint32_t k_PlaySpiritAnimInWorld = 502;
 		    switch (number)
 		    {
@@ -832,6 +833,8 @@ void CHLApi::UseIsleFunctions()
 			    return DoActionAtPos;
 		    case k_SetOnFire:
 			    return SetOnFireOfIsle;
+		    case k_Played:
+			    return PlayedOfIsle;
 		    default:
 			    return std::nullopt;
 		    }

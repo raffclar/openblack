@@ -378,6 +378,21 @@ TEST(Inspector, RefusesParametersAQueryDoesNotTake)
 	EXPECT_EQ(Ask(inspector, R"({"query": "fake.one", "params": {"id": 3}})")["ok"], true);
 }
 
+// A number given as a text is refused before it gets to the provider, which reads it as a number
+TEST(Inspector, RefusesANumberOfTheWrongKind)
+{
+	Inspector inspector;
+	auto provider = std::make_unique<FakeProvider>();
+	auto* fake = provider.get();
+	inspector.Add(std::move(provider));
+
+	const auto text = Ask(inspector, R"({"query": "fake.one", "params": {"id": "three"}})");
+	EXPECT_EQ(text["ok"], false);
+	EXPECT_NE(text["error"].get<std::string>().find("takes id as"), std::string::npos) << text["error"];
+	EXPECT_EQ(fake->asked, 0);
+	EXPECT_EQ(Ask(inspector, R"({"query": "fake.one", "params": {"id": 3}})")["ok"], true);
+}
+
 // near and radius belong beside params, but put inside them, as tools put a query's parameters, they are taken the same
 TEST(Inspector, NearAndRadiusInsideParamsAreTakenAsBesideThem)
 {

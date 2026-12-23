@@ -157,6 +157,9 @@ public:
 	{
 		PlayerDid(deed, point, object, player);
 	}
+	/// Whether the hand waits for the gesture of a fight miracle that the creature knows. In Creature Isle, the creature
+	/// must also have seen the miracle all but one of the times that it needs.
+	[[nodiscard]] virtual bool WaitsForFightMiracle(entt::entity /*creature*/, MagicType /*type*/) { return true; }
 	/// The game's tables the minds use, once the game's data is loaded
 	[[nodiscard]] virtual const creature_mind_tables::Tables* GetTables() = 0;
 	/// Whether the plan that a creature carries out passes the game's test of a valid plan
@@ -509,6 +512,8 @@ public:
 	/// Whether the creature has played what it was doing, as scripts ask: its plan is not valid, its agenda is over, or it
 	/// is only idle
 	[[nodiscard]] virtual bool HasPlayed(entt::entity /*creature*/) { return true; }
+	/// As HasPlayed, for the scripts of Creature Isle: a creature that looks at a thing for ever has also played
+	[[nodiscard]] virtual bool HasPlayedInIsle(entt::entity creature) { return HasPlayed(creature); }
 	/// The creature faints: its plan becomes the plan to lie dead, about itself, for its desire to obey. The knock-out
 	/// is the agenda of this plan.
 	virtual void PlanDeath(entt::entity /*creature*/) {}
@@ -555,6 +560,8 @@ public:
 	/// In Creature Isle, a creature becomes the tyke of a master: it gets what the master learned about things, and it
 	/// refuses the food that the master refuses
 	virtual void LearnFromMaster(entt::entity /*tyke*/, entt::entity /*master*/) {}
+	/// In Creature Isle, the first tyke of a master, if it has one
+	[[nodiscard]] virtual std::optional<entt::entity> FirstTyke(entt::entity /*master*/) const { return std::nullopt; }
 	/// The creature knows every leash: each leash word of its mind becomes 1. A script that makes a creature from a mind
 	/// file does this after the creature takes up the file.
 	virtual void LearnEveryLeash(entt::entity /*creature*/) {}

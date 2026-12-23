@@ -570,6 +570,7 @@ void PlayJcSpecialOfIsle();
 void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
 void SetOnFireOfIsle();
+void PlayedOfIsle();
 void GameDeleteFire();
 // In CHLApi/EffectNatives.cpp. A script removes the pieces broken off buildings in a sphere.
 void DeleteFragmentsInRadius();

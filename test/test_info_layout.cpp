@@ -376,6 +376,35 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileStaticRowsAsMobileStaticRows)
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, 89), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileObjectRowsAsMobileObjectRows)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The first word of each new mobile object row tells the rows apart: the dolphin, the three crocodiles, the three
+	// rings of the Brotherhood, the basket and the puck
+	for (uint32_t row = 32; row < 41; ++row)
+	{
+		PutWord(block, RowOffset(layout, Table::MobileObject, row), 0xC00 + row);
+	}
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	EXPECT_EQ(RowCountOf(constants.mobileObject, extras, Table::MobileObject), 41);
+	ASSERT_EQ(extras->ExtraMobileObjectRows().size(), 9);
+	EXPECT_EQ(MobileObjectRowIn(constants, extras, 3), &constants.mobileObject.at(3));
+	for (uint32_t row = 32; row < 41; ++row)
+	{
+		const auto* found = MobileObjectRowIn(constants, extras, row);
+		ASSERT_NE(found, nullptr);
+		uint32_t firstWord = 0;
+		std::memcpy(&firstWord, found, sizeof(firstWord));
+		EXPECT_EQ(firstWord, 0xC00 + row);
+	}
+	EXPECT_EQ(MobileObjectRowIn(constants, extras, 41), nullptr);
+}
+
 TEST(InfoFileReader, CreatureIsleKeepsItsNewNamedPeopleAsNamedRows)
 {
 	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
@@ -426,6 +455,32 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewFeatureRowsAsFeatureRows)
 	EXPECT_EQ(FeatureRowIn(constants, extras, k_LastRow + 1), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewSpeciesAsCreatureRowsWithTheirBalance)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The chicken is the first row after the rows of the info struct. It burns at 200 degrees, as each species does.
+	constexpr uint32_t k_Chicken = 17;
+	PutWord(block, RowOffset(layout, Table::Creature, k_Chicken) + offsetof(GObjectInfo, combustionTemperature),
+	        std::bit_cast<uint32_t>(200.0f));
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	ASSERT_EQ(extras->ExtraCreatureRows().size(), 2);
+	EXPECT_EQ(CreatureRowIn(constants, extras, 16), &constants.creature.at(16));
+	const auto* chicken = CreatureRowIn(constants, extras, k_Chicken);
+	ASSERT_NE(chicken, nullptr);
+	EXPECT_EQ(chicken->combustionTemperature, 200.0f);
+	// The balance row of the chicken gives it its strength
+	const auto balance = extras->ExtraRow<DifferentCreatureInfo>(Table::DifferentCreature, 0);
+	ASSERT_TRUE(balance.has_value());
+	EXPECT_EQ(std::bit_cast<uint32_t>(chicken->strength), std::bit_cast<uint32_t>(balance->strength));
+	EXPECT_NE(CreatureRowIn(constants, extras, k_Chicken + 1), nullptr);
+	EXPECT_EQ(CreatureRowIn(constants, extras, k_Chicken + 2), nullptr);
+}
+
 TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 {
 	const auto& layout = LayoutOf(edition::Edition::Base);
@@ -451,6 +506,9 @@ TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 	EXPECT_EQ(SpecialVillagerRowCount(constants, extras), 48);
 	EXPECT_EQ(SpecialVillagerRowCount(constants, nullptr), 48);
 	EXPECT_EQ(SpecialVillagerRowIn(constants, extras, 48), nullptr);
+	EXPECT_TRUE(extras->ExtraCreatureRows().empty());
+	EXPECT_EQ(CreatureRowIn(constants, extras, constants.creature.size() - 1), &constants.creature.back());
+	EXPECT_EQ(CreatureRowIn(constants, extras, constants.creature.size()), nullptr);
 }
 
 TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)
@@ -578,6 +636,19 @@ TEST(InfoLayout, OnlyCreatureIsleListsTheStaticsThatACreaturePicksUp)
 		// The toys are 53 to 57, the marbles 61 to 72, the egg 73 and the soft ball 74
 		EXPECT_EQ(CreatureMayPickUpMobileStatic(isle, row), (row >= 53 && row <= 57) || (row >= 61 && row <= 74)) << row;
 	}
+}
+
+TEST(InfoLayout, OnlyCreatureIsleLetsACreatureAlwaysPickUpTheRings)
+{
+	const auto& base = LayoutOf(edition::Edition::Base);
+	const auto& isle = LayoutOf(edition::Edition::CreatureIsle);
+	for (size_t kind = 0; kind < 60; ++kind)
+	{
+		EXPECT_FALSE(CreatureAlwaysPicksUpMobileObject(base, kind)) << kind;
+		// The rings of the Brotherhood are the kinds 36 to 38
+		EXPECT_EQ(CreatureAlwaysPicksUpMobileObject(isle, kind), kind >= 36 && kind <= 38) << kind;
+	}
+	EXPECT_LT(isle.creatureAlwaysPicksUpMobileObjects->last, TableOf(isle, Table::MobileObject).rows);
 }
 
 TEST(InfoLayout, EachHighlightRowOfCreatureIsleHasAKind)
