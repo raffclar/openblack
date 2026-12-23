@@ -41,6 +41,7 @@
 #include "ECS/Components/AtHome.h"
 #include "ECS/Components/Breeding.h"
 #include "ECS/Components/Field.h"
+#include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Fixed.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/MagicPile.h"
@@ -128,7 +129,8 @@ using namespace openblack::ecs;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems;
 
-TownSystem::TownSystem()
+TownSystem::TownSystem(town_edition::EditionRules rules)
+    : _rules(rules)
 {
 	if (!Locator::entitiesRegistry::has_value())
 	{
@@ -553,8 +555,13 @@ void TownSystem::StoragePitGone(entt::entity town, entt::entity pit)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto* component = town != entt::null && registry.Valid(town) ? registry.TryGet<const Town>(town) : nullptr;
-	if (component == nullptr || component->storagePit != pit)
+	if (component == nullptr)
 	{
+		return;
+	}
+	if (component->storagePit != pit)
+	{
+		StoragePitLeft(town, pit);
 		return;
 	}
 	// The other buildings of the town, the newest first
@@ -574,6 +581,29 @@ void TownSystem::StoragePitGone(entt::entity town, entt::entity pit)
 	}
 	const auto successor = main_storage_pit::Successor(candidates);
 	SetStoragePit(town, successor.has_value() ? others.at(*successor) : entt::null);
+	// Then the pit leaves the town. In Creature Isle, this clears the main pit that took its place.
+	StoragePitLeft(town, pit);
+}
+
+void TownSystem::StoragePitLeft(entt::entity town, entt::entity pit)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* component = town != entt::null && registry.Valid(town) ? registry.TryGet<Town>(town) : nullptr;
+	if (component == nullptr)
+	{
+		return;
+	}
+	switch (town_edition::OnPitLeft(_rules, component->storagePit == pit))
+	{
+	case town_edition::PitLeftStep::None:
+		break;
+	case town_edition::PitLeftStep::ClearMainPit:
+		component->storagePit = entt::null;
+		break;
+	case town_edition::PitLeftStep::ClearMainPitAndPiles:
+		SetStoragePit(town, entt::null);
+		break;
+	}
 }
 
 void TownSystem::SetStoragePit(entt::entity town, entt::entity pit)
@@ -1388,7 +1418,7 @@ void TownSystem::Remove(entt::entity town)
 	RemoveTown(town);
 }
 
-void TownSystem::RemoveTown(entt::entity town)
+void TownSystem::RemoveTown(entt::entity town) const
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Town: town {} goes from the game", registry.Get<const Town>(town).id);
@@ -1406,6 +1436,16 @@ void TownSystem::RemoveTown(entt::entity town)
 	construction::CloseSitesOfTown(town);
 	// The missionaries that preach in it stop
 	villager_disciple_work::StopMissionariesIn(town);
+	// In Creature Isle, its fish farms keep no town
+	if (_rules.fishFarmsForgetGoneTown)
+	{
+		registry.Each<FishFarm>([town](FishFarm& farm) {
+			if (farm.town == town)
+			{
+				farm.town = entt::null;
+			}
+		});
+	}
 	// Its animals, its reward chests, its desire flags and the list of all the towns let it go
 	town_removal::Forget(registry, town);
 	// The influence of the players changes

@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include <algorithm>
+#include <span>
 
 #include <fmt/format.h>
 #include <glm/gtx/euler_angles.hpp>
@@ -78,6 +79,7 @@
 #include "EditorMath.h"
 #include "EditorPlaceArchetype.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/DispenserRules.h"
 #include "Magic/MagicTables.h"
@@ -91,6 +93,27 @@ using ecs::archetypes::CreatureArchetype;
 
 namespace
 {
+/// The readable names of rows, by their debug names. A row with no name takes its number.
+template <typename Info>
+std::vector<std::string> NamesOfRows(std::span<const Info* const> rows)
+{
+	std::vector<std::string_view> raw;
+	raw.reserve(rows.size());
+	for (const auto* info : rows)
+	{
+		raw.emplace_back(info->debugString.data(), strnlen(info->debugString.data(), info->debugString.size()));
+	}
+	auto names = ReadableNames(raw);
+	for (size_t i = 0; i < names.size(); ++i)
+	{
+		if (names.at(i).empty())
+		{
+			names.at(i) = fmt::format("Type {}", i);
+		}
+	}
+	return names;
+}
+
 template <typename Info, size_t N>
 std::vector<std::string> NamesFrom(const std::array<Info, N>& table)
 {
@@ -205,7 +228,20 @@ std::optional<NameTables> NameTables::Load()
 	tables.buildings = NamesFrom(info.abode);
 	tables.trees = NamesFrom(info.tree);
 	tables.features = NamesFrom(info.feature);
-	tables.mobileObjects = NamesFrom(info.mobileObject);
+	// The info file of Creature Isle has more loose objects after the rows of the info struct
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	std::vector<const GMobileObjectInfo*> mobileRows;
+	const auto mobileCount = openblack::info::RowCountOf(info.mobileObject, extras, openblack::info::Table::MobileObject);
+	for (size_t row = 0; row < mobileCount; ++row)
+	{
+		const auto* found = openblack::info::MobileObjectRowIn(info, extras, row);
+		if (found == nullptr)
+		{
+			break;
+		}
+		mobileRows.push_back(found);
+	}
+	tables.mobileObjects = NamesOfRows<GMobileObjectInfo>(mobileRows);
 	tables.footballRecord = TitleCase(
 	    std::string_view(info.ball.debugString.data(), strnlen(info.ball.debugString.data(), info.ball.debugString.size())));
 	tables.mobileStatics = NamesFrom(info.mobileStatic);

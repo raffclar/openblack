@@ -90,6 +90,35 @@ bool openblack::creature_spell_casting::TrySucceeds(float seen, float needed)
 	return share > 1.0f || !(share < k_ShareToSucceed);
 }
 
+FightGestureRule openblack::creature_spell_casting::FightGestureRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return FightGestureRule::Known;
+	case edition::Edition::CreatureIsle:
+		return FightGestureRule::KnownAndSeen;
+	}
+	return FightGestureRule::Known;
+}
+
+bool openblack::creature_spell_casting::WaitsForFightMiracle(FightGestureRule rule, float seen, float needed)
+{
+	switch (rule)
+	{
+	case FightGestureRule::Known:
+		return true;
+	case FightGestureRule::KnownAndSeen:
+	{
+		// Fewer than two sightings needed, or not a number, counts as one
+		const float less = needed - 1.0f;
+		const float share = seen / (less >= 1.0f ? less : 1.0f);
+		return std::min(share, 1.0f) > k_ShareToSucceed;
+	}
+	}
+	return true;
+}
+
 namespace
 {
 /// A fire miracle is as big as the caster's height over 10, at most 1. A height that is not a number gives 1.

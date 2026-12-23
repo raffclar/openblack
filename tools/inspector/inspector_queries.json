@@ -2018,6 +2018,64 @@
   "writes": true
  },
  {
+  "description": "Debug only: a player casts a miracle at a point or on a thing, as the hand casts it. The hand's test comes first: can_cast is the whole test, meets_kind_rule the test of the miracle's kind with no influence.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The magic type, by number or by its info name",
+    "name": "magic",
+    "required": true,
+    "type": "integer|string"
+   },
+   {
+    "description": "[x, z] or [x, y, z]: where to cast",
+    "name": "position",
+    "type": "point"
+   },
+   {
+    "description": "A thing to cast on, in place of a position",
+    "name": "id",
+    "type": "integer"
+   },
+   {
+    "description": "The player's number, 0 by default",
+    "name": "player",
+    "type": "integer"
+   },
+   {
+    "description": "Cast only when the hand could cast there (default true)",
+    "name": "test",
+    "type": "boolean"
+   }
+  ],
+  "query": "magic.cast",
+  "writes": true
+ },
+ {
+  "description": "Debug only: a thing catches fire, at its combustion temperature and a share more, or at an exact temperature. A temperature under the combustion temperature makes a fire that does not burn.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The thing",
+    "name": "id",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "description": "The share of twice the combustion temperature to add (default 0)",
+    "name": "speed",
+    "type": "number"
+   },
+   {
+    "description": "An exact temperature, in place of the speed",
+    "name": "temperature",
+    "type": "number"
+   }
+  ],
+  "query": "magic.light_fire",
+  "writes": true
+ },
+ {
   "description": "The hand's miracle, the spells and dispensers there are, and the other miracles' systems: shields, tornadoes, explosions, the camera shakes and the piles of roots",
   "kind": "object",
   "parameters": [],

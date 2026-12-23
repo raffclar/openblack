@@ -263,6 +263,9 @@ TEST(ScriptObjects, TheBytesOfATableKeepIt)
 	EXPECT_EQ(loaded.ToBytes(), bytes);
 	// A table with another number of places does not take them
 	Table isle(k_IslePlaces);
+	EXPECT_TRUE(loaded.Fits(bytes));
+	EXPECT_FALSE(isle.Fits(bytes));
+	EXPECT_TRUE(isle.Fits(isle.ToBytes()));
 	EXPECT_FALSE(isle.FromBytes(bytes));
 	isle.CopyFrom(table);
 	EXPECT_EQ(isle.Size(), 1024);

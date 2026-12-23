@@ -517,8 +517,9 @@ const particles::maths::ValueNoise& Noise()
 } // namespace
 
 FireSystem::FireSystem() = default;
-FireSystem::FireSystem(fire::FieldLifeRule fieldLife)
+FireSystem::FireSystem(fire::FieldLifeRule fieldLife, fire::CoolFireRule coolFire)
     : _fieldLife(fieldLife)
+    , _coolFire(coolFire)
 {
 }
 FireSystem::~FireSystem() = default;
@@ -1157,23 +1158,38 @@ void FireSystem::Process(entt::entity object)
 		fire.source = entt::null;
 	}
 	const auto outcome = fire::Step(fire.state, *material, surroundings);
+	// In Creature Isle, a fire under the heat at which it burns destroys a thing with no life, other than a creature
+	const bool cool = fire.state.temperature < fire::CombustionTemperature(*material);
+	if (fire::CoolFireDestroys(_coolFire, cool, lifeBefore, world_objects::IsCreature(object)))
+	{
+		const auto litBy = fire.hasPlayer ? std::optional(fire.player) : std::nullopt;
+		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Fire: object {} with no life burnt down", entt::to_integral(object));
+		world_objects::DestroyedByEffect(object, world_objects::EffectDeath {.killer = litBy, .weight = 0.0f});
+		if (!registry.Valid(object) || !registry.AllOf<Fire>(object))
+		{
+			std::erase(_fires, object);
+			StopSound(object);
+			return;
+		}
+	}
+	auto& stepped = registry.Get<Fire>(object);
 	if (outcome.gone)
 	{
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Fire: object {} has cooled", entt::to_integral(object));
 		Delete(object);
 		return;
 	}
-	if ((fire.state.flags & fire::k_JustIgnited) != 0)
+	if ((stepped.state.flags & fire::k_JustIgnited) != 0)
 	{
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Fire: object {} caught at {:.0f}", entt::to_integral(object),
-		                    fire.state.temperature);
+		                    stepped.state.temperature);
 	}
-	if ((fire.state.flags & fire::k_JustExtinguished) != 0)
+	if ((stepped.state.flags & fire::k_JustExtinguished) != 0)
 	{
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Fire: object {} went out", entt::to_integral(object));
 	}
 	// A creature is burnt on its skin the turn it catches
-	if ((fire.state.flags & fire::k_JustIgnited) != 0 && world_objects::IsCreature(object))
+	if ((stepped.state.flags & fire::k_JustIgnited) != 0 && world_objects::IsCreature(object))
 	{
 		ecs::creature_scars::BurnOnCatching(object);
 	}
@@ -1194,10 +1210,10 @@ void FireSystem::Process(entt::entity object)
 			const auto& lit = registry.Get<const Fire>(object);
 			const auto litBy = lit.hasPlayer ? std::optional(lit.player) : std::nullopt;
 			// Its heat, read before the burn for the same reason
-			const float temperature = fire.state.temperature;
+			const float temperature = stepped.state.temperature;
 			// Its people cry out about the fire while it is hotter than nothing
 			const auto cry =
-			    fire.state.temperature > 0.0f
+			    stepped.state.temperature > 0.0f
 			        ? std::optional(guidance::TownAttackVoice {.fire = true, .attacker = guidance::Attacker::Other})
 			        : std::nullopt;
 			// A field loses food to the burn. In the base game, it keeps its full life. Anything else loses life.

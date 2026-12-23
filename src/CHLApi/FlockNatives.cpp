@@ -68,6 +68,7 @@
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/SpellDispenser.h"
+#include "ECS/Components/StoragePit.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
@@ -284,6 +285,11 @@ void MoveBuildingToTown(entt::entity building, entt::entity town)
 		// The old town goes from the game when it has nothing left. If not, it makes its ground again.
 		if (Locator::townSystem::has_value())
 		{
+			// A storage pit that leaves clears the main pit of the old town, and the town lets go of its temporary piles
+			if (registry.AllOf<ecs::components::StoragePit>(building))
+			{
+				Locator::townSystem::value().StoragePitLeft(old, building);
+			}
 			Locator::townSystem::value().BuildingLeft(old);
 			if (registry.Valid(old) && registry.AllOf<ecs::components::Town>(old))
 			{

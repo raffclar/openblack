@@ -43,6 +43,7 @@
 #include "Common/RandomNumberManagerProduction.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureMeals.h"
+#include "Creature/CreatureSpellCasting.h"
 #if defined(OPENBLACK_SENTRY) && defined(__EMSCRIPTEN__)
 #include "Common/BrowserErrorReports.h"
 #elif defined(OPENBLACK_SENTRY)
@@ -890,12 +891,14 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	                                             animals::script_play::NeedsRuleOf(animalEdition));
 	Locator::snowSystem::emplace<SnowSystem>();
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
-	// Creature Isle has its own agenda for the help to build a house, and for the actions that plan a building
+	// Creature Isle has its own agenda for the help to build a house, its own rule for the actions that plan a building,
+	// and its own rule for the fight miracles that the hand waits for
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
-	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition));
+	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition),
+	    creature_spell_casting::FightGestureRuleOf(mindEdition));
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
@@ -966,9 +969,11 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	});
 	Locator::reactionSystem::emplace<ReactionSystem>(creature_reaction::LookOverRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	// Each game has its own test of a villager that the hand drops onto a teleport stone
-	Locator::teleportSystem::emplace<TeleportSystem>(magic::teleport::DropRuleOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Each game has its own test of a villager that the hand drops onto a teleport stone, and of the place of a new stone
+	const auto teleportEdition =
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::teleportSystem::emplace<TeleportSystem>(magic::teleport::DropRuleOf(teleportEdition),
+	                                                 magic::teleport::PlaceRuleOf(teleportEdition));
 	Locator::vortexSystem::emplace<VortexSystem>();
 	Locator::fixedOutlineSystem::emplace<FixedOutlineSystem>();
 	Locator::creatureFizzSystem::emplace<CreatureFizzSystem>();
@@ -1015,9 +1020,10 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::miracleFxSystem::emplace<MiracleFxSystem>();
 	EmplaceChat(profiles.developer);
 	EmplaceGatheringBox(profiles.developer);
-	// Each game has its own rule about the life of a burning field
-	Locator::fireSystem::emplace<ecs::systems::FireSystem>(
-	    fire::FieldLifeRuleOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Each game has its own rules about the life of a burning field and about a thing with no life in a cool fire
+	const auto fireEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::fireSystem::emplace<ecs::systems::FireSystem>(fire::FieldLifeRuleOf(fireEdition),
+	                                                       fire::CoolFireRuleOf(fireEdition));
 	Locator::explosionSystem::emplace<ecs::systems::ExplosionSystem>();
 	Locator::rewardSystem::emplace<ecs::systems::RewardSystem>();
 	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>(ecs::script_objects::PlacesOf(
@@ -1104,7 +1110,9 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	// Creature Isle has its own rules for the script states of a villager
 	Locator::livingActionSystem::emplace<LivingActionSystem>(ecs::villager_script_rules::EditionRulesOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	Locator::townSystem::emplace<TownSystem>();
+	// Creature Isle has its own rules for a storage pit that leaves a town, and for the fish farms of a town that goes
+	Locator::townSystem::emplace<TownSystem>(ecs::town_edition::EditionRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::worshipSiteSystem::emplace<WorshipSiteSystem>();
 	Locator::resourceStoreSystem::emplace<ResourceStoreSystem>();
 	Locator::animatedStaticSystem::emplace<AnimatedStaticSystem>();

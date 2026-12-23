@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "ECS/TemporaryStoreRules.h"
+#include "ECS/TownEditionRules.h"
 
 using namespace openblack;
 using namespace openblack::ecs::temporary_store;
@@ -64,4 +65,22 @@ TEST(TemporaryStore, TheLandScriptCommandAddsAZeroAndTakesANegativeNumberAsUnsig
 	const auto gifts = LandScriptGifts(0, -1);
 	EXPECT_EQ(gifts[0].amount, 0u);
 	EXPECT_EQ(gifts[1].amount, 0xFFFFFFFFu);
+}
+
+TEST(TemporaryStore, InTheBaseGameOnlyTheMainPitThatLeavesClearsTheMainPit)
+{
+	using namespace openblack::ecs::town_edition;
+	const auto rules = EditionRulesOf(edition::Edition::Base);
+	EXPECT_EQ(OnPitLeft(rules, false), PitLeftStep::None);
+	EXPECT_EQ(OnPitLeft(rules, true), PitLeftStep::ClearMainPit);
+	EXPECT_FALSE(rules.fishFarmsForgetGoneTown);
+}
+
+TEST(TemporaryStore, InCreatureIsleEachPitThatLeavesClearsTheMainPitAndThePiles)
+{
+	using namespace openblack::ecs::town_edition;
+	const auto rules = EditionRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_EQ(OnPitLeft(rules, false), PitLeftStep::ClearMainPitAndPiles);
+	EXPECT_EQ(OnPitLeft(rules, true), PitLeftStep::ClearMainPitAndPiles);
+	EXPECT_TRUE(rules.fishFarmsForgetGoneTown);
 }

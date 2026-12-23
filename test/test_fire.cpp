@@ -552,3 +552,17 @@ TEST(FireModel, InCreatureIsleTheFoodShareOfABurningFieldIsItsLife)
 	EXPECT_FLOAT_EQ(FieldLife(FieldLifeRuleOf(edition::Edition::CreatureIsle), 0.4f), 0.4f);
 	EXPECT_FLOAT_EQ(FieldLife(FieldLifeRuleOf(edition::Edition::CreatureIsle), 0.0f), 0.0f);
 }
+
+TEST(FireModel, InCreatureIsleACoolFireDestroysAThingWithNoLife)
+{
+	const auto base = CoolFireRuleOf(edition::Edition::Base);
+	const auto isle = CoolFireRuleOf(edition::Edition::CreatureIsle);
+	// The base game leaves the thing as it is
+	EXPECT_FALSE(CoolFireDestroys(base, true, 0.0f, false));
+	EXPECT_TRUE(CoolFireDestroys(isle, true, 0.0f, false));
+	EXPECT_TRUE(CoolFireDestroys(isle, true, -0.5f, false));
+	// A thing with life, a creature, or a fire hot enough to burn: the cool fire does nothing
+	EXPECT_FALSE(CoolFireDestroys(isle, true, 0.1f, false));
+	EXPECT_FALSE(CoolFireDestroys(isle, true, 0.0f, true));
+	EXPECT_FALSE(CoolFireDestroys(isle, false, 0.0f, false));
+}

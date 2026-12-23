@@ -120,6 +120,8 @@ public:
 	/// The bytes of the table for a saved world. The gaps between the values are zero, so that the same table always
 	/// gives the same bytes.
 	[[nodiscard]] std::vector<uint8_t> ToBytes() const;
+	/// Whether the bytes that ToBytes made are of a table with this number of places
+	[[nodiscard]] bool Fits(std::span<const uint8_t> bytes) const;
 	/// Takes the values of the bytes that ToBytes made. Returns whether the bytes are of a table with this number of
 	/// places. If they are not, the table does not change.
 	bool FromBytes(std::span<const uint8_t> bytes);

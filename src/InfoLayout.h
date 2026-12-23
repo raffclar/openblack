@@ -275,6 +275,9 @@ struct FileLayout
 	/// The program lets a creature that a script controls pick up a person or an animal that a script locked against a
 	/// pick-up. In the base game, the lock refuses each creature.
 	bool scriptedCreatureTakesLockedLiving {false};
+	/// The kinds of mobile object that a creature can always pick up, whatever else holds. Nothing when the program has no
+	/// such kind, as in the base game.
+	std::optional<RowRun> creatureAlwaysPicksUpMobileObjects {};
 	/// What the program of the edition does with each row of the script highlight table. Empty when each row is the kind
 	/// of its number, as in the base game.
 	std::span<const HighlightInfo> highlightKinds {};
@@ -316,6 +319,12 @@ struct FileLayout
 [[nodiscard]] constexpr bool ChoosesCreaturePickUpByRow(const FileLayout& layout) noexcept
 {
 	return !layout.creaturePickUpMobileStatics.empty();
+}
+
+/// Whether the program of the layout lets a creature always pick up a mobile object of this kind
+[[nodiscard]] constexpr bool CreatureAlwaysPicksUpMobileObject(const FileLayout& layout, size_t kind) noexcept
+{
+	return layout.creatureAlwaysPicksUpMobileObjects.has_value() && layout.creatureAlwaysPicksUpMobileObjects->Contains(kind);
 }
 
 /// Whether a creature may pick up a mobile static of this row by the rows of the layout
