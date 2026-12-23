@@ -17,6 +17,7 @@
 #include "ECS/Components/AtHome.h"
 #include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureRightHandOnly.h"
 #include "ECS/Components/Die.h"
 #include "ECS/Components/DumbCreature.h"
@@ -226,8 +227,9 @@ public:
 
 	void AbandonCreatureAction(entt::entity creature) override
 	{
-		// In Creature Isle, the creature also reaches with either hand again
+		// In Creature Isle, the creature also reaches with either hand again, and no script holds it at a scale
 		SetTag<CreatureRightHandOnly>(Registry(), creature, false);
+		SetTag<CreatureHeldScale>(Registry(), creature, false);
 		if (Locator::creatureMindSystem::has_value())
 		{
 			Locator::creatureMindSystem::value().GiveUpAction(creature);

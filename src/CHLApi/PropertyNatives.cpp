@@ -68,6 +68,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureFightPower.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
@@ -757,6 +758,36 @@ float GetActualHeight(entt::entity creature)
 	return spells != nullptr ? creature_spells::ActualSize(spells->spells, body.size) : body.size;
 }
 
+/// The creature grows or shrinks to the height at once, and shows that size with no limit. Its body is drawn at the new
+/// size only from the start of its next turn.
+void SetCreatureHeight(ecs::components::Creature& creature, float height)
+{
+	creature.size = script::property_rules::CreatureSizeForHeight(height);
+	creature.shownSize = creature.size;
+}
+
+/// In Creature Isle, a script holds a creature at a scale above 0 (see CreatureHeldScale). The body shows the scale at
+/// once, and the own size of the creature stays. A scale of 0 or less holds nothing, and the creature takes it as a
+/// height.
+void HoldCreatureAtScale(entt::entity entity, ecs::components::Creature& creature, float scale)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Remove<ecs::components::CreatureHeldScale>(entity);
+	ecs::components::ShowAtSize(creature, scale);
+	if (auto* transform = registry.TryGet<Transform>(entity); transform != nullptr)
+	{
+		transform->scale =
+		    glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature.species, ecs::components::ShownSize(creature)));
+	}
+	registry.SetDirty();
+	if (scale > 0.0f)
+	{
+		registry.Assign<ecs::components::CreatureHeldScale>(entity, scale);
+		return;
+	}
+	SetCreatureHeight(creature, scale);
+}
+
 /// In Creature Isle, a script gives a creature its actual height as a size. While a size spell has started, the spell
 /// keeps the new size to put back as it ends, and the size now stays.
 void SetActualHeight(entt::entity creature, float size)
@@ -846,6 +877,12 @@ void GetProperty() // 021 GET_PROPERTY
 		Pushb(IsDrowning(object));
 		return;
 	case script::ObjectPropertyType::Scale:
+		// In Creature Isle, a creature that a script holds at a scale answers that scale
+		if (const auto* held = registry.TryGet<const ecs::components::CreatureHeldScale>(object); held != nullptr)
+		{
+			Pushf(held->scale);
+			return;
+		}
 		// A creature answers the size its body is shown at
 		if (const auto* creature = registry.TryGet<const ecs::components::Creature>(object); creature != nullptr)
 		{
@@ -1464,10 +1501,11 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		}
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
-			// It grows or shrinks to that height at once, and shows that size with no limit. Its body is drawn at the new
-			// size only from the start of its next turn.
-			creature->size = script::property_rules::CreatureSizeForHeight(value);
-			creature->shownSize = creature->size;
+			// In Creature Isle, a creature that a script holds at a scale keeps its height
+			if (!registry.AllOf<ecs::components::CreatureHeldScale>(object))
+			{
+				SetCreatureHeight(*creature, value);
+			}
 			return;
 		}
 		// The rings of a glow rise to the height
@@ -1534,6 +1572,13 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		CannotSetProperty(prop);
 		return;
 	case script::ObjectPropertyType::Scale:
+		// In Creature Isle, the script holds the creature at the scale. Its body shows the scale, and its own size stays.
+		if (auto* creature = registry.TryGet<ecs::components::Creature>(object);
+		    creature != nullptr && PropertyNumbers().scaleHoldsCreature)
+		{
+			HoldCreatureAtScale(object, *creature, value);
+			return;
+		}
 		// A creature grows or shrinks to that size at once, its body shown at it (within the sizes a creature can be
 		// drawn at), also in its pen until the start of its next turn
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)

@@ -40,6 +40,7 @@
 #include "ECS/Archetypes/PlayerArchetype.h"
 #include "ECS/Components/Alignment.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/HandStart.h"
 #include "ECS/Components/PlayerRelations.h"
 #include "ECS/Components/PlayerStatistics.h"
@@ -140,6 +141,11 @@ public:
 		auto& registry = Locator::entitiesRegistry::value();
 		auto* body = registry.TryGet<ecs::components::Creature>(creature);
 		if (body == nullptr)
+		{
+			return;
+		}
+		// In Creature Isle, a creature that a script holds at a scale keeps its size
+		if (registry.AllOf<ecs::components::CreatureHeldScale>(creature))
 		{
 			return;
 		}
