@@ -1327,7 +1327,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		// At a clear place near it; without one it sleeps at home, as the action to sleep at home does
 		if (situation.clearArea.has_value())
 		{
-			return creature_emote::SleepAtClearPlace(*situation.clearArea, situation.radius, random);
+			return creature_emote::SleepAtClearPlace(*situation.clearArea, situation.radius, random,
+			                                         situation.sleepWalksToClearPlace);
 		}
 		if (situation.home.has_value())
 		{

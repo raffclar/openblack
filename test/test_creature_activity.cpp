@@ -279,6 +279,15 @@ TEST(CreatureActivity, AScriptMakesTwoCreaturesFriendsBothWays)
 	EXPECT_FALSE(creature_activity::AreFriends(ofGremlin, 3, {}, 9));
 }
 
+TEST(CreatureActivity, InCreatureIsleATykeWithNoScriptCannotAttackACreatureThatAScriptControls)
+{
+	EXPECT_FALSE(creature_activity::TykeMayAttack(true, false, true));
+	EXPECT_TRUE(creature_activity::TykeMayAttack(true, true, true));
+	EXPECT_TRUE(creature_activity::TykeMayAttack(true, false, false));
+	// A creature that is not a tyke, as each creature of the base game
+	EXPECT_TRUE(creature_activity::TykeMayAttack(false, false, true));
+}
+
 TEST(CreatureActivity, TheKindAndTheFactsThatADesireReadsGiveTheSameAnswer)
 {
 	for (size_t d = 0; d < creature_desires::k_DesireCount; ++d)

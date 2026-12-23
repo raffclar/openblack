@@ -18,6 +18,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureIdleMind.h"
 
 /// The emotes of a creature and the rules that let it do them: the howl, being sad, silly faces, being pathetic, running
@@ -135,8 +136,21 @@ constexpr size_t k_AngryAnimation = 53;
 
 /// Sleeping on the spot at a clear place near the creature: one time in two a sleepy yawn, walking to the place until
 /// within its radius on the ground, sleeping until rested, and getting up dazed with a grimace. It does not face down
-/// the slope.
-[[nodiscard]] std::vector<Step> SleepAtClearPlace(glm::vec2 place, float radius, const Random& random);
+/// the slope. When walks is false, the creature does not walk to the place and sleeps where it stands.
+[[nodiscard]] std::vector<Step> SleepAtClearPlace(glm::vec2 place, float radius, const Random& random, bool walks = true);
+/// Whether a creature that sleeps on the spot walks to the clear place first. The base game walks there. In Creature
+/// Isle, the creature sleeps where it stands, but it still needs a clear place near it.
+[[nodiscard]] constexpr bool SleepWalksToClearPlace(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return true;
+	case edition::Edition::CreatureIsle:
+		return false;
+	}
+	return true;
+}
 /// The clear place is as wide as four times the creature's height
 constexpr float k_SleepOnTheSpotHeights = 4.0f;
 

@@ -35,6 +35,7 @@
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/CreaturePlannedBuild.h"
 #include "Creature/CreaturePlanner.h"
+#include "Creature/CreatureSelfFast.h"
 #include "Creature/CreatureSpellCasting.h"
 #include "Creature/CreatureWatching.h"
 #include "Creature/TykeLearning.h"
@@ -68,16 +69,20 @@ public:
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
+	                            creature_self_fast::Rule selfFast = {},
 	                            creature_spell_casting::FightGestureRule fightGestures = {},
-	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None)
+	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None,
+	                            bool sleepWalksToClearPlace = true)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
 	    , _friends(friends)
 	    , _foodFeedsCreatures(foodFeedsCreatures)
 	    , _handfulExtraFood(handfulExtraFood)
+	    , _selfFast(selfFast)
 	    , _fightGestures(fightGestures)
 	    , _startFire(startFire)
+	    , _sleepWalksToClearPlace(sleepWalksToClearPlace)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -698,6 +703,10 @@ private:
 	/// The creature starts to copy the deed that it saw, and what it did stops as a failure. When it did not see the
 	/// miracle of the deed often enough, the deed can count as a sighting only (CreatureMindObservation.cpp).
 	void CopyDeed(entt::entity creature, size_t deed, std::optional<entt::entity> object, uint32_t magic);
+	/// In Creature Isle, the creature casts Fast on itself before the first long walk of a new agenda, when it may
+	/// (see creature_self_fast). Only the first walks of the agenda count. The creature then keeps the game turn of
+	/// the cast (CreatureMindCasting.cpp).
+	void CastFastBeforeLongWalk(entt::entity creature, std::vector<creature_mind::Step>& agenda, size_t walks);
 	/// The sightings of the miracle that the creature needs, by the rule of the edition (CreatureMindTyke.cpp)
 	[[nodiscard]] creature_watching::SightingsNeeded SightingsNeededOf(entt::entity creature, size_t miracle);
 	/// In Creature Isle, the first tyke of the creature. None for a creature that has no tyke (CreatureMindTyke.cpp).
@@ -784,10 +793,14 @@ private:
 	bool _foodFeedsCreatures;
 	/// The food that each new handful of a creature gets after the limit of the store
 	uint32_t _handfulExtraFood;
+	/// In Creature Isle, the creature casts Fast on itself before a long walk
+	creature_self_fast::Rule _selfFast;
 	/// Which fight miracles of the creature the hand waits for
 	creature_spell_casting::FightGestureRule _fightGestures;
 	/// The agenda of the edition for the action that starts a fire
 	creature_mind::StartFireAgenda _startFire;
+	/// A creature that sleeps on the spot walks to the clear place first
+	bool _sleepWalksToClearPlace;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
