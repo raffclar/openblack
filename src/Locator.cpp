@@ -1110,7 +1110,9 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	// Creature Isle has its own rules for the script states of a villager
 	Locator::livingActionSystem::emplace<LivingActionSystem>(ecs::villager_script_rules::EditionRulesOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	Locator::townSystem::emplace<TownSystem>();
+	// Creature Isle has its own rules for a storage pit that leaves a town, and for the fish farms of a town that goes
+	Locator::townSystem::emplace<TownSystem>(ecs::town_edition::EditionRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::worshipSiteSystem::emplace<WorshipSiteSystem>();
 	Locator::resourceStoreSystem::emplace<ResourceStoreSystem>();
 	Locator::animatedStaticSystem::emplace<AnimatedStaticSystem>();
