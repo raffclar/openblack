@@ -39,6 +39,20 @@ inline constexpr uint16_t k_IslePlaces = 1024;
 	return k_Places;
 }
 
+/// Whether a creature that a script lets go of takes notice of reactions again. The base game does not change the
+/// notice. In Creature Isle, a creature that is not a dumb creature takes notice again.
+[[nodiscard]] constexpr bool ReleaseRestoresNotice(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+
 /// A place whose count is this is kept for ever: no reference changes it
 inline constexpr uint8_t k_Pinned = 0xFF;
 

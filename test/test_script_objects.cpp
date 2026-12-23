@@ -67,6 +67,7 @@ struct FakeWorld final: World
 	std::vector<entt::entity> decided;
 	std::vector<entt::entity> decideAfterPhysics;
 	std::vector<entt::entity> abandoned;
+	std::vector<entt::entity> noticeRestored;
 	std::vector<entt::entity> releasedAnimals;
 	std::vector<entt::entity> wanderAfterPhysics;
 	std::vector<entt::entity> deleted;
@@ -98,6 +99,7 @@ struct FakeWorld final: World
 	void SetVillagerDecideWhatToDo(entt::entity villager) override { decided.push_back(villager); }
 	void SetVillagerPreviousDecideWhatToDo(entt::entity villager) override { decideAfterPhysics.push_back(villager); }
 	void AbandonCreatureAction(entt::entity creature) override { abandoned.push_back(creature); }
+	void RestoreCreatureNotice(entt::entity creature) override { noticeRestored.push_back(creature); }
 	void SetAnimalWanderBeforeReaction(entt::entity animal) override { wanderAfterPhysics.push_back(animal); }
 	void ReleaseAnimal(entt::entity animal) override { releasedAnimals.push_back(animal); }
 	void Delete(entt::entity object) override
@@ -159,7 +161,7 @@ struct System
 	std::unique_ptr<ScriptObjectsSystem> system;
 };
 
-System MakeSystem()
+System MakeSystem(openblack::edition::Edition edition = openblack::edition::Edition::Base)
 {
 	// The table reports its errors to the scripts' log
 	if (spdlog::get("scripting") == nullptr)
@@ -168,7 +170,9 @@ System MakeSystem()
 	}
 	auto world = std::make_unique<FakeWorld>();
 	auto* raw = world.get();
-	return {.world = raw, .system = std::make_unique<ScriptObjectsSystem>(std::move(world))};
+	return {.world = raw,
+	        .system =
+	            std::make_unique<ScriptObjectsSystem>(std::move(world), PlacesOf(edition), ReleaseRestoresNotice(edition))};
 }
 
 constexpr uint32_t k_MoveNative = 33;
@@ -411,6 +415,27 @@ TEST(ScriptObjectsSystem, AReleasedCreatureGivesUpWhatItWasDoing)
 	system->ReleaseFromScript(creature);
 	system->ReleaseFromScript(free);
 	EXPECT_EQ(world->abandoned, std::vector {creature});
+}
+
+TEST(ScriptObjectsSystem, InCreatureIsleAReleasedCreatureTakesNoticeOfReactionsAgain)
+{
+	// The base game does not change the notice of a creature that a script lets go of
+	auto [baseWorld, baseSystem] = MakeSystem();
+	const auto baseCreature = baseWorld->Add(6, {.kind = Kind::Creature, .controlled = true});
+	baseSystem->ReleaseFromScript(baseCreature);
+	EXPECT_EQ(baseWorld->abandoned, std::vector {baseCreature});
+	EXPECT_TRUE(baseWorld->noticeRestored.empty());
+
+	// In Creature Isle, the creature takes notice again after it gave up what it was doing
+	auto [world, system] = MakeSystem(openblack::edition::Edition::CreatureIsle);
+	const auto creature = world->Add(6, {.kind = Kind::Creature, .controlled = true});
+	const auto free = world->Add(7, {.kind = Kind::Creature});
+	const auto animal = world->Add(8, {.kind = Kind::Animal, .controlled = true});
+	system->ReleaseFromScript(creature);
+	system->ReleaseFromScript(free);
+	system->ReleaseFromScript(animal);
+	EXPECT_EQ(world->abandoned, std::vector {creature});
+	EXPECT_EQ(world->noticeRestored, std::vector {creature});
 }
 
 TEST(ScriptObjectsSystem, ClearingTheScriptsDeletesWhatTheyMadeAndLetsGoOfTheRest)

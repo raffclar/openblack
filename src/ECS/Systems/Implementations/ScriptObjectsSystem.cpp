@@ -19,6 +19,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureRightHandOnly.h"
 #include "ECS/Components/Die.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
@@ -30,6 +31,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerLabel.h"
+#include "ECS/CreatureReactionNotice.h"
 #include "ECS/Dances.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
@@ -232,6 +234,15 @@ public:
 		}
 	}
 
+	void RestoreCreatureNotice(entt::entity creature) override
+	{
+		auto& registry = Registry();
+		if (registry.Valid(creature) && !registry.AllOf<DumbCreature>(creature))
+		{
+			ecs::creature_reaction_notice::SetTakesNotice(registry, creature, true);
+		}
+	}
+
 	void SetAnimalWanderBeforeReaction(entt::entity animal) override
 	{
 		if (Locator::animalSystem::has_value())
@@ -360,14 +371,16 @@ private:
 };
 } // namespace
 
-ScriptObjectsSystem::ScriptObjectsSystem(uint16_t places)
-    : ScriptObjectsSystem(std::make_unique<GameWorld>(), places)
+ScriptObjectsSystem::ScriptObjectsSystem(uint16_t places, bool releaseRestoresNotice)
+    : ScriptObjectsSystem(std::make_unique<GameWorld>(), places, releaseRestoresNotice)
 {
 }
 
-ScriptObjectsSystem::ScriptObjectsSystem(std::unique_ptr<script_objects::World> world, uint16_t places)
+ScriptObjectsSystem::ScriptObjectsSystem(std::unique_ptr<script_objects::World> world, uint16_t places,
+                                         bool releaseRestoresNotice)
     : _world(std::move(world))
     , _table(places)
+    , _releaseRestoresNotice(releaseRestoresNotice)
 {
 }
 
@@ -520,6 +533,11 @@ void ScriptObjectsSystem::ReleaseIntoGame(entt::entity object)
 	case Kind::Creature:
 		// It gives up whatever the script had it doing
 		_world->AbandonCreatureAction(object);
+		// In Creature Isle, a creature that is not a dumb creature then takes notice of reactions again
+		if (_releaseRestoresNotice)
+		{
+			_world->RestoreCreatureNotice(object);
+		}
 		break;
 	case Kind::Animal:
 		// An animal in the physics gets wandering as its state before a reaction. Its own life starts after it lands.
