@@ -19,6 +19,7 @@
 #include "Common/FramePace.h"
 #include "ECS/DrawnPlace.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/TownEditionRules.h"
 #include "ECS/TownPlanning.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -38,8 +39,8 @@ class InfluenceSystemInterface;
 class TownSystem final: public TownSystemInterface
 {
 public:
-	/// Keeps the towns' lists of buildings and homeless people as they go from the world
-	TownSystem();
+	/// Keeps the towns' lists of buildings and homeless people as they go from the world, by the rules of the game
+	explicit TownSystem(town_edition::EditionRules rules = {});
 	~TownSystem() override;
 	TownSystem(const TownSystem&) = delete;
 	TownSystem& operator=(const TownSystem&) = delete;
@@ -90,6 +91,7 @@ public:
 	                                                 ResourceType type) override;
 	void SetStoragePit(entt::entity town, entt::entity pit) override;
 	void StoragePitGone(entt::entity town, entt::entity pit) override;
+	void StoragePitLeft(entt::entity town, entt::entity pit) override;
 	void UpdateFrame(std::chrono::milliseconds frameRealTime, bool landDrawn) override;
 	[[nodiscard]] std::optional<uint32_t> BeliefSymbolsOf(entt::entity centre) const override;
 	void MakeBeliefSymbolsAgain() override;
@@ -116,11 +118,13 @@ private:
 	/// The town stayed empty: its belief starts over and it goes back to the neutral player
 	void SetTownEmpty(entt::entity town);
 	/// The town goes from the game, and the things that keep it let it go
-	static void RemoveTown(entt::entity town);
+	void RemoveTown(entt::entity town) const;
 	/// At the town's turn it forgets its temporary piles that have gone, and removes the empty ones once it has a
 	/// storage pit that works
 	static void TemporaryStoresTurn(entt::entity town);
 
+	/// The rules of the game that the program plays
+	town_edition::EditionRules _rules;
 	Registry* _registry {nullptr};
 	std::vector<entt::connection> _connections;
 	/// Each village centre's effect of its symbols of belief

@@ -215,4 +215,20 @@ enum class FieldLifeRule : uint8_t
 /// The life of a burning field after the burn, from the share of the food left in it
 [[nodiscard]] float FieldLife(FieldLifeRule rule, float foodShare) noexcept;
 
+/// What a fire does to a thing with no life while the fire is under the heat at which it burns
+enum class CoolFireRule : uint8_t
+{
+	/// The fire does nothing to the thing. Only a burn that takes its life destroys it.
+	LeavesLifeless,
+	/// In Creature Isle, the fire destroys a thing with no life that is not a creature, also while the fire is cool
+	DestroysLifeless,
+};
+
+/// The rule of the game about a thing with no life in a cool fire
+[[nodiscard]] CoolFireRule CoolFireRuleOf(edition::Edition edition) noexcept;
+
+/// Whether the fire destroys its thing in this turn. The fire is cool when it is under the heat at which it burns. The
+/// life is the life of the thing at the start of the turn.
+[[nodiscard]] bool CoolFireDestroys(CoolFireRule rule, bool cool, float life, bool creature) noexcept;
+
 } // namespace openblack::fire
