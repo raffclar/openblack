@@ -37,6 +37,21 @@ std::pair<std::string_view, std::string_view> Split(std::string_view query)
 	return {query.substr(0, dot), query.substr(dot + 1)};
 }
 
+/// Whether a value is of the kind a parameter takes. Only numbers and switches are checked: the other kinds may take
+/// more than one form.
+bool HasKind(const Json& value, std::string_view kind)
+{
+	if (kind == "integer" || kind == "number")
+	{
+		return value.is_number();
+	}
+	if (kind == "boolean")
+	{
+		return value.is_boolean();
+	}
+	return true;
+}
+
 /// Why a request's parameters aren't all ones its query takes, naming those it doesn't and those it does; nothing when
 /// they all are. A parameter a query doesn't know would otherwise be ignored, and the query answer as if it weren't given.
 std::optional<std::string> UnknownParameters(std::string_view query, const Json& params, const std::vector<std::string>& known)
@@ -350,6 +365,12 @@ QueryResult Inspector::Answer(const Request& request) const
 		if (parameter.required && !params.contains(parameter.name))
 		{
 			return error(request.query + " needs the parameter " + parameter.name + " (" + parameter.type + ")");
+		}
+		// A number or a switch of the wrong kind is refused here. The provider reads the value as its kind, and the
+		// wrong kind would stop the game.
+		if (params.contains(parameter.name) && !HasKind(params[parameter.name], parameter.type))
+		{
+			return error(request.query + " takes " + parameter.name + " as " + parameter.type);
 		}
 	}
 	if (description->needsNear && !options.near.has_value())
