@@ -68,6 +68,17 @@ void InfoExtras::KeepCreatureActionRows()
 	_creatureActionRows = ExtraRowsAs<CreatureActionInfo>(Table::CreatureAction);
 }
 
+void InfoExtras::KeepCreatureRows()
+{
+	_creatureRows = ExtraRowsAs<GCreatureInfo>(Table::Creature);
+	const auto balances = ExtraRowsAs<DifferentCreatureInfo>(Table::DifferentCreature);
+	_creatureRows.resize(std::min(_creatureRows.size(), balances.size()));
+	for (size_t i = 0; i < _creatureRows.size(); ++i)
+	{
+		ApplyCreatureBalance(_creatureRows[i], balances[i]);
+	}
+}
+
 void InfoExtras::KeepFieldTypeRows()
 {
 	_fieldTypeRows = ExtraRowsAs<GFieldTypeInfo>(Table::FieldType);
@@ -146,6 +157,12 @@ const GMobileObjectInfo* MobileObjectRowIn(const InfoConstants& constants, const
 const GFeatureInfo* FeatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
 {
 	return KeptRowIn(constants.feature, extras != nullptr ? extras->ExtraFeatureRows() : std::span<const GFeatureInfo> {}, row);
+}
+
+const GCreatureInfo* CreatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.creature, extras != nullptr ? extras->ExtraCreatureRows() : std::span<const GCreatureInfo> {},
+	                 row);
 }
 
 const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)

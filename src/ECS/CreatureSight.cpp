@@ -151,13 +151,13 @@ void creature_sight::SeePlayerAction(PlayerNames player, creature_desires::Desir
 		return;
 	}
 	const auto& info = Locator::infoConstants::value();
-	const auto row = creature::InfoRow(body->species);
+	const auto* speciesRow = LoadedCreatureRow(creature::InfoRow(body->species));
 	const auto index = static_cast<size_t>(desire);
-	if (row >= info.creature.size() || index >= info.creatureInitialDesire.size())
+	if (speciesRow == nullptr || index >= info.creatureInitialDesire.size())
 	{
 		return;
 	}
-	const auto& species = info.creature.at(row);
+	const auto& species = *speciesRow;
 	const auto speedUp = info.creatureInitialDesire.at(index).seenPlayerActionSpeedUp * species.seenPlayerActionSpeedUp;
 	creature_learning::SpeedUpAfterSeeingPlayer((*mind->desires)[desire], speedUp, species.minDesireIncreaseSeconds,
 	                                            species.maxDesireIncreaseSeconds);

@@ -98,6 +98,10 @@ struct DrawnFrame
 	{
 		BoneRun bones;
 		bool boatFilmPart {false};
+		/// It shows nothing below this height
+		std::optional<float> cutBelow;
+		/// It is white in place of the land's light
+		bool white {false};
 	};
 
 	/// What the models' pass reads of a thing that it draws in its own pose. A part is empty when the thing does not

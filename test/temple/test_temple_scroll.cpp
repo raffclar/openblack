@@ -303,6 +303,88 @@ TEST(TempleSigns, TheMainRoomLightsTheSignOfTheDoorUnderTheCursor)
 	EXPECT_EQ(TempleSigns::MainRoomSignOfDoor(7), 6);
 }
 
+TEST(TempleScrollTexture, ATykeMarkTakesALineAndMakesTheLinesAfterItWhite)
+{
+	const auto font = LoadFont();
+	struct Line
+	{
+		std::u16string words;
+		float y;
+		TempleScrollTexture::Ink ink;
+	};
+	std::vector<Line> lines;
+	const auto height =
+	    TempleScrollTexture::LayOut(u"A<N><TYKETEXTCOLOUR><N>B<N><E>", 0, font,
+	                                [&lines](std::u16string_view words, float, float y, TempleScrollTexture::Ink ink) {
+		                                lines.push_back({std::u16string(words), y, ink});
+	                                });
+	// The mark shows nothing, but it takes the place of a line
+	EXPECT_EQ(height, 30);
+	ASSERT_EQ(lines.size(), 2);
+	EXPECT_EQ(lines[0].words, u"A");
+	EXPECT_EQ(lines[0].ink, TempleScrollTexture::Ink::Creature);
+	EXPECT_EQ(lines[1].words, u"B");
+	EXPECT_FLOAT_EQ(lines[1].y, 20.0f);
+	EXPECT_EQ(lines[1].ink, TempleScrollTexture::Ink::Tyke);
+
+	// A mark that the scroll passes over still changes the colour
+	lines.clear();
+	TempleScrollTexture::LayOut(u"<TYKETEXTCOLOUR><N>B<N><E>", 10, font,
+	                            [&lines](std::u16string_view words, float, float y, TempleScrollTexture::Ink ink) {
+		                            lines.push_back({std::u16string(words), y, ink});
+	                            });
+	ASSERT_EQ(lines.size(), 1);
+	EXPECT_EQ(lines[0].ink, TempleScrollTexture::Ink::Tyke);
+
+	// The texture writes the tyke's line in white
+	std::vector<uint16_t> texels(256 * 256);
+	TempleScrollTexture::Draw(texels, Parchment(), u"<TYKETEXTCOLOUR><N>A<N><E>", 0, font);
+	EXPECT_EQ(texels[(15 * 256) + 127], 0xFEEE);
+}
+
+TEST(TempleScrolls, TheActionsScrollTellsOfTheFirstTykeAfterTheTykeMark)
+{
+	const auto font = LoadFont();
+	gui::TextDatabase texts;
+	const std::u16string script =
+	    u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_ACTIONS_LEARNT_SCROLL_TITLE\", \"Actions\")\n"
+	    u"ADD_TEXT(1, NONE, \"HELP_TEXT_CREATURE_LESSON_LEARN_NORMAL_ACTION_01\", \"Builds.\")\n"
+	    u"ADD_TEXT(1, NONE, \"HELP_TEXT_CREATURE_LESSON_HASNT_LEARN_NORMAL_ACTION_02\", \"No field.\")\n"
+	    u"ADD_TEXT(1, NONE, \"HELP_TEXT_TYKE_LESSON_HASNT_LEARN_NORMAL_ACTION_01\", \" No build.\")\n"
+	    u"ADD_TEXT(1, NONE, \"HELP_TEXT_TYKE_LESSON_LEARN_NORMAL_ACTION_02\", \" Field.\")\n";
+	std::vector<uint8_t> bytes;
+	for (const auto c : script)
+	{
+		bytes.push_back(static_cast<uint8_t>(c & 0xFF));
+		bytes.push_back(static_cast<uint8_t>(c >> 8));
+	}
+	texts.AddScript(bytes);
+	auto facts = TempleScrolls::Facts::Mock();
+	facts.creature->actions = {{1, true}, {2, false}};
+	facts.creature->tykeActions = {{1, false}, {2, true}};
+	TempleScrollText expected(font);
+	for (const std::u16string_view line : {u"Actions", u"Builds.", u"No field."})
+	{
+		expected.Add(line);
+		expected.AddNewLine();
+	}
+	// The mark has no new line after it
+	expected.Add(u"<TYKETEXTCOLOUR>");
+	for (const std::u16string_view line : {u" No build.", u" Field."})
+	{
+		expected.Add(line);
+		expected.AddNewLine();
+	}
+	expected.End();
+	EXPECT_EQ(TempleScrolls::Write(TempleScrolls::Content::CreatureActions, texts, font, facts), expected.GetText());
+
+	// Without a tyke the scroll has no mark
+	facts.creature->tykeActions.clear();
+	const auto alone = TempleScrolls::Write(TempleScrolls::Content::CreatureActions, texts, font, facts);
+	ASSERT_TRUE(alone.has_value());
+	EXPECT_EQ(alone->find(u"<TYKETEXTCOLOUR>"), std::u16string::npos);
+}
+
 TEST(TempleScrolls, TheCreaturesMindListsItsDesires)
 {
 	const auto font = LoadFont();
@@ -534,7 +616,8 @@ TEST(TempleScrollTexture, APictureLineGivesItsCodeAndThePlaceOfTheWordsBefore)
 	// The scroll passes over the line of words, but the picture after it starts where those words start. Only the
 	// blank line after the picture is a line of words.
 	TempleScrollTexture::LayOut(
-	    u"A<N>" + gesture + u"<N><N><E>", 10, font, [&drawn](std::u16string_view, float, float) { ++drawn; },
+	    u"A<N>" + gesture + u"<N><N><E>", 10, font,
+	    [&drawn](std::u16string_view, float, float, TempleScrollTexture::Ink) { ++drawn; },
 	    [&pictures](const TempleScrollTexture::PictureLine& line) { pictures.push_back(line); });
 	EXPECT_EQ(drawn, 1);
 	ASSERT_EQ(pictures.size(), 1);
