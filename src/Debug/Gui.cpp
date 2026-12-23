@@ -101,6 +101,7 @@
 #include "Profiler.h"
 #include "Resources/ResourcesInterface.h"
 #include "StateHash.h"
+#include "Story/IsleEndingGame.h"
 #include "Temple.h"
 #include "TempleVillagers.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
@@ -1193,6 +1194,27 @@ bool Gui::ShowMenu() noexcept
 						                                            .index = static_cast<uint8_t>(i),
 						                                            .value = unlocked ? 1.0f : 0.0f});
 					}
+				}
+
+				ImGui::EndMenu();
+			}
+
+			// In Creature Isle, the island control can play the first version of the ending in place of the live ending.
+			// The menu shows only when the scripts have both endings. The next load of the land plays the live ending.
+			if (const auto ending = Locator::vm::has_value() ? isle_ending::CurrentEnding(Locator::vm::value()) : std::nullopt;
+			    ending.has_value() && ImGui::BeginMenu("Creature Isle Ending"))
+			{
+				const auto choose = [](isle_ending::Ending choice) {
+					debug_acts::Do(player_commands::DebugWorld {.act = player_commands::DebugWorld::Act::IsleEnding,
+					                                            .value = choice == isle_ending::Ending::First ? 1.0f : 0.0f});
+				};
+				if (ImGui::MenuItem("Original", nullptr, *ending == isle_ending::Ending::Live))
+				{
+					choose(isle_ending::Ending::Live);
+				}
+				if (ImGui::MenuItem("First Version", nullptr, *ending == isle_ending::Ending::First))
+				{
+					choose(isle_ending::Ending::First);
 				}
 
 				ImGui::EndMenu();

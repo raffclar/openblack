@@ -769,6 +769,18 @@ uint32_t LHVM::StartScript(const VMScript& script)
 	return taskNumber;
 }
 
+bool LHVM::SetInstruction(uint32_t address, const VMInstruction& instruction)
+{
+	if (address >= _instructions.size())
+	{
+		return false;
+	}
+	_instructions[address] = instruction;
+	// The next save makes its copy of the program again
+	_programFile.reset();
+	return true;
+}
+
 void LHVM::StopAllTasks()
 {
 	std::vector<uint32_t> ids;
