@@ -1074,13 +1074,20 @@ AgendaAreaOf(const ecs::Registry& registry, entt::entity creature, std::string_v
 
 namespace
 {
-/// Whether the area that holds the creature refuses a walk of a new agenda for an action. The area refuses only a walk
-/// to a point, not a walk to a thing.
-bool AgendaLeavesArea(const ecs::Registry& registry, entt::entity creature, std::string_view action,
-                      std::span<const creature_mind::Step> agenda)
+/// The first walk of a new agenda for an action that the area that holds the creature refuses. The area refuses only a
+/// walk to a point, not a walk to a thing.
+std::optional<size_t> RefusedWalkOf(const ecs::Registry& registry, entt::entity creature, std::string_view action,
+                                    std::span<const creature_mind::Step> agenda)
 {
 	const auto area = AgendaAreaOf(registry, creature, action);
-	return area.has_value() && creature_agenda_area::RefusesAgenda(area->first, area->second, agenda);
+	if (!area.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto refused = std::ranges::find_if(agenda, [&](const creature_mind::Step& step) {
+		return creature_agenda_area::RefusesStep(area->first, area->second, step);
+	});
+	return refused == agenda.end() ? std::nullopt : std::optional(static_cast<size_t>(refused - agenda.begin()));
 }
 } // namespace
 
@@ -1437,9 +1444,10 @@ CreatureMindSystem::PlanAgenda(entt::entity creature, uint32_t action, std::opti
 	}
 	// The area that holds the creature refuses a walk of the agenda: the plan fails as the creature takes it, and the
 	// creature does not want the action while the area holds it
+	const auto refusedWalk = RefusedWalkOf(registry, creature, tables->actions[action].name, *agenda);
 	if (auto* mind = registry.TryGet<CreatureMindState>(creature))
 	{
-		mind->agendaRefused = AgendaLeavesArea(registry, creature, tables->actions[action].name, *agenda);
+		mind->agendaRefused = refusedWalk.has_value();
 		if (mind->agendaRefused)
 		{
 			mind->leftAreaActions.resize(std::max(mind->leftAreaActions.size(), tables->actions.size()), false);
@@ -1448,6 +1456,8 @@ CreatureMindSystem::PlanAgenda(entt::entity creature, uint32_t action, std::opti
 			                    entt::to_integral(creature), tables->actions[action].name);
 		}
 	}
+	// In Creature Isle, the creature can cast Fast on itself before a long walk. Only the walks before a refused walk count.
+	CastFastBeforeLongWalk(creature, *agenda, refusedWalk.value_or(agenda->size()));
 	return std::pair {executor, std::move(*agenda)};
 }
 

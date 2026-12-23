@@ -895,7 +895,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
-	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition));
+	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition),
+	    creature_self_fast::RuleOf(mindEdition));
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();

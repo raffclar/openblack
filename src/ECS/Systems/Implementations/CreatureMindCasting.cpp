@@ -38,6 +38,7 @@
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureObjectActions.h"
 #include "Creature/CreatureRoute.h"
+#include "Creature/CreatureSelfFast.h"
 #include "Creature/CreatureSpellCasting.h"
 #include "Creature/CreatureSpellMind.h"
 #include "Creature/CreatureThrow.h"
@@ -58,6 +59,7 @@
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
@@ -74,9 +76,11 @@
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/CreatureCarried.h"
 #include "ECS/CreatureObstacleThings.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
@@ -1587,4 +1591,70 @@ bool CreatureMindSystem::TellCast(entt::entity creature, MagicType type, entt::e
 bool mind_detail::CanPayForMiracle(entt::entity creature, MagicType type)
 {
 	return CanPayFor(creature, type);
+}
+
+void CreatureMindSystem::CastFastBeforeLongWalk(entt::entity creature, std::vector<creature_mind::Step>& agenda, size_t walks)
+{
+	if (!_selfFast.castsBeforeLongWalk)
+	{
+		return;
+	}
+	auto& registry = Entities();
+	const auto* body = registry.TryGet<const Creature>(creature);
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	const auto* at = registry.TryGet<const Transform>(creature);
+	const auto* tables = GetTables();
+	if (body == nullptr || mind == nullptr || at == nullptr || tables == nullptr)
+	{
+		return;
+	}
+	constexpr auto k_Fast = static_cast<uint32_t>(MagicType::CreatureSpellFast);
+	const auto sightings = SightingsOf(*mind, *tables, body->species, k_Fast);
+	if (!sightings.has_value())
+	{
+		return;
+	}
+	const auto* last = registry.TryGet<const SelfFastTurn>(creature);
+	const uint32_t turnNow = mind_detail::TurnNow();
+	const creature_self_fast::Gate gate {
+	    .tykeOrOwned = registry.AllOf<Tyke>(creature) || body->owner != PlayerNames::NEUTRAL,
+	    .lastCast = last != nullptr ? last->turn : 0,
+	    .turnNow = turnNow,
+	    .turnMilliseconds = static_cast<uint32_t>(TimeSystemInterface::k_TurnDuration.count()),
+	    .knowsFast = sightings->known,
+	    .holdsNothing = !ecs::creature_carried::CarriedBy(registry, creature).has_value(),
+	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
+	    .seen = sightings->seen,
+	    .needed = SightingsNeededOf(creature, k_Fast).count,
+	    .canPay = CanPayFor(creature, MagicType::CreatureSpellFast),
+	};
+	if (!creature_self_fast::MayCast(gate))
+	{
+		return;
+	}
+	const creature_self_fast::Places places {
+	    .creature = at->position,
+	    .landHeight =
+	        [](glm::vec2 point) {
+		        return Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(point) : 0.0f;
+	        },
+	    .objectPlace =
+	        [&registry](uint32_t object) { return mind_detail::PointOf(registry, static_cast<entt::entity>(object)); },
+	};
+	const auto walk = creature_self_fast::FirstLongWalk(std::span(agenda).first(std::min(walks, agenda.size())), places);
+	if (!walk.has_value())
+	{
+		return;
+	}
+	// The creature casts the miracle at itself from the casting pose, as at any other thing
+	creature_self_fast::CastBefore(agenda, *walk,
+	                               {.kind = creature_mind::Step::Kind::Cast,
+	                                .seconds = creature_mind::k_CastHoldSeconds,
+	                                .animation = creature_mind::k_CastPose[1],
+	                                .sequence = creature_mind::k_CastPose,
+	                                .cast = {.magicType = k_Fast, .object = entt::to_integral(creature)},
+	                                .face = creature_face::Cue::Grimace});
+	registry.AssignOrReplace<SelfFastTurn>(creature, turnNow);
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} casts Fast on itself before a long walk",
+	                    entt::to_integral(creature));
 }
