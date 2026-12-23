@@ -136,6 +136,9 @@ constexpr float k_NormalClockSpeed = 1.0f;
 /// its clock. A load asks this before the world in play goes, so that a file with damage, or a file of another version of
 /// the archive, changes nothing. It does not test the values of the components.
 [[nodiscard]] bool WorldReads(const entt::meta_ctx& reflection, const gamesave::WorldFile& file);
+/// Whether the table of the scripts' objects in the file has the number of places of the game that plays. A file with
+/// no table fits.
+[[nodiscard]] bool ScriptObjectsFit(const gamesave::WorldFile& file);
 
 /// Puts back the entities, their components and the context of the registry. The registry must have no live entity.
 /// Returns nothing when the blocks do not read.

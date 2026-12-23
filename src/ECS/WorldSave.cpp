@@ -737,6 +737,12 @@ bool world_save::WorldReads(const entt::meta_ctx& reflection, const gamesave::Wo
 	return true;
 }
 
+bool world_save::ScriptObjectsFit(const gamesave::WorldFile& file)
+{
+	const auto table = gamesave::FindChunk(file, gamesave::k_ScriptObjectsTag);
+	return !table.has_value() || !Locator::scriptObjects::has_value() || Locator::scriptObjects::value().TableFits(*table);
+}
+
 std::optional<reflection::WorldLoadReport> world_save::LoadEntities(const entt::meta_ctx& reflection,
                                                                     const gamesave::WorldFile& file, LoadKind kind)
 {
