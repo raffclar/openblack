@@ -221,10 +221,17 @@ struct Joined
 	Profiles profiles;
 	/// The names of the profiles that came from the other game and that the player did not play yet
 	std::vector<std::string> notPlayed;
+	/// The names of the profiles of the other game
+	std::vector<std::string> otherNames;
 };
+
+/// Puts the profiles in the order of the list of the original Creature Isle: the profiles that have a name of the other
+/// game come first, then the profiles of this game only. Each part is in the order of the list (by name).
+void ListOtherFirst(Profiles& profiles, const std::vector<std::string>& otherNames);
 
 /// Joins the profiles of a game with the profiles of the other game, as the original Creature Isle does:
 /// - The list has each profile of the two games one time. When both games have a name, the profile of this game stays.
+/// - The list is in the order of ListOtherFirst.
 /// - The profile that this game played last stays the current profile. When it has none, the current profile of the
 ///   other game becomes current.
 [[nodiscard]] Joined Join(const Profiles& own, const Profiles& other);
