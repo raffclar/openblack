@@ -68,7 +68,7 @@ public:
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
-	                            creature_spell_casting::FightGestureRule fightGestures = {})
+	                            creature_spell_casting::FightGestureRule fightGestures = {}, bool sleepWalksToClearPlace = true)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -76,6 +76,7 @@ public:
 	    , _foodFeedsCreatures(foodFeedsCreatures)
 	    , _handfulExtraFood(handfulExtraFood)
 	    , _fightGestures(fightGestures)
+	    , _sleepWalksToClearPlace(sleepWalksToClearPlace)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -774,6 +775,8 @@ private:
 	uint32_t _handfulExtraFood;
 	/// Which fight miracles of the creature the hand waits for
 	creature_spell_casting::FightGestureRule _fightGestures;
+	/// A creature that sleeps on the spot walks to the clear place first
+	bool _sleepWalksToClearPlace;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

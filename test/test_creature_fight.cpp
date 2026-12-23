@@ -1105,6 +1105,21 @@ TEST(CreatureFight, OnlyBlowsAtABandCountAsQueuedHits)
 	EXPECT_EQ(QueuedBlows(queue.Moves()), 2u);
 }
 
+TEST(CreatureFight, InCreatureIsleAScriptCountsEachQueuedMoveButABlockAsAHit)
+{
+	MoveQueue queue;
+	ASSERT_TRUE(queue.Push(AttackMove(Band::High), false));
+	ASSERT_TRUE(queue.Push(BlockMove(), false));
+	ASSERT_TRUE(queue.Push(AttackMove(Band::Low), false));
+	ASSERT_TRUE(queue.Push({.kind = Move::Kind::Special}, false));
+	ASSERT_TRUE(queue.Push(StepMove(Step::Back), false));
+	ASSERT_TRUE(queue.Push({.kind = Move::Kind::Spell, .value = 3}, false));
+	ASSERT_TRUE(queue.Push(BlockMove(), false));
+	EXPECT_EQ(QueuedHits(queue.Moves(), HitCountOf(edition::Edition::Base)), 2u);
+	EXPECT_EQ(QueuedHits(queue.Moves(), HitCountOf(edition::Edition::CreatureIsle)), 5u);
+	EXPECT_EQ(QueuedHits({}, HitCount::AllButBlocks), 0u);
+}
+
 TEST(CreatureFight, ACreatureAgreesToFightOnlyOneOfASizeAndControlledAsItIs)
 {
 	EXPECT_TRUE(AgreesToFight(10.0f, 10.0f, false, false, false));

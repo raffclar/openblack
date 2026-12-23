@@ -1946,7 +1946,7 @@ void CreatureFightQueueHits() // 396 CREATURE_FIGHT_QUEUE_HITS
 {
 	const auto creature = FightCreature("CREATURE_FIGHT_QUEUE_HITS", PopObject());
 	const auto hits =
-	    creature.has_value() ? static_cast<float>(Locator::creatureFightSystem::value().QueuedBlows(*creature)) : 0.0f;
+	    creature.has_value() ? static_cast<float>(Locator::creatureFightSystem::value().ScriptQueuedHits(*creature)) : 0.0f;
 	NoteFightRead(creature, "CREATURE_FIGHT_QUEUE_HITS", hits);
 	Pushf(hits);
 }

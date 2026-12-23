@@ -23,6 +23,11 @@ namespace openblack::ecs::systems
 class CreaturePhysiologySystem final: public CreaturePhysiologySystemInterface
 {
 public:
+	/// The edition gives the rule of the energy that the body uses while it rests
+	explicit CreaturePhysiologySystem(bool restUsesNoEnergy = false)
+	    : _restUsesNoEnergy(restUsesNoEnergy)
+	{
+	}
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 	void ProcessTurn() override;
@@ -60,6 +65,8 @@ private:
 	/// The turns that each body lives in this game turn
 	uint32_t _turns {0};
 	bool _fainting {true};
+	/// When the plan makes the body use its energy more slowly, the body uses no energy
+	bool _restUsesNoEnergy {false};
 };
 
 } // namespace openblack::ecs::systems

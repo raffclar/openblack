@@ -40,6 +40,11 @@ namespace openblack::ecs::systems
 class CreatureFightSystem final: public CreatureFightSystemInterface
 {
 public:
+	explicit CreatureFightSystem(creature_fight::HitCount hitCount = creature_fight::HitCount::Blows)
+	    : _hitCount(hitCount)
+	{
+	}
+
 	void ProcessTurn() override;
 	void FightTurn(entt::entity creature) override;
 	void BloodTurn(entt::entity creature) override;
@@ -76,6 +81,7 @@ public:
 	[[nodiscard]] bool IsAutoFighting(entt::entity creature) const override;
 	[[nodiscard]] creature_fight::FightAction CurrentFightAction(entt::entity creature) const override;
 	[[nodiscard]] uint32_t QueuedBlows(entt::entity creature) const override;
+	[[nodiscard]] uint32_t ScriptQueuedHits(entt::entity creature) const override;
 	[[nodiscard]] float GetFightHealth(entt::entity creature) const override;
 	[[nodiscard]] float ForwardExtent(entt::entity creature) const override;
 	void SetFightHealth(entt::entity creature, float health) override;
@@ -325,6 +331,8 @@ private:
 	/// Whether the player may leave the fight view with a zoom or a drag. A script can forbid this. A new land keeps
 	/// the value.
 	bool _fightExit {true};
+	/// The rule by which a script counts the queued hits
+	creature_fight::HitCount _hitCount {creature_fight::HitCount::Blows};
 	/// The switches of Creature Isle that the scripts set for their fights. The base game never sets them.
 	int32_t _fightLock {0};
 	int32_t _fightQueueOnly {0};

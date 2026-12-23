@@ -42,7 +42,9 @@
 #include "Common/PlayerProfiles.h"
 #include "Common/RandomNumberManagerProduction.h"
 #include "Common/WorkerPools.h"
+#include "Creature/CreatureEmoteAgendas.h"
 #include "Creature/CreatureMeals.h"
+#include "Creature/CreaturePhysiology.h"
 #include "Creature/CreatureSpellCasting.h"
 #if defined(OPENBLACK_SENTRY) && defined(__EMSCRIPTEN__)
 #include "Common/BrowserErrorReports.h"
@@ -898,8 +900,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
 	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition),
-	    creature_spell_casting::FightGestureRuleOf(mindEdition));
-	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
+	    creature_spell_casting::FightGestureRuleOf(mindEdition), creature_emote::SleepWalksToClearPlace(mindEdition));
+	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
+	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
 	Locator::creatureObjectActionSystem::emplace<CreatureObjectActionSystem>();
@@ -911,7 +914,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// The walk back into the area of a creature follows the rules of the game that the program plays
 	Locator::leashSystem::emplace<LeashSystem>(creature_leash::WalkBackRulesOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	Locator::creatureFightSystem::emplace<CreatureFightSystem>();
+	// A script counts the queued hits of a fighting creature by the rule of the game that the program plays
+	Locator::creatureFightSystem::emplace<CreatureFightSystem>(creature_fight::HitCountOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::creatureModeSystem::emplace<CreatureModeSystem>();
 	Locator::creatureCaveSystem::emplace<CreatureCaveSystem>();
 	Locator::tattooEditorSystem::emplace<TattooEditorSystem>();

@@ -367,6 +367,19 @@ uint32_t creature_fight::QueuedBlows(std::span<const QueuedMove> moves)
 	}));
 }
 
+uint32_t creature_fight::QueuedHits(std::span<const QueuedMove> moves, HitCount count)
+{
+	switch (count)
+	{
+	case HitCount::Blows:
+		return QueuedBlows(moves);
+	case HitCount::AllButBlocks:
+		return static_cast<uint32_t>(
+		    std::ranges::count_if(moves, [](const QueuedMove& queued) { return queued.move.kind != Move::Kind::Block; }));
+	}
+	return 0;
+}
+
 Move creature_fight::StepMove(Step step)
 {
 	return {.kind = Move::Kind::Animation, .value = static_cast<uint32_t>(StepAnimation(step))};

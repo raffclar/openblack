@@ -1131,6 +1131,13 @@ uint32_t CreatureFightSystem::QueuedBlows(entt::entity creature) const
 	return fighting != nullptr ? fight::QueuedBlows(fighting->fighter.queue.Moves()) : 0;
 }
 
+uint32_t CreatureFightSystem::ScriptQueuedHits(entt::entity creature) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* fighting = registry.Valid(creature) ? registry.TryGet<const CreatureFighting>(creature) : nullptr;
+	return fighting != nullptr ? fight::QueuedHits(fighting->fighter.queue.Moves(), _hitCount) : 0;
+}
+
 float CreatureFightSystem::ForwardExtent(entt::entity creature) const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
