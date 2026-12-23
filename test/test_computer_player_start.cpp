@@ -247,6 +247,28 @@ TEST(ComputerPlayerStart, EveryMiracleIsLearntWhenThePlayerCanCastEveryMiracle)
 	EXPECT_TRUE(MiraclesToLearn(miracles, false).empty());
 }
 
+// In Creature Isle, the 44 magic types let the creature of a computer player also learn Anti-Spell and Fast
+TEST(ComputerPlayerStart, InCreatureIsleTheCreatureAlsoLearnsAntiSpellAndFast)
+{
+	Player::Miracles miracles;
+	miracles.allEnabled = true;
+	const auto base = MiraclesToLearn(miracles, true, Player::k_MagicTypeCount);
+	ASSERT_FALSE(base.empty());
+	EXPECT_EQ(base.back(), MagicType::CreatureSpellItchy);
+	const auto isle = MiraclesToLearn(miracles, true, Player::k_MostMagicTypes);
+	ASSERT_EQ(isle.size(), Player::k_MostMagicTypes - 1);
+	EXPECT_EQ(isle.at(isle.size() - 2), MagicType::CreatureSpellAntiSpell);
+	EXPECT_EQ(isle.back(), MagicType::CreatureSpellFast);
+	// The player of Creature Isle that can cast only Fast teaches its creature only Fast and what it always knows
+	Player::Miracles fast;
+	player_miracles::SetMagicTypeEnabled(fast, MagicType::CreatureSpellFast, true);
+	const auto taught = MiraclesToLearn(fast, true, Player::k_MostMagicTypes);
+	EXPECT_NE(std::ranges::find(taught, MagicType::CreatureSpellFast), taught.end());
+	EXPECT_EQ(std::ranges::find(taught, MagicType::CreatureSpellAntiSpell), taught.end());
+	const auto baseTaught = MiraclesToLearn(fast, true);
+	EXPECT_EQ(std::ranges::find(baseTaught, MagicType::CreatureSpellFast), baseTaught.end());
+}
+
 TEST(ComputerPlayerStart, NoTempleOrNoMarkOrTheLocalPlayerTeachesNothing)
 {
 	FakeWorld world;

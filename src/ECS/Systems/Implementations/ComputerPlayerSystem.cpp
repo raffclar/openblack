@@ -68,6 +68,7 @@
 #include "Hand/HandStart.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Magic/MagicTables.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 
 using namespace openblack;
@@ -187,6 +188,12 @@ public:
 			}
 		});
 		return miracles;
+	}
+
+	[[nodiscard]] size_t MagicTypeCount() const override
+	{
+		return Locator::infoConstants::has_value() ? magic::MagicTypeCount(Locator::infoConstants::value())
+		                                           : Player::k_MagicTypeCount;
 	}
 
 	void MakeCreature(PlayerNames player, CreatureType species, const glm::vec3& position) override
