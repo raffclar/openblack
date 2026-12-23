@@ -83,6 +83,11 @@ entt::entity AnimatedStaticArchetype::Create(const glm::vec3& position, Animated
 	registry.Assign<AnimatedStatic>(entity, type);
 	// It is drawn posed by its clip, which starts closed
 	registry.Assign<AnimatedStaticPose>(entity);
+	// In Creature Isle, the ballista keeps the aim of its pivot and arm
+	if (animated_static::IsBallista(static_cast<size_t>(type)))
+	{
+		registry.Assign<AimedArm>(entity);
+	}
 
 	if (info.meshId == MeshId::BuildingNorseGate)
 	{

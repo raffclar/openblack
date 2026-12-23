@@ -140,3 +140,22 @@ TEST(EscapeKeyRules, TheWaitStartsAgainWhenTheMainMenuStopsTakingTheInput)
 	// The tab of the main menu closes all the boxes and shows the main menu again
 	EXPECT_TRUE(MainMenuLeft({.wasActive = true, .active = true, .shownAgain = true}));
 }
+
+TEST(EscapeKeyRules, OnlyCreatureIsleLetsAScriptCameraKeepEscape)
+{
+	EXPECT_FALSE(ScriptCameraKeepsEscape(openblack::edition::Edition::Base));
+	EXPECT_TRUE(ScriptCameraKeepsEscape(openblack::edition::Edition::CreatureIsle));
+}
+
+TEST(EscapeKeyRules, DoesNothingWhileAScriptHoldsTheCameraInCreatureIsle)
+{
+	const auto response = Respond({.helpScriptHoldsDialogue = true, .scriptCameraKeepsEscape = true});
+	EXPECT_EQ(response.outcome, Outcome::Nothing);
+	EXPECT_FALSE(response.stopHelpScripts);
+	EXPECT_FALSE(WhyMenuStaysShut({.scriptCameraKeepsEscape = true}).empty());
+}
+
+TEST(EscapeKeyRules, AsksAboutANewGameOnceTheGameIsOverWhileAScriptHoldsTheCamera)
+{
+	EXPECT_EQ(Respond({.gameOver = true, .scriptCameraKeepsEscape = true}).outcome, Outcome::AskNewGame);
+}

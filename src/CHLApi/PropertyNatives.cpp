@@ -65,6 +65,7 @@
 #include "ECS/ChallengeRecords.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureFightPower.h"
@@ -642,6 +643,14 @@ bool CanLean(entt::entity object)
 {
 	return ecs::placed_turn::CanLean(Locator::entitiesRegistry::value(), object);
 }
+
+/// Whether the thing is an animated static with an arm that has an aim of its own. The row of the thing decides it, so a
+/// ballista from an old save also aims its arm.
+bool HasAimedArm(entt::entity object)
+{
+	const auto* animated = Locator::entitiesRegistry::value().TryGet<const ecs::components::AnimatedStatic>(object);
+	return animated != nullptr && animated_static::IsBallista(static_cast<size_t>(animated->type));
+}
 } // namespace
 
 namespace
@@ -1045,6 +1054,15 @@ void GetProperty() // 021 GET_PROPERTY
 			CannotGetProperty(prop);
 			return;
 		}
+		// In Creature Isle, the ballista gives the aim of its arm: the turn from the yaw, and the lean from the pitch
+		if (prop != script::ObjectPropertyType::ZAngle && HasAimedArm(object))
+		{
+			const auto* kept = registry.TryGet<const ecs::components::AimedArm>(object);
+			const auto aim = kept != nullptr ? *kept : ecs::components::AimedArm {};
+			Pushf(script::property_rules::AngleToScript(
+			    prop == script::ObjectPropertyType::Angle ? animated_static::TurnFromAimYaw(aim.yaw) : aim.pitch));
+			return;
+		}
 		if (prop != script::ObjectPropertyType::Angle)
 		{
 			// The thing's kept angles, as it got them. A thing that does not lean has no lean.
@@ -1413,6 +1431,23 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 			return;
 		}
 		const float radians = script::property_rules::AngleFromScript(value);
+		// In Creature Isle, the turn and the lean of the ballista aim its pivot and arm. The ballista itself stays as it
+		// is.
+		if (prop != script::ObjectPropertyType::ZAngle && HasAimedArm(object))
+		{
+			const auto* kept = registry.TryGet<const ecs::components::AimedArm>(object);
+			auto aim = kept != nullptr ? *kept : ecs::components::AimedArm {};
+			if (prop == script::ObjectPropertyType::Angle)
+			{
+				aim.yaw = animated_static::AimYawFromTurn(radians);
+			}
+			else
+			{
+				aim.pitch = radians;
+			}
+			registry.AssignOrReplace<ecs::components::AimedArm>(object, aim);
+			return;
+		}
 		// Only its turn is its own: a lean asked for changes nothing
 		if (!CanLean(object) && prop != script::ObjectPropertyType::Angle)
 		{
