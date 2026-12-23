@@ -804,3 +804,17 @@ TEST(InspectorCreature, AWarningOfTheGameGoesWithATakenOrder)
 	EXPECT_FALSE(refused.Ok());
 	EXPECT_NE(refused.error.find("a cut scene is playing"), std::string::npos);
 }
+
+TEST(InspectorScripts, ATruthGoesOnTheStackAsTheIntegerOne)
+{
+	// A native such as SET_OPEN_CLOSE reads the integer of the value: true must give 1, not the bits of the float 1.0
+	const auto [yes, yesType] = ToVm({.type = ScriptValue::Type::Boolean, .boolean = true});
+	EXPECT_EQ(yes.intVal, 1);
+	EXPECT_EQ(yesType, lhvm::DataType::Boolean);
+	const auto [no, noType] = ToVm({.type = ScriptValue::Type::Boolean, .boolean = false});
+	EXPECT_EQ(no.intVal, 0);
+	EXPECT_EQ(noType, lhvm::DataType::Boolean);
+	// The other types keep their values
+	EXPECT_EQ(ToVm({.type = ScriptValue::Type::Int, .integer = 7}).first.intVal, 7);
+	EXPECT_FLOAT_EQ(ToVm({.type = ScriptValue::Type::Float, .number = 2.5f}).first.floatVal, 2.5f);
+}

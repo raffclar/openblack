@@ -151,8 +151,8 @@ ScriptValue FromVm(lhvm::VMValue value, lhvm::DataType type)
 		result.object = value.uintVal;
 		break;
 	case ScriptValue::Type::Boolean:
-		// The script machine keeps a truth as a number
-		result.boolean = value.floatVal != 0.0f;
+		// The script machine keeps a truth as a number: the integer 1 or a float 1.0 is true
+		result.boolean = value.uintVal != 0;
 		break;
 	default:
 		result.number = value.floatVal;
@@ -161,7 +161,9 @@ ScriptValue FromVm(lhvm::VMValue value, lhvm::DataType type)
 	return result;
 }
 
-std::pair<lhvm::VMValue, lhvm::DataType> ToVm(const ScriptValue& value)
+} // namespace
+
+std::pair<lhvm::VMValue, lhvm::DataType> openblack::inspector::ToVm(const ScriptValue& value)
 {
 	switch (value.type)
 	{
@@ -172,7 +174,8 @@ std::pair<lhvm::VMValue, lhvm::DataType> ToVm(const ScriptValue& value)
 	case ScriptValue::Type::Object:
 		return {lhvm::VMValue(value.object), lhvm::DataType::Object};
 	case ScriptValue::Type::Boolean:
-		return {lhvm::VMValue(value.boolean ? 1.0f : 0.0f), lhvm::DataType::Boolean};
+		// The script machine puts a truth on the stack as the integer 1 or 0, so a native that reads the integer gets 1
+		return {lhvm::VMValue(static_cast<int32_t>(value.boolean ? 1 : 0)), lhvm::DataType::Boolean};
 	case ScriptValue::Type::Float:
 	// A text has no value of its own: a native call gives it to the script machine as text, and no global is one
 	case ScriptValue::Type::String:
@@ -180,8 +183,6 @@ std::pair<lhvm::VMValue, lhvm::DataType> ToVm(const ScriptValue& value)
 	}
 	return {lhvm::VMValue(value.number), lhvm::DataType::Float};
 }
-
-} // namespace
 
 std::string game_windows::Lower(std::string_view text)
 {

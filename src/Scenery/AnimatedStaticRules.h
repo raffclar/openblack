@@ -98,13 +98,22 @@ constexpr float k_AimWholeTurn = 6.28318548f;
 [[nodiscard]] uint32_t StepBallistaClip(uint32_t place, uint32_t elapsed, uint32_t restingPlace);
 
 /// Where the pivot and the arm of the ballista stand. The axes are the side, the up and the front of the tower,
-/// without its size. The pivot and the arm turn as the tower does.
+/// without its size. The places turn as the tower does, but not with the aim of the ballista.
 struct BallistaPlaces
 {
 	glm::vec3 pivot;
 	glm::vec3 arm;
 };
 [[nodiscard]] BallistaPlaces BallistaPlacesOf(const glm::vec3& tower, const glm::mat3& axes);
+
+/// The axes of the pivot and of the arm of the ballista. Both turn from the axes of the tower by the yaw of the aim. The
+/// arm then tips about its side axis by the pitch of the aim. The tower itself does not turn.
+struct BallistaAxes
+{
+	glm::mat3 pivot;
+	glm::mat3 arm;
+};
+[[nodiscard]] BallistaAxes BallistaAxesOf(const glm::mat3& tower, float yaw, float pitch);
 
 /// Whether it is still opening or closing: not resting at the start while closed nor at its resting place while open.
 /// A closed thing resting at the open place counts as moving, as does an open one at the start.
