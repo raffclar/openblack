@@ -547,6 +547,10 @@ TEST(RealWeatherRules, CountriesReadAsTheGameReadsThem)
 	// The code must be equal letter for letter
 	EXPECT_EQ(real_weather::CountryName(countries, "GB"), "(null)");
 	EXPECT_EQ(real_weather::CountryName(countries, "xyz"), "(null)");
+	// With no file of countries, as on the disc of Creature Isle alone, each code shows as "(null)"
+	const auto noCountries = real_weather::ParseCountries("");
+	EXPECT_TRUE(noCountries.empty());
+	EXPECT_EQ(real_weather::CountryName(noCountries, "gb"), "(null)");
 }
 
 TEST(RealWeatherRules, ALongLineOfTheCountriesIsReadInParts)
