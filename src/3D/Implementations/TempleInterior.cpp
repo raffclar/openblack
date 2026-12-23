@@ -359,6 +359,9 @@ TempleScrolls::Facts GatherScrollFacts(std::span<const TempleScrolls::SavedGame>
 			    static_cast<int32_t>(tallies.battlesWon),      static_cast<int32_t>(tallies.poos),
 			    static_cast<int32_t>(tallies.mushroomsEaten),
 			};
+			// In Creature Isle, the scrolls also tell of the first tyke of the creature, with the tyke's own counts
+			const auto tyke = Locator::creatureCaveSystem::value().TykeSnapshot();
+			facts.tyke = tyke.has_value() ? std::optional(creature_cave::FactsOf(*tyke)) : std::nullopt;
 		}
 	}
 	// The library's help scrolls list the tips that the player read on the signs, by their categories
