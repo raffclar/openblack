@@ -196,6 +196,8 @@ struct IsleMindValues
 	bool dumb {false};
 	/// Whether the creature uses only its right hand
 	bool rightHandOnly {false};
+	/// The game turn when the creature last cast the Fast miracle on itself before a long walk, 0 for never
+	uint32_t selfFastTurn {0};
 	/// The life of the creature, 0 to 1
 	float life {1.0f};
 };
@@ -203,7 +205,6 @@ struct IsleMindValues
 /// Makes the file a Creature Isle file of version 50, as the original Creature Isle writes it. The fields that
 /// openblack does not keep in the creature stay as the file had them, or get the value of a new creature:
 /// - the tattoo bits byte is 0;
-/// - the game turn when the creature last cast the Fast miracle on itself is 0;
 /// - the new learning row is 0.
 void ToIsleFile(creaturemind::MindFileData& file, const IsleMindValues& values);
 
