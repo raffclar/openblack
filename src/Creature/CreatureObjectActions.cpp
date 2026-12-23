@@ -392,6 +392,26 @@ std::optional<creature_object_actions::Toy> creature_object_actions::ToyOf(MeshI
 	}
 }
 
+bool creature_object_actions::IsToyBallStatic(ToyBallRule rule, MeshId mesh, MobileStaticInfo kind)
+{
+	switch (rule)
+	{
+	case ToyBallRule::ToyBallModel:
+		return ToyOf(mesh) == Toy::Ball;
+	case ToyBallRule::BallKinds:
+		return kind == MobileStaticInfo::ToyBall || kind == MobileStaticInfo::ToyBowlingBall || kind == k_SoftBallKind;
+	}
+	return false;
+}
+
+bool creature_object_actions::LowAndNearEnoughToKick(float heightAboveLand, float distance, bool toyBall, float creatureHeight)
+{
+	// A value that does not compare, such as NaN, does not stop the kick
+	const float limit = k_KickLimitShareOfHeight * creatureHeight;
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): keep the test of NaN
+	return !(heightAboveLand >= limit || (toyBall && distance >= limit));
+}
+
 bool creature_object_actions::CanBePickedUp(Thing thing)
 {
 	switch (thing)

@@ -88,12 +88,14 @@
 #include "ECS/Systems/CameraZoneSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
+#include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
@@ -114,6 +116,7 @@
 #include "ECS/WorldObjects.h"
 #include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "Fire/FireModel.h"
 #include "Gui/ScriptFade.h"
 #include "Gui/ScriptTexts.h"
 #include "Help/Spirits.h"
@@ -419,12 +422,27 @@ void SetWidescreenOfIsle() // Creature Isle 029 SET_WIDESCREEN
 	{
 		return;
 	}
-	// In Creature Isle, the bars that come in also bring each miracle on each creature to its end
+	// In Creature Isle, the bars that come in make each creature ready to act in the scene. The queue of its fight moves
+	// clears, each miracle on it comes to its end, and it gets the temperature of the air, which puts out a fire on it.
 	auto& registry = Locator::entitiesRegistry::value();
-	registry.Each<const ecs::components::Creature, ecs::components::CreatureSpells>(
-	    [](entt::entity /*unused*/, const ecs::components::Creature& /*unused*/, ecs::components::CreatureSpells& spells) {
-		    static_cast<void>(creature_spells::TryFinishAll(spells.spells));
-	    });
+	std::vector<entt::entity> creatures;
+	registry.Each<const ecs::components::Creature>(
+	    [&creatures](entt::entity creature, const ecs::components::Creature& /*unused*/) { creatures.push_back(creature); });
+	for (const auto creature : creatures)
+	{
+		if (Locator::creatureFightSystem::has_value())
+		{
+			Locator::creatureFightSystem::value().ClearQueue(creature);
+		}
+		if (auto* spells = registry.TryGet<ecs::components::CreatureSpells>(creature))
+		{
+			static_cast<void>(creature_spells::TryFinishAll(spells->spells));
+		}
+		if (Locator::fireSystem::has_value())
+		{
+			Locator::fireSystem::value().SetTemperature(creature, fire::k_AmbientTemperature, entt::null);
+		}
+	}
 }
 
 void InWidescreen() // Creature Isle 490 IN_WIDESCREEN

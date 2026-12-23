@@ -1042,6 +1042,16 @@ bool CreatureObjectActionSystem::Start(entt::entity creature, CreatureObjectActi
 		{
 			Fail(action, "it is in a hand");
 		}
+		else if (action.kind == Kind::Kick && _rules.kickNeedsLowAndNear &&
+		         !creature_object_actions::LowAndNearEnoughToKick(
+		             AboveGround(registry.Get<const Transform>(*action.target).position),
+		             gutils::GetDistanceInMetres(registry.Get<const Transform>(creature).position,
+		                                         registry.Get<const Transform>(*action.target).position),
+		             IsToyBall(*action.target), ShownSize(body) * creature_morph::k_HeightAtSizeOne))
+		{
+			// In Creature Isle, the kick ends before it starts when the thing is high, or when a toy ball is far
+			Fail(action, "it is too high or too far to kick");
+		}
 		else if (action.kind == Kind::Kick && DurationOf(creature, creature_object_actions::k_KickAnimation) <= 0.0f)
 		{
 			Fail(action, "its species can't kick");

@@ -651,10 +651,11 @@ bool FightsItself(const Registry& registry, entt::entity creature)
 
 using ForcedPlan = CreatureMindSystemInterface::ForcedPlan;
 /// An order on the leash: the player makes the creature do the plan. The order stops the walk and ends what the body
-/// does, or keeps them.
+/// does, or keeps them. A walk back into the area that holds the creature is not an order on a thing or on the land.
 bool Force(entt::entity creature, ForcedPlan plan, const orders::Interruption& interruption)
 {
 	plan.ordered = true;
+	plan.leashOrder = !plan.walksBack;
 	plan.stopsWalk = interruption.stopsWalk;
 	plan.endsBody = interruption.endsBody;
 	return Locator::creatureMindSystem::has_value() && Locator::creatureMindSystem::value().ForcePlan(creature, plan);

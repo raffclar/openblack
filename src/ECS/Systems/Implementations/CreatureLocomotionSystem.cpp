@@ -55,6 +55,7 @@
 #include "ECS/Components/Construction.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
@@ -281,17 +282,25 @@ std::optional<float> MeasureBodyRadius(CreatureType species)
 	return obstacles::BodyRadius(skeletal_animation::ComposeBoneMatrices(poses, skeleton.parents));
 }
 
+/// The scale that a script holds the creature at, none when no script holds it (see CreatureHeldScale)
+std::optional<float> HeldScaleOf(const ecs::Registry& registry, entt::entity creature)
+{
+	const auto* held = registry.TryGet<const CreatureHeldScale>(creature);
+	return held != nullptr ? std::optional(held->scale) : std::nullopt;
+}
+
 /// The creature's size and speeds this turn. In Creature Isle, the Fast spell gives the creature the speeds of the factor
 /// of Fast.
-void Measure(CreatureLocomotion& self, const Creature& creature, const Transform& transform, float bodyRadius, bool fast)
+void Measure(CreatureLocomotion& self, const Creature& creature, const Transform& transform, float bodyRadius, bool fast,
+             std::optional<float> heldScale)
 {
 	self.speeds = locomotion::SpeedsFor(ShownSize(creature), fast);
 	self.scale = std::abs(transform.scale.x);
-	// Drawn at another size than its own in a temple's pen, it keeps clear of things by its own size
+	// Drawn at another size than its own in a temple's pen, it keeps clear of things by its own size. In Creature Isle, a
+	// creature that a script holds at a scale keeps clear of things by that scale.
 	self.shownRadius = bodyRadius * self.scale;
-	const auto shown = ShownSize(creature);
-	// The game divides the two sizes first, so out of the pen the two radii are the same
-	self.radius = shown > 0.0f ? (creature_morph::ClampScale(creature.size) / shown) * self.shownRadius : self.shownRadius;
+	self.radius =
+	    locomotion::WalkRadius(creature_morph::ClampScale(creature.size), ShownSize(creature), self.shownRadius, heldScale);
 	// While it clears a thing out of its way, it keeps clear of things by its drawn size
 	if (self.clearingWay)
 	{
@@ -1214,7 +1223,8 @@ void CreatureLocomotionSystem::StandAfterLoad(entt::entity creature)
 	}
 	self->headingSnaps = false;
 	StartAt(*self, *transform);
-	Measure(*self, *body, *transform, BodyRadius(body->species), registry.AllOf<CreatureFast>(creature));
+	Measure(*self, *body, *transform, BodyRadius(body->species), registry.AllOf<CreatureFast>(creature),
+	        HeldScaleOf(registry, creature));
 	ClearWalk(*self);
 	self->fromPosition = self->toPosition;
 	self->fromHeading = self->toHeading;
@@ -1688,7 +1698,8 @@ void CreatureLocomotionSystem::CreatureTurn(entt::entity entity)
 		self.headingSnaps = false;
 		const auto lastTracks = std::exchange(self.tracks, {});
 		self.distance = 0.0f;
-		Measure(self, creature, transform, BodyRadius(creature.species), registry.AllOf<CreatureFast>(entity));
+		Measure(self, creature, transform, BodyRadius(creature.species), registry.AllOf<CreatureFast>(entity),
+		        HeldScaleOf(registry, entity));
 		const auto moves = MovesOf(creature.species);
 
 		// The route is searched for a little each turn, further on a walk's first turn

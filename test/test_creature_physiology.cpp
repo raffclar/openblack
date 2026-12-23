@@ -169,6 +169,20 @@ TEST(CreaturePhysiology, ItGrowsOnlyStandingStillAndUpToFullSize)
 	EXPECT_FLOAT_EQ(shape.size, k_MaxGrownSize);
 }
 
+// In Creature Isle, a creature that a script holds at a scale does not grow
+TEST(CreaturePhysiology, ItDoesNotGrowWhileAScriptHoldsItAtAScale)
+{
+	const auto species = Fake();
+	auto needs = Start(species);
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.0f};
+	auto held = Standing();
+	held.sizeHeld = true;
+	TickTurn(needs, shape, species, held);
+	EXPECT_FLOAT_EQ(shape.size, 1.0f);
+	TickTurn(needs, shape, species, Standing());
+	EXPECT_GT(shape.size, 1.0f);
+}
+
 TEST(CreaturePhysiology, MadeBiggerThanFullSizeItIsBroughtBackTheFirstTurnItGrows)
 {
 	const auto species = Fake();

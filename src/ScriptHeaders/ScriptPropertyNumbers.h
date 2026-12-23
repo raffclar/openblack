@@ -36,11 +36,15 @@ struct Table
 	/// Whether a set of flying puts the thing on the land, and a set to 0 also takes a flying thing out of the physics.
 	/// Creature Isle does this. The base game cannot set flying.
 	bool flyingSetLands = false;
+	/// Whether a set of the scale of a creature holds the creature at that scale (see CreatureHeldScale). Creature Isle
+	/// does this, and keeps the own size of the creature. The base game gives the creature that size.
+	bool scaleHoldsCreature = false;
 
 	[[nodiscard]] constexpr bool operator==(const Table& other) const noexcept
 	{
 		return properties.data() == other.properties.data() && properties.size() == other.properties.size() &&
-		       yPositionEndsFlight == other.yPositionEndsFlight && flyingSetLands == other.flyingSetLands;
+		       yPositionEndsFlight == other.yPositionEndsFlight && flyingSetLands == other.flyingSetLands &&
+		       scaleHoldsCreature == other.scaleHoldsCreature;
 	}
 };
 
@@ -112,7 +116,7 @@ inline constexpr std::array k_IsleProperties {
 inline constexpr Table k_BaseTable {.properties = detail::k_BaseProperties, .yPositionEndsFlight = false};
 /// The property numbers of Creature Isle, 1 to 41
 inline constexpr Table k_IsleTable {
-    .properties = detail::k_IsleProperties, .yPositionEndsFlight = true, .flyingSetLands = true};
+    .properties = detail::k_IsleProperties, .yPositionEndsFlight = true, .flyingSetLands = true, .scaleHoldsCreature = true};
 
 /// The property numbers of the script language of the edition
 [[nodiscard]] constexpr const Table& TableOf(edition::Edition edition) noexcept

@@ -314,6 +314,16 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 	{
 		return false;
 	}
+	// In Creature Isle, an order of the leash clears the mark that the creature fainted. While the mark is set, another
+	// forced plan does nothing unless a script controls the creature.
+	if (plan.leashOrder)
+	{
+		MarkHeldAct(creature, false);
+	}
+	if (ForcedPlanWaits(creature))
+	{
+		return false;
+	}
 	// A forced plan first stops the reaction that the creature has. What the creature does stops as a failure. This also
 	// stops a fight that the creature is in, out of its duel.
 	EndReaction(creature);
@@ -335,6 +345,8 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 	const auto random = [this](uint32_t range) { return Random(range); };
 	auto activity = plan.activity.value_or(creature_mind::Activity::Told);
 	std::optional<std::vector<creature_mind::Step>> agenda;
+	// Whether the plan also fails when it makes no steps
+	bool failsWithNoSteps = false;
 	if (plan.agenda.has_value())
 	{
 		agenda = plan.agenda;
@@ -466,6 +478,7 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 			{
 				creature_drink::NoPlaceFound(*mind->desires, k_TurnsPerSecond);
 			}
+			failsWithNoSteps = creature_plan_actions::FailsWithNoSteps(executor, situation, _heldFoodFailsEatFromPile);
 			activity = executor->activity;
 		}
 	}
@@ -484,6 +497,10 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 		                           .object = object,
 		                           .priority = plan.priority.value_or(std::numeric_limits<float>::max())},
 		                          plan.forced);
+		if (failsWithNoSteps)
+		{
+			FailPlanWithNoSteps(creature);
+		}
 		return creature_plan_actions::For(plan.action) != nullptr;
 	}
 	// The area that holds the creature checks each walk of the new agenda. An agenda that the action makes fails when the
