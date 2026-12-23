@@ -14,6 +14,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "3D/MapCoords.h"
 #include "Creature/CreatureMindTables.h"
 #include "CreatureBodyBusy.h"
 #include "CreatureMindSystem.h"
@@ -117,6 +118,20 @@ bool CreatureMindSystem::ScriptDoAction(entt::entity creature, uint32_t action, 
 		after->learnt->turnsSinceDone[*follow] = 0;
 	}
 	return done;
+}
+
+bool CreatureMindSystem::ScriptDoActionAtPlace(entt::entity creature, uint32_t action, entt::entity target, glm::vec2 place)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr;
+	if (mind == nullptr)
+	{
+		return false;
+	}
+	// The mind keeps the place as a map position, and the height of the place is not kept. The creature reads the place
+	// when it makes the agenda of the action, so the place is set first.
+	mind->actionPlace = {map_coords::Quantise(place.x), map_coords::Quantise(place.y)};
+	return ScriptDoAction(creature, action, target, std::nullopt);
 }
 
 bool CreatureMindSystem::DoForScript(entt::entity creature, std::string_view name, entt::entity target,

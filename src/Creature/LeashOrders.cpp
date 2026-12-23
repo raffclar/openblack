@@ -186,6 +186,11 @@ std::vector<Attempt> creature_leash_orders::OnThing(const Thing& thing)
 	{
 		return {Attempt::FishAndEat};
 	}
+	// The creature kicks a ball around before it looks at what it carries
+	if (thing.kickable)
+	{
+		return {Attempt::KickBall};
+	}
 	if (thing.carrying && thing.onlyHurls)
 	{
 		return thing.egg || thing.leash == LeashType::Evil ? std::vector {Attempt::Hurl} : std::vector<Attempt> {};
@@ -228,7 +233,16 @@ std::vector<Step> creature_leash_orders::FightItself(uint32_t self)
 
 bool creature_leash_orders::Acknowledges(const std::vector<Attempt>& attempts)
 {
-	return attempts.empty() || attempts.front() != Attempt::FishAndEat;
+	return attempts.empty() || (attempts.front() != Attempt::FishAndEat && attempts.front() != Attempt::KickBall);
+}
+
+bool creature_leash_orders::KicksOnOrder(const KickRules& rules, bool football, std::optional<MobileStaticInfo> kind)
+{
+	if (football)
+	{
+		return rules.footballs;
+	}
+	return kind.has_value() && std::ranges::find(rules.statics, *kind) != rules.statics.end();
 }
 
 Interruption creature_leash_orders::OnGroundInterrupts(bool carrying, bool forcedWalkToPoint)

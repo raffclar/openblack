@@ -223,6 +223,39 @@ TEST(LeashOrders, TheCreatureOfTheIsleThrowsWhatItCarries)
 	EXPECT_TRUE(interruption.endsBody);
 }
 
+// In Creature Isle, a creature told to act on a ball kicks it around, also when it carries a thing. It does not nod and
+// does not hurry. A fish farm comes first.
+TEST(LeashOrders, TheCreatureOfTheIsleKicksABallAround)
+{
+	using enum Attempt;
+	EXPECT_EQ(OnThing({.kickable = true}), std::vector {KickBall});
+	EXPECT_EQ(OnThing({.carrying = true, .leash = LeashType::Evil, .onlyHurls = true, .kickable = true}),
+	          std::vector {KickBall});
+	EXPECT_EQ(OnThing({.fishFarm = true, .hungry = true, .knowsFishing = true, .energy = 0.5f, .kickable = true}),
+	          std::vector {FishAndEat});
+	EXPECT_FALSE(Acknowledges({KickBall}));
+	const auto interruption = OnThingInterrupts({KickBall});
+	EXPECT_FALSE(interruption.hurries);
+	EXPECT_TRUE(interruption.stopsWalk);
+	EXPECT_TRUE(interruption.endsBody);
+}
+
+// The base game kicks nothing on an order. Creature Isle kicks a football, the toy ball, the bowling ball and the ball of
+// the trial of Yax.
+TEST(LeashOrders, OnlyCreatureIsleKicksTheBallsOnAnOrder)
+{
+	const auto base = KickRulesOf(edition::Edition::Base);
+	const auto isle = KickRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_FALSE(KicksOnOrder(base, true, std::nullopt));
+	EXPECT_FALSE(KicksOnOrder(base, false, MobileStaticInfo::ToyBall));
+	EXPECT_TRUE(KicksOnOrder(isle, true, std::nullopt));
+	EXPECT_TRUE(KicksOnOrder(isle, false, MobileStaticInfo::ToyBall));
+	EXPECT_TRUE(KicksOnOrder(isle, false, MobileStaticInfo::ToyBowlingBall));
+	EXPECT_TRUE(KicksOnOrder(isle, false, static_cast<MobileStaticInfo>(74)));
+	EXPECT_FALSE(KicksOnOrder(isle, false, MobileStaticInfo::ToyCuddly));
+	EXPECT_FALSE(KicksOnOrder(isle, false, std::nullopt));
+}
+
 TEST(LeashOrders, OnlyTheIsleHasTheEgg)
 {
 	using openblack::edition::Edition;

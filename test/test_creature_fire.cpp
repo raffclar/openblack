@@ -23,6 +23,7 @@
 #include "Creature/CreatureFireAgenda.h"
 #include "Creature/CreatureFireReaction.h"
 #include "Creature/CreatureIdleMind.h"
+#include "Creature/CreatureLayers.h"
 #include "Creature/CreatureLearning.h"
 #include "Creature/CreaturePlanActions.h"
 #include "ECS/LandForests.h"
@@ -172,10 +173,49 @@ TEST(CreatureFireAgenda, ExecutorsForTheFireActions)
 	// Without a burning thing to use, setting something alight can't be planned
 	EXPECT_FALSE(creature_plan_actions::Agenda(*setFire, 7u, {}, {}, random, std::nullopt).has_value());
 	EXPECT_TRUE(creature_plan_actions::Agenda(*setFire, 7u, {}, {.instrument = 9u}, random, std::nullopt).has_value());
-	// Starting a fire never can
+	// Starting a fire never can in the base game, and needs a thing in Creature Isle
 	const auto* start = creature_plan_actions::For("StartFire");
 	ASSERT_NE(start, nullptr);
 	EXPECT_FALSE(creature_plan_actions::Agenda(*start, std::nullopt, {}, {}, random, std::nullopt).has_value());
+	EXPECT_FALSE(creature_plan_actions::Agenda(*start, 7u, {}, {}, random, std::nullopt).has_value());
+	const creature_plan_actions::Situation isle {.startFire = StartFireAgenda::SitByThing};
+	EXPECT_FALSE(creature_plan_actions::Agenda(*start, std::nullopt, {}, isle, random, std::nullopt).has_value());
+	EXPECT_TRUE(creature_plan_actions::Agenda(*start, 7u, {}, isle, random, std::nullopt).has_value());
+}
+
+TEST(CreatureFireAgenda, EachEditionHasItsAgendaToStartAFire)
+{
+	EXPECT_EQ(StartFireAgendaOf(edition::Edition::Base), StartFireAgenda::None);
+	EXPECT_EQ(StartFireAgendaOf(edition::Edition::CreatureIsle), StartFireAgenda::SitByThing);
+	EXPECT_FALSE(StartFireBy(StartFireAgenda::None, 7u, {1.0f, 2.0f}, 3.0f).has_value());
+}
+
+TEST(CreatureFireAgenda, InCreatureIsleTheCreatureSitsByTheThingToStartAFire)
+{
+	const auto agenda = StartFireBy(StartFireAgenda::SitByThing, 7u, {1.0f, 2.0f}, 3.0f);
+	ASSERT_TRUE(agenda.has_value());
+	ASSERT_EQ(agenda->size(), 4u);
+	// It walks to the thing until it is within its own radius, and looks at the place as it goes
+	const auto& walk = agenda->at(0);
+	EXPECT_EQ(walk.kind, Step::Kind::Move);
+	EXPECT_EQ(walk.movement.kind, Movement::Kind::ToPoint);
+	EXPECT_EQ(walk.movement.point, glm::vec2(1.0f, 2.0f));
+	EXPECT_FLOAT_EQ(walk.movement.maxDistance, 3.0f);
+	ASSERT_TRUE(walk.gaze.has_value());
+	EXPECT_TRUE(walk.gaze->whileGoing);
+	// It turns to the thing for a tenth of a second, then to face down the slope
+	const auto& turn = agenda->at(1);
+	EXPECT_EQ(turn.movement.kind, Movement::Kind::TurnToFaceObject);
+	EXPECT_EQ(turn.movement.object, std::optional<uint32_t>(7u));
+	EXPECT_FLOAT_EQ(turn.seconds, 0.1f);
+	EXPECT_EQ(agenda->at(2).movement.kind, Movement::Kind::FaceDownSlope);
+	// The sit is the main step. Its count of 16 bits lets it hold for 65536 turns.
+	const auto& sit = agenda->at(3);
+	EXPECT_EQ(sit.kind, Step::Kind::Static);
+	EXPECT_TRUE(sit.main);
+	EXPECT_EQ(sit.animation, creature_layers::animations::k_Sit);
+	EXPECT_FALSE(StaticTimeUp(65535, sit.seconds));
+	EXPECT_TRUE(StaticTimeUp(65536, sit.seconds));
 }
 
 TEST(CreatureFireAgenda, DousesAtOnceAndWaitsForTheThingToLand)
