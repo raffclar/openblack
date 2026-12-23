@@ -1425,6 +1425,11 @@ bool creature_mind::IgnoresNoRoute(const Step& step, bool scripted, bool scripte
 	return scriptedWalkIgnoresNoRoute && scripted && SubStateOf(step) == creature_sub_states::SubState::MoveToPos;
 }
 
+bool creature_mind::IgnoresFailedStart(const Step& step, bool scripted, bool scriptedWalkIgnoresFailedStart)
+{
+	return scriptedWalkIgnoresFailedStart && scripted && SubStateOf(step) == creature_sub_states::SubState::MoveToPos;
+}
+
 std::optional<Gaze> creature_mind::LookOf(const Step& step)
 {
 	if (step.gaze.has_value())

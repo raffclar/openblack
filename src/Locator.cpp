@@ -896,14 +896,16 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// Creature Isle has its own agenda for the help to build a house, its own rule for the actions that plan a building,
 	// and its own rule for the fight miracles that the hand waits for
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
-	// In Creature Isle, a walk to a point of a creature that a script controls ignores a search that finds no route. An
-	// eat from a food pile with food in the hand fails.
+	// In Creature Isle, a walk to a point of a creature that a script controls ignores a search that finds no route and
+	// a start that fails. An eat from a food pile with food in the hand fails. The act on a thing in the hand sets the
+	// mark that the creature fainted.
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
 	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition),
 	    creature_spell_casting::FightGestureRuleOf(mindEdition), creature_emote::SleepWalksToClearPlace(mindEdition),
-	    creature_mind::ScriptedWalkIgnoresNoRoute(mindEdition), creature_plan_actions::HeldFoodFailsEatFromPile(mindEdition));
+	    creature_mind::ScriptedWalkIgnoresNoRoute(mindEdition), creature_plan_actions::HeldFoodFailsEatFromPile(mindEdition),
+	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();

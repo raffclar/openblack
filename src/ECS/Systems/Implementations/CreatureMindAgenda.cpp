@@ -1279,7 +1279,13 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			StartKiss(entity, *commands.kiss, animation);
 		}
 		Apply(entity, commands, animation, eyes);
-		if (Move(entity, commands))
+		// A walk that cannot start, because the creature cannot stand at the point, gives up the agenda. In Creature Isle,
+		// a creature that a script controls ends a walk to a point as done.
+		const bool failedStart = Move(entity, commands);
+		const bool keepsStep =
+		    mind.idle.step < mind.idle.agenda.size() &&
+		    creature_mind::IgnoresFailedStart(mind.idle.agenda[mind.idle.step], scripted, _scriptedWalkIgnoresFailedStart);
+		if (failedStart && !keepsStep)
 		{
 			GiveUp(mind.idle);
 		}
@@ -1726,6 +1732,31 @@ void CreatureMindSystem::FailPlanWithNoSteps(entt::entity creature)
 	EndJointAction(creature);
 }
 
+void CreatureMindSystem::MarkHeldAct(entt::entity creature, bool marked)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* needs = _heldActSetsFaintMark && registry.Valid(creature) ? registry.TryGet<CreatureNeeds>(creature) : nullptr;
+	if (needs != nullptr)
+	{
+		needs->fainted = marked;
+	}
+}
+
+bool CreatureMindSystem::ForcedPlanWaits(entt::entity creature) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* needs = registry.Valid(creature) ? registry.TryGet<const CreatureNeeds>(creature) : nullptr;
+	return needs != nullptr &&
+	       creature_mind::ForcedPlanWaits(_heldActSetsFaintMark, needs->fainted, registry.AllOf<ScriptControlled>(creature));
+}
+
+bool CreatureMindSystem::FaintMarkStopsReactions(entt::entity creature) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* needs = registry.Valid(creature) ? registry.TryGet<const CreatureNeeds>(creature) : nullptr;
+	return _heldActSetsFaintMark && needs != nullptr && needs->fainted;
+}
+
 void CreatureMindSystem::StopForNewAgenda(entt::entity creature, CreatureMindState& mind, CreatureAnimation& body,
                                           bool stopsWalk, bool endsBody)
 {
@@ -1768,6 +1799,12 @@ bool CreatureMindSystem::ForceActivity(entt::entity creature, const ForcedActivi
 	}
 	const auto action = creature_mind_tables::FindAction(*tables, forced.action);
 	if (!action.has_value())
+	{
+		return false;
+	}
+	// In Creature Isle, while the mark that the creature fainted is set, a forced plan does nothing unless a script
+	// controls the creature
+	if (ForcedPlanWaits(creature))
 	{
 		return false;
 	}

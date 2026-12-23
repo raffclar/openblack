@@ -662,6 +662,8 @@ void CreatureMindSystem::Abandon(entt::entity creature, CreatureMindState& mind)
 	mind.forcedPlanCounts = false;
 	mind.leashLead = creature_leash::Lead::None;
 	mind.emergencyRunning = false;
+	// In Creature Isle, each stop of what the creature does clears the mark that it fainted
+	MarkHeldAct(creature, false);
 }
 
 void CreatureMindSystem::LoadMind(entt::entity creature, std::shared_ptr<const creaturemind::MindFileData> mind)

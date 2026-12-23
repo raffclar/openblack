@@ -1349,6 +1349,42 @@ void CarryDone(IdleMind& mind);
 /// Whether the creature ignores a search that finds no route for the walk of the step: with the rule of the game, it
 /// ignores it when a script controls it and the step is a walk to a point
 [[nodiscard]] bool IgnoresNoRoute(const Step& step, bool scripted, bool scriptedWalkIgnoresNoRoute);
+/// Whether a creature that a script controls ignores a walk to a point that cannot start, because the creature cannot
+/// stand at the point. The base game does not: the creature gives up. In Creature Isle, it does: the step ends as done.
+[[nodiscard]] constexpr bool ScriptedWalkIgnoresFailedStart(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+/// Whether the creature ignores a walk that cannot start for the step: with the rule of the game, it ignores it when a
+/// script controls it and the step is a walk to a point
+[[nodiscard]] bool IgnoresFailedStart(const Step& step, bool scripted, bool scriptedWalkIgnoresFailedStart);
+/// Whether the act on a thing in the hand sets the mark that the creature fainted. The base game sets the mark only
+/// for a faint. In Creature Isle, the act on a thing in the hand also sets it, and each stop of the action clears it.
+/// While the mark is set, the creature does not decide, takes up no reaction, does not faint and does no forced plan.
+[[nodiscard]] constexpr bool HeldActSetsFaintMark(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+/// Whether a forced plan does nothing: with the rule of the game, the mark that the creature fainted is set and no
+/// script controls the creature
+[[nodiscard]] constexpr bool ForcedPlanWaits(bool heldActSetsFaintMark, bool marked, bool scripted) noexcept
+{
+	return heldActSetsFaintMark && marked && !scripted;
+}
 /// The kind of the game's step that a step stands for. A step that does the work of two of the game's steps gives the
 /// kind of the last of them.
 [[nodiscard]] creature_sub_states::SubState SubStateOf(const Step& step);

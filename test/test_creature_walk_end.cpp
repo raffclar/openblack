@@ -410,3 +410,34 @@ TEST(CreatureNoRoute, InCreatureIsleAScriptedWalkToAPointIgnoresNoRoute)
 	EXPECT_FALSE(IgnoresNoRoute({.kind = Step::Kind::FollowHand}, true, isle));
 	EXPECT_FALSE(IgnoresNoRoute({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToObject}}, true, isle));
 }
+
+// In Creature Isle, a creature that a script controls ends a walk to a point that cannot start as done
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureNoRoute, InCreatureIsleAScriptedWalkToAPointIgnoresAFailedStart)
+{
+	using creature_mind::IgnoresFailedStart;
+	const bool base = creature_mind::ScriptedWalkIgnoresFailedStart(edition::Edition::Base);
+	const bool isle = creature_mind::ScriptedWalkIgnoresFailedStart(edition::Edition::CreatureIsle);
+	const Step toPoint {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToPoint}};
+	EXPECT_FALSE(IgnoresFailedStart(toPoint, true, base));
+	EXPECT_TRUE(IgnoresFailedStart(toPoint, true, isle));
+	// With no script control, or on another walk, the creature gives up as in the base game
+	EXPECT_FALSE(IgnoresFailedStart(toPoint, false, isle));
+	EXPECT_FALSE(IgnoresFailedStart({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToObject}}, true, isle));
+}
+
+// In Creature Isle, the act on a thing in the hand sets the mark that the creature fainted, and the mark holds back a
+// forced plan unless a script controls the creature
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureHeldAct, InCreatureIsleTheMarkHoldsBackAForcedPlan)
+{
+	using creature_mind::ForcedPlanWaits;
+	const bool base = creature_mind::HeldActSetsFaintMark(edition::Edition::Base);
+	const bool isle = creature_mind::HeldActSetsFaintMark(edition::Edition::CreatureIsle);
+	EXPECT_FALSE(base);
+	EXPECT_TRUE(isle);
+	EXPECT_FALSE(ForcedPlanWaits(base, true, false));
+	EXPECT_TRUE(ForcedPlanWaits(isle, true, false));
+	EXPECT_FALSE(ForcedPlanWaits(isle, true, true));
+	EXPECT_FALSE(ForcedPlanWaits(isle, false, false));
+}

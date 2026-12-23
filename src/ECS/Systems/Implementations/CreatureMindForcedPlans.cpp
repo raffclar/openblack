@@ -314,6 +314,16 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 	{
 		return false;
 	}
+	// In Creature Isle, an order of the leash clears the mark that the creature fainted. While the mark is set, another
+	// forced plan does nothing unless a script controls the creature.
+	if (plan.leashOrder)
+	{
+		MarkHeldAct(creature, false);
+	}
+	if (ForcedPlanWaits(creature))
+	{
+		return false;
+	}
 	// A forced plan first stops the reaction that the creature has. What the creature does stops as a failure. This also
 	// stops a fight that the creature is in, out of its duel.
 	EndReaction(creature);
