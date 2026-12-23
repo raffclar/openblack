@@ -34,6 +34,11 @@ struct BoatFilmPart
 	/// It casts a shadow from the far sun onto the land and the things on it: the boat while it is pushed down the
 	/// beach
 	bool castsShadow {false};
+	/// It shows nothing below the plane that cuts the boat of the film: the boat of the missionaries in Creature Isle
+	bool cutByPlane {false};
+	/// It keeps the white of a new model and takes no light of the land: the sailor on the deck of the missionaries'
+	/// boat in Creature Isle
+	bool white {false};
 };
 
 /// A thing drawn by a whole matrix rather than its transform's parts, which a matrix blended between two keyframes of a

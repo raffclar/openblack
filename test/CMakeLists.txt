@@ -2774,6 +2774,7 @@ openblack_setup_and_add_test(test_sent_blocks online/test_sent_blocks.cpp)
 openblack_setup_and_add_test(test_dance_world_state test_dance_world_state.cpp)
 openblack_setup_and_add_test(test_mist_world_save test_mist_world_save.cpp)
 openblack_setup_and_add_test(test_hanoi_world_save test_hanoi_world_save.cpp)
+openblack_setup_and_add_test(test_isle_spot_visuals_world_save test_isle_spot_visuals_world_save.cpp)
 target_link_libraries(test_dance_world_state PRIVATE dance)
 openblack_setup_and_add_test(test_world_state_at_turn test_world_state_at_turn.cpp)
 openblack_setup_and_add_test(test_creature_blend_store test_creature_blend_store.cpp)
@@ -3042,6 +3043,8 @@ openblack_setup_and_add_test(test_debug_window_mouse debug/test_debug_window_mou
 # The series of pictures that records the game in motion
 openblack_setup_and_add_test(test_screenshot_series debug/test_screenshot_series.cpp)
 openblack_setup_and_add_test(test_creature_opinion_clock test_creature_opinion_clock.cpp)
+# In Creature Isle, magic reads the rows of the chicken and the crocodile
+openblack_setup_and_add_test(test_creature_isle_species_info test_creature_isle_species_info.cpp)
 openblack_setup_and_add_test(test_creature_miracle_effects test_creature_miracle_effects.cpp)
 openblack_setup_and_add_test(test_miracle_effect_reach test_miracle_effect_reach.cpp)
 openblack_setup_and_add_test(

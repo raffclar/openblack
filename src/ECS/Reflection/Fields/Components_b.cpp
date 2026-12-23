@@ -37,7 +37,9 @@ void openblack::ecs::reflection::RegisterFields_Components_b(entt::meta_ctx& con
 	    .Field<&components::BoatFilmPart::role>("role")
 	    .Field<&components::BoatFilmPart::index>("index")
 	    .Field<&components::BoatFilmPart::clipTime>("clipTime")
-	    .Field<&components::BoatFilmPart::castsShadow>("castsShadow");
+	    .Field<&components::BoatFilmPart::castsShadow>("castsShadow")
+	    .Field<&components::BoatFilmPart::cutByPlane>("cutByPlane")
+	    .Field<&components::BoatFilmPart::white>("white");
 	Reflect<components::DrawnMatrix>(context).Field<&components::DrawnMatrix::model>("model");
 	Reflect<components::Lover>(context).Field<&components::Lover::partner>("partner");
 	Reflect<components::BreederSpot>(context).Field<&components::BreederSpot::spot>("spot");

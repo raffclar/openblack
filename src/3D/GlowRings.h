@@ -44,6 +44,12 @@ struct Ring
 /// The rings of a glow at a time of the computer's clock, in the order that the game draws them
 [[nodiscard]] std::vector<Ring> RingsAt(const ecs::components::GlowRings& glow, uint32_t milliseconds);
 
+/// The count of rings that a script gives as the density of the glow: the value cut to a whole number
+[[nodiscard]] int32_t ScriptCount(float density);
+
+/// The density that a script reads from a glow: its count of rings
+[[nodiscard]] float ScriptDensity(const ecs::components::GlowRings& glow);
+
 /// The colour that a script gives by its red, green and blue. Each is cut to a whole number and is not limited.
 [[nodiscard]] uint32_t ScriptColour(float red, float green, float blue);
 
