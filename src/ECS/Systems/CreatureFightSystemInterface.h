@@ -163,6 +163,8 @@ public:
 	[[nodiscard]] virtual uint32_t QueuedBlows(entt::entity /*creature*/) const { return 0; }
 	/// Scripts: how many hits a creature in a fight has queued, by the rule of the game (see creature_fight::HitCount)
 	[[nodiscard]] virtual uint32_t ScriptQueuedHits(entt::entity /*creature*/) const { return 0; }
+	/// Scripts of Creature Isle: whether a creature in a fight plays a blow, or has a move that is not a block in its queue
+	[[nodiscard]] virtual bool BusyInFight(entt::entity /*creature*/) const { return false; }
 	/// Scripts: a creature's fight health, from 0 to 1. While it fights it is its fighter's; otherwise it stays as its
 	/// last fight left it or a script set it, full before any. Nothing keeps a value set within 0 to 1.
 	[[nodiscard]] virtual float GetFightHealth(entt::entity /*creature*/) const { return 1.0f; }

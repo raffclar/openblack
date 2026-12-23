@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <vector>
 
 #include <entt/entity/fwd.hpp>
@@ -28,5 +30,9 @@ namespace openblack::ecs::creature_list
 /// All the creatures, the newest first. The place of each creature in the list of the living gives its age. A creature
 /// with no place in that list (as the body that the tattoo menu shows) comes last.
 [[nodiscard]] std::vector<entt::entity> NewestFirst(const Registry& registry);
+
+/// In Creature Isle, the place of the creature in the list of creatures, in the order that the game made them. The
+/// oldest creature has the place 0. The place is -1 when the thing is not a creature.
+[[nodiscard]] int32_t PlaceInMadeOrder(const Registry& registry, entt::entity creature);
 
 } // namespace openblack::ecs::creature_list

@@ -380,6 +380,12 @@ uint32_t creature_fight::QueuedHits(std::span<const QueuedMove> moves, HitCount 
 	return 0;
 }
 
+bool creature_fight::BusyInFight(size_t animation, std::span<const QueuedMove> moves)
+{
+	return IsAttack(animation) ||
+	       std::ranges::any_of(moves, [](const QueuedMove& queued) { return queued.move.kind != Move::Kind::Block; });
+}
+
 Move creature_fight::StepMove(Step step)
 {
 	return {.kind = Move::Kind::Animation, .value = static_cast<uint32_t>(StepAnimation(step))};

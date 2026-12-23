@@ -1445,6 +1445,15 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 		StartLandAgain();
 		return false;
 	}
+	// The game does not load a save of another layout, and starts the game again. A table of the scripts' objects with
+	// another number of places is of another layout.
+	if (!ecs::world_save::ScriptObjectsFit(*world))
+	{
+		SPDLOG_LOGGER_WARN(Log(), "Slot {} has a table of the scripts' objects of another size; the game does not load it",
+		                   slot);
+		StartLandAgain();
+		return false;
+	}
 	auto& files = Locator::filesystem::value();
 	if (counts)
 	{

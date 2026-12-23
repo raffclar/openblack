@@ -41,8 +41,9 @@ struct PrintCache
 	std::map<std::string, Entry> entries;
 };
 
-/// The print of each file of the list from the game's folder, in the order of the list. A path that cannot be in a
-/// print is left out, and the list stops at k_MostPrintFiles. The cache is optional.
+/// The print of each file of the list, in the order of the list. The print reads each file from the folder of the edition
+/// first, then from the game's folder. A path that cannot be in a print is left out, and the list stops at
+/// k_MostPrintFiles. The cache is optional.
 [[nodiscard]] std::vector<FilePrint> PrintFiles(filesystem::FileSystemInterface& files, std::span<const std::string> paths,
                                                 PrintCache* cache = nullptr);
 

@@ -1120,6 +1120,23 @@ TEST(CreatureFight, InCreatureIsleAScriptCountsEachQueuedMoveButABlockAsAHit)
 	EXPECT_EQ(QueuedHits({}, HitCount::AllButBlocks), 0u);
 }
 
+TEST(CreatureFight, InCreatureIsleAFighterIsBusyWithABlowOrAQueuedMoveThatIsNotABlock)
+{
+	MoveQueue queue;
+	// In its stance with nothing queued, the fighter has played
+	EXPECT_FALSE(BusyInFight(animations::k_Stance, queue.Moves()));
+	// Each blow keeps it busy, from the first to the second special
+	EXPECT_TRUE(BusyInFight(animations::k_AttackHigh, queue.Moves()));
+	EXPECT_TRUE(BusyInFight(animations::k_AttackSpecial2, queue.Moves()));
+	EXPECT_FALSE(BusyInFight(animations::k_StepForward, queue.Moves()));
+	EXPECT_FALSE(BusyInFight(animations::k_Block, queue.Moves()));
+	// A queued block does not keep it busy, but each other move does
+	ASSERT_TRUE(queue.Push(BlockMove(), false));
+	EXPECT_FALSE(BusyInFight(animations::k_Stance, queue.Moves()));
+	ASSERT_TRUE(queue.Push(StepMove(Step::Back), false));
+	EXPECT_TRUE(BusyInFight(animations::k_Stance, queue.Moves()));
+}
+
 TEST(CreatureFight, ACreatureAgreesToFightOnlyOneOfASizeAndControlledAsItIs)
 {
 	EXPECT_TRUE(AgreesToFight(10.0f, 10.0f, false, false, false));

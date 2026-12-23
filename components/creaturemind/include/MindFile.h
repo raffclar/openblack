@@ -55,6 +55,9 @@ constexpr uint32_t k_SpeciesRows = 17;
 /// Creature Isle writes version 50 and knows 19 species rows: the Chicken (17) and the Crocodile (18) are new
 constexpr uint32_t k_IsleVersion = 50;
 constexpr uint32_t k_IsleSpeciesRows = 19;
+/// In Creature Isle, a file of version 40 or later keeps the tyke mark and the place of the master. The reader of the
+/// original Creature Isle sets the values of a new creature for an older file.
+constexpr uint32_t k_IsleLinkVersion = 40;
 
 /// The newest version and the species rows that a reader accepts
 struct MindLimits

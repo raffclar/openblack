@@ -382,6 +382,9 @@ enum class HitCount : uint8_t
 }
 /// How many of the queued moves a script counts as hits
 [[nodiscard]] uint32_t QueuedHits(std::span<const QueuedMove> moves, HitCount count);
+/// In Creature Isle, whether a fighter has not played what a script asked: it plays a blow, or a move that is not a
+/// block waits in its queue
+[[nodiscard]] bool BusyInFight(size_t animation, std::span<const QueuedMove> moves);
 
 // Learning to fight
 

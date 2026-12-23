@@ -82,6 +82,7 @@ public:
 	[[nodiscard]] creature_fight::FightAction CurrentFightAction(entt::entity creature) const override;
 	[[nodiscard]] uint32_t QueuedBlows(entt::entity creature) const override;
 	[[nodiscard]] uint32_t ScriptQueuedHits(entt::entity creature) const override;
+	[[nodiscard]] bool BusyInFight(entt::entity creature) const override;
 	[[nodiscard]] float GetFightHealth(entt::entity creature) const override;
 	[[nodiscard]] float ForwardExtent(entt::entity creature) const override;
 	void SetFightHealth(entt::entity creature, float health) override;
