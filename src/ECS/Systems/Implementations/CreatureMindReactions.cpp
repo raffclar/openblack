@@ -45,6 +45,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Map.h"
 #include "ECS/NearestSearch.h"
@@ -397,12 +398,21 @@ bool ecs::systems::mind_detail::AreFriends(const ecs::Registry& registry, entt::
 	                                     entt::to_integral(second));
 }
 
+bool ecs::systems::mind_detail::AreMasterAndTyke(const ecs::Registry& registry, entt::entity first, entt::entity second)
+{
+	const auto isTykeOf = [&registry](entt::entity tyke, entt::entity master) {
+		const auto* link = registry.TryGet<const TykeMaster>(tyke);
+		return link != nullptr && link->master == master;
+	};
+	return isTykeOf(first, second) || isTykeOf(second, first);
+}
+
 bool ecs::systems::mind_detail::MayBeAngryWith(const ecs::Registry& registry, entt::entity other, entt::entity creature,
                                                const creature_mind_tables::Tables& tables)
 {
-	// A creature is never angry with a friend
-	if (other == creature || AreFriends(registry, other, creature) || IsDead(registry, other, tables) ||
-	    !Locator::infoConstants::has_value())
+	// A creature is never angry with a friend. In Creature Isle, a master and its tyke are never angry with each other.
+	if (other == creature || AreMasterAndTyke(registry, other, creature) || AreFriends(registry, other, creature) ||
+	    IsDead(registry, other, tables) || !Locator::infoConstants::has_value())
 	{
 		return false;
 	}
