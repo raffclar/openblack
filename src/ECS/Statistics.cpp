@@ -502,12 +502,18 @@ statistics::CreatureTallies player_statistics::CreatureTalliesOf(PlayerNames pla
 		return tallies;
 	}
 	const auto creature = Locator::playerSystem::value().GetPrimaryCreature(player);
+	return creature.has_value() ? CreatureTalliesOf(*creature) : tallies;
+}
+
+statistics::CreatureTallies player_statistics::CreatureTalliesOf(entt::entity creature)
+{
+	statistics::CreatureTallies tallies;
 	auto& registry = Entities();
-	if (!creature.has_value() || !registry.Valid(*creature))
+	if (!registry.Valid(creature))
 	{
 		return tallies;
 	}
-	if (const auto* kept = registry.TryGet<const CreatureTallies>(*creature))
+	if (const auto* kept = registry.TryGet<const CreatureTallies>(creature))
 	{
 		tallies.peopleKilled = kept->meals.peopleKilled;
 		tallies.animalsKilled = kept->meals.animalsKilled;
@@ -515,11 +521,11 @@ statistics::CreatureTallies player_statistics::CreatureTalliesOf(PlayerNames pla
 		tallies.poos = kept->poos;
 	}
 	// The creature keeps one count of the mushrooms that it ate: its mind reads the count too
-	if (const auto* body = registry.TryGet<const Creature>(*creature))
+	if (const auto* body = registry.TryGet<const Creature>(creature))
 	{
 		tallies.mushroomsEaten = body->magicMushroomsEaten;
 	}
-	if (const auto* record = registry.TryGet<const CreatureFightRecord>(*creature))
+	if (const auto* record = registry.TryGet<const CreatureFightRecord>(creature))
 	{
 		tallies.battlesFought = record->fights;
 		tallies.battlesWon = record->wins;

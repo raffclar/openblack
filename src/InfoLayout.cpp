@@ -130,7 +130,7 @@ constexpr std::array k_Facts = {
     Facts(Table::MagicFlockGround, "magicFlockGround", OB_BASE_TABLE(magicFlockGround), 1, {}),
     Facts(Table::MagicCreatureSpell, "magicCreatureSpell", OB_BASE_TABLE(magicCreatureSpell), 18, {}),
     Facts(Table::MagicEffect, "magicEffect", OB_BASE_TABLE(magicEffect), 44,
-          {{.at = 248, .size = 4, .kind = ColumnKind::Unknown}}, {Model(offsetof(GEffectInfo, testMesh))}),
+          {{.at = 248, .size = 4, .kind = ColumnKind::TykeLearntText}}, {Model(offsetof(GEffectInfo, testMesh))}),
     Facts(Table::SpellSeed, "spellSeed", OB_BASE_TABLE(spellSeed), 32,
           {{.at = 240, .size = 4, .kind = ColumnKind::AtRestMultiplier}}, {Model(offsetof(GSpellSeedInfo, mesh))}),
     Facts(Table::Animal, "animal", OB_BASE_TABLE(animal), 31, {{.at = 240, .size = 4, .kind = ColumnKind::AtRestMultiplier}},

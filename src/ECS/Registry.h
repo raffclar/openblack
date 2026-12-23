@@ -428,6 +428,8 @@ private:
 	void EntityGone(entt::registry& /*registry*/, entt::entity /*entity*/) { ++_entitiesGone; }
 	/// A living that goes leaves its flock. A flock that it leaves with no members goes too.
 	void LivingGone(entt::registry& registry, entt::entity living);
+	/// In Creature Isle, the tykes of a creature that goes are no longer tykes
+	void CreatureGone(entt::registry& registry, entt::entity creature);
 	void TownMemberChanged(entt::registry& /*registry*/, entt::entity /*entity*/) noexcept { ++_townMemberChanges; }
 	void TownChanged(entt::registry& /*registry*/, entt::entity /*entity*/) noexcept { ++_townChanges; }
 	void CountedVillagerChanged(entt::registry& registry, entt::entity entity);

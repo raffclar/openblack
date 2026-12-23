@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -29,6 +30,7 @@
 #include "Creature/CreatureMode.h"
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/CreatureWatching.h"
+#include "Creature/TykeFollow.h"
 #include "Creature/TykeLearning.h"
 #include "CreatureMindSystem.h"
 #include "CreatureMindSystemDetail.h"
@@ -109,17 +111,20 @@ std::string_view ActionInViewOf(const creature_mind_tables::Tables& tables, cons
 	return tables.actions[action].name;
 }
 
-/// The tykes of a master, in the order of their numbers
+/// The tykes of a master, in the order of their links. The tyke that a script linked first is the first tyke.
 std::vector<entt::entity> TykesOf(entt::entity master)
 {
-	std::vector<entt::entity> tykes;
+	std::vector<std::pair<uint32_t, entt::entity>> links;
 	Locator::entitiesRegistry::value().Each<const TykeMaster>([&](entt::entity tyke, const TykeMaster& link) {
 		if (link.master == master)
 		{
-			tykes.push_back(tyke);
+			links.emplace_back(link.order, tyke);
 		}
 	});
-	std::ranges::sort(tykes, {}, [](entt::entity tyke) { return entt::to_integral(tyke); });
+	std::ranges::sort(links, {}, [](const auto& link) { return std::pair(link.first, entt::to_integral(link.second)); });
+	std::vector<entt::entity> tykes;
+	tykes.reserve(links.size());
+	std::ranges::transform(links, std::back_inserter(tykes), [](const auto& link) { return link.second; });
 	return tykes;
 }
 } // namespace
@@ -154,6 +159,24 @@ std::optional<entt::entity> CreatureMindSystem::FirstTykeOf(entt::entity creatur
 {
 	const auto tykes = TykesOf(creature);
 	return tykes.empty() ? std::nullopt : std::optional(tykes.front());
+}
+
+void CreatureMindSystem::MoveTykes(entt::entity from, entt::entity to)
+{
+	const auto moved = TykesOf(from);
+	if (moved.empty())
+	{
+		return;
+	}
+	const auto kept = TykesOf(to);
+	auto& registry = Locator::entitiesRegistry::value();
+	uint32_t place = 0;
+	for (const auto tyke : creature_tyke::TykesAfterSwap<entt::entity>(moved, kept))
+	{
+		auto& link = registry.Get<TykeMaster>(tyke);
+		link.master = to;
+		link.order = place++;
+	}
 }
 
 std::optional<creature_planner::Plan> CreatureMindSystem::PlanFor(entt::entity creature, Desire desire)

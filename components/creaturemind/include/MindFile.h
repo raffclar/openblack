@@ -281,7 +281,8 @@ struct MindFileData
 	std::optional<uint8_t> tattooBitsAgain;
 	/// - From version 41: the creature uses only its right hand.
 	std::optional<uint32_t> rightHandOnly;
-	/// - From version 42 and 43: two numbers with meanings that are not known. From version 50: a float.
+	/// - From version 42: the game turn when the creature last cast the Fast miracle on itself before a long walk.
+	/// - From version 43: a number with a meaning that is not known. From version 50: a float.
 	std::optional<uint32_t> unknown7;
 	std::optional<uint32_t> unknown8;
 	std::optional<float> unknown9;

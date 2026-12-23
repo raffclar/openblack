@@ -79,6 +79,7 @@
 #include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/CreatureBodyFile.h"
 #include "ECS/CreatureMindLimitsRule.h"
 #include "ECS/Reflection/ComponentReflection.h"
@@ -900,6 +901,9 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 	else if (found.mind != nullptr)
 	{
 		const auto& mind = found.mind;
+		// In Creature Isle, a saved world keeps the tyke mark of the creature. The original Creature Isle reads the mark
+		// of the saved game after the mind file, so the mark of the mind file does not stay.
+		const bool savedTyke = registry.AllOf<Tyke>(entity);
 		std::optional<CreatureMindSystemInterface::RestoredPlan> plan;
 		if (record.plan.has_value())
 		{
@@ -918,6 +922,17 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 		if (Locator::creatureMindSystem::has_value())
 		{
 			Locator::creatureMindSystem::value().RestoreMind(entity, mind, plan);
+		}
+		if (into == RestoreInto::WholeWorld && savedTyke != registry.AllOf<Tyke>(entity))
+		{
+			if (savedTyke)
+			{
+				registry.Assign<Tyke>(entity);
+			}
+			else
+			{
+				registry.Remove<Tyke>(entity);
+			}
 		}
 	}
 
