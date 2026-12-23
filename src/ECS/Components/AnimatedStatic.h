@@ -55,6 +55,15 @@ struct AnimatedStaticPose
 	entt::entity arm {entt::null};
 };
 
+/// In Creature Isle, the aim of the pivot and the arm of the ballista, in radians. The scripts set it through the turn
+/// and the lean of the ballista, and the ballista itself does not turn. The pivot and the arm turn by the yaw. The arm
+/// also tips by the pitch. Both start at 0.
+struct AimedArm
+{
+	float yaw {0.0f};
+	float pitch {0.0f};
+};
+
 /// In Creature Isle, the pivot or the arm of a ballista, a thing of the drawn registry. It takes the land's light of the
 /// point where the pivot stands.
 struct BallistaPart
