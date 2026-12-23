@@ -372,7 +372,7 @@ void TempleScrollTexture::DrawText(std::span<uint16_t> texels, std::u16string_vi
 }
 
 uint32_t TempleScrollTexture::LayOut(std::u16string_view text, uint32_t position, const gui::GameFont& font,
-                                     const std::function<void(std::u16string_view line, float x, float y)>& line,
+                                     const std::function<void(std::u16string_view line, float x, float y, Ink ink)>& line,
                                      const std::function<void(const PictureLine& picture)>& picture)
 {
 	// The lines up to the one at the position are passed over, and those after go down from the top, the first of them
@@ -383,6 +383,7 @@ uint32_t TempleScrollTexture::LayOut(std::u16string_view text, uint32_t position
 	uint32_t lines = 0;
 	uint32_t laidOut = 0;
 	float lastX = 0.0f;
+	auto ink = Ink::Creature;
 	size_t at = 0;
 	while (at < text.size())
 	{
@@ -420,12 +421,23 @@ uint32_t TempleScrollTexture::LayOut(std::u16string_view text, uint32_t position
 		{
 			lastX = (static_cast<float>(k_Size) - (font.GetWidth(words, size) * k_Stretch)) * 0.5f;
 		}
+		// In Creature Isle, a line that holds only a colour mark changes the colour of the lines after it. It takes the
+		// place of a line, also when the scroll passes over it.
+		const bool isInk = words == TempleScrollText::k_TykeInk || words == TempleScrollText::k_CreatureInk;
+		if (isInk)
+		{
+			ink = words == TempleScrollText::k_TykeInk ? Ink::Tyke : Ink::Creature;
+		}
 		if (lines <= passedOver)
 		{
 			continue;
 		}
 		const float y = (static_cast<float>(k_LineHeight) * static_cast<float>(laidOut)) - offset;
 		++laidOut;
+		if (isInk)
+		{
+			continue;
+		}
 		// The game draws a gesture's or a control's picture over the scroll only when the camera is close to it. The
 		// texture keeps the line blank.
 		if (isPicture)
@@ -437,7 +449,7 @@ uint32_t TempleScrollTexture::LayOut(std::u16string_view text, uint32_t position
 			}
 			continue;
 		}
-		line(words, lastX, y);
+		line(words, lastX, y, ink);
 	}
 	return lines * k_LineHeight;
 }
@@ -464,11 +476,11 @@ uint32_t TempleScrollTexture::Draw(std::span<uint16_t> texels, std::span<const u
 		}
 	}
 	const auto size = static_cast<float>(k_LineHeight);
-	return LayOut(text, position, font, [&](std::u16string_view line, float x, float y) {
+	return LayOut(text, position, font, [&](std::u16string_view line, float x, float y, Ink ink) {
 		if (writeText)
 		{
 			DrawText(texels, line, x + 1.0f, y + 1.0f, size, k_Stretch, k_ShadowColour, font);
-			DrawText(texels, line, x, y, size, k_Stretch, k_TextColour, font);
+			DrawText(texels, line, x, y, size, k_Stretch, ink == Ink::Tyke ? k_TykeTextColour : k_TextColour, font);
 		}
 	});
 }

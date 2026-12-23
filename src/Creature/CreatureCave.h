@@ -21,6 +21,7 @@
 
 #include <glm/gtc/type_precision.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreaturePhysiology.h"
 #include "Creature/CreatureTattoo.h"
@@ -33,6 +34,29 @@
 /// edits.
 namespace openblack::creature_cave
 {
+
+/// The rules of the cave's scrolls that each edition selects one time, at the start
+struct ScrollRules
+{
+	/// The first ordinary skill that the actions-learnt scroll tells of
+	size_t firstSkill;
+};
+/// The base game tells of the skills after building
+inline constexpr ScrollRules k_BaseScrollRules {.firstSkill = 1};
+/// Creature Isle tells of building too
+inline constexpr ScrollRules k_IsleScrollRules {.firstSkill = 0};
+/// The rules of the scrolls in each game
+[[nodiscard]] constexpr ScrollRules ScrollRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return k_BaseScrollRules;
+	case edition::Edition::CreatureIsle:
+		return k_IsleScrollRules;
+	}
+	return k_BaseScrollRules;
+}
 
 /// What the cave knows of the player's creature, as plain data gathered from its components
 struct Snapshot
@@ -86,6 +110,10 @@ struct Snapshot
 		bool known;
 	};
 	std::vector<Skill> skills;
+	/// The first skill that the actions-learnt scroll tells of: 1 (after building) in the base game, 0 in Creature Isle
+	size_t firstScrollSkill {k_BaseScrollRules.firstSkill};
+	/// In Creature Isle, the ordinary skills of the first tyke of the creature. None when it has no tyke.
+	std::optional<std::vector<Skill>> tykeSkills;
 	/// Each miracle of the game's table, by its place in it
 	struct Miracle
 	{

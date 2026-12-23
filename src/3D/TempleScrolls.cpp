@@ -635,7 +635,8 @@ void TempleScrolls::AppendPicturesOf(const Scroll& scroll, std::vector<temple::s
 		return frame.origin + (frame.axes[2] * ((x - k_Middle) * across)) + (frame.axes[1] * ((y - k_Middle) * down));
 	};
 	TempleScrollTexture::LayOut(
-	    *text, static_cast<uint32_t>(scroll.position), _font, [](std::u16string_view, float, float) {},
+	    *text, static_cast<uint32_t>(scroll.position), _font,
+	    [](std::u16string_view, float, float, TempleScrollTexture::Ink) {},
 	    [&](const TempleScrollTexture::PictureLine& line) {
 		    if (line.y < -k_Line || line.y > static_cast<float>(TempleScrollTexture::k_Size))
 		    {
@@ -684,20 +685,22 @@ void TempleScrolls::AppendTextOf(const Scroll& scroll, std::vector<OrientedTextV
 	const float stretch = TempleScrollTexture::k_Stretch * across / down;
 	constexpr float k_Size = TempleScrollTexture::k_Size;
 	constexpr float k_Middle = k_Size * 0.5f;
-	TempleScrollTexture::LayOut(
-	    *text, static_cast<uint32_t>(scroll.position), _font, [&](std::u16string_view line, float x, float y) {
-		    if (y < -static_cast<float>(TempleScrollTexture::k_LineHeight) || y > k_Size)
-		    {
-			    return;
-		    }
-		    // The text is laid along the frame's z axis and down its y, 0.7 units in front: the shadow
-		    // a texel down and right, then the yellow
-		    AppendOrientedText(vertices, _font, frame, 2, 1, line,
-		                       {(x - k_Middle + 1.0f) * across, ((y - k_Middle) * down) + down, -0.7f}, size, stretch,
-		                       {0, 0, 0, 255});
-		    AppendOrientedText(vertices, _font, frame, 2, 1, line, {(x - k_Middle) * across, (y - k_Middle) * down, -0.7f},
-		                       size, stretch, {255, 255, 0, 255});
-	    });
+	const auto write = [&](std::u16string_view line, float x, float y, TempleScrollTexture::Ink ink) {
+		if (y < -static_cast<float>(TempleScrollTexture::k_LineHeight) || y > k_Size)
+		{
+			return;
+		}
+		// The text is laid along the frame's z axis and down its y, 0.7 units in front: the shadow a texel down and
+		// right, then the yellow, or in Creature Isle the white of the tyke's lines
+		AppendOrientedText(vertices, _font, frame, 2, 1, line,
+		                   {(x - k_Middle + 1.0f) * across, ((y - k_Middle) * down) + down, -0.7f}, size, stretch,
+		                   {0, 0, 0, 255});
+		const glm::u8vec4 colour =
+		    ink == TempleScrollTexture::Ink::Tyke ? glm::u8vec4 {255, 255, 255, 255} : glm::u8vec4 {255, 255, 0, 255};
+		AppendOrientedText(vertices, _font, frame, 2, 1, line, {(x - k_Middle) * across, (y - k_Middle) * down, -0.7f}, size,
+		                   stretch, colour);
+	};
+	TempleScrollTexture::LayOut(*text, static_cast<uint32_t>(scroll.position), _font, write);
 }
 
 TempleScrolls::Facts TempleScrolls::Facts::Mock()
@@ -719,7 +722,7 @@ TempleScrolls::Facts TempleScrolls::Facts::Mock()
 	creature.warmth = 0.1f;
 	creature.illness = 0.1f;
 	creature.tallies = {5, 12, 1, 2, 1, 8, 3};
-	creature.actionsKnown = {true, false, true, false, true};
+	creature.actions = {{2, true}, {3, false}, {4, true}, {5, false}, {6, true}};
 	creature.desires = {
 	    {"HELP_TEXT_ROOM_PERSONALITY_GREEDY", 6},        {"HELP_TEXT_ROOM_PERSONALITY_LETHARGIC", 8},
 	    {"HELP_TEXT_ROOM_PERSONALITY_COMPASSIONATE", 2}, {"HELP_TEXT_ROOM_PERSONALITY_TERRIFIED", 1},
@@ -866,13 +869,24 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 		text.Add(get("HELP_TEXT_ROOM_ACTIONS_LEARNT_SCROLL_TITLE"));
 		text.AddNewLine();
 		// What it has learnt of taking food from the fields, the totem, the village store, fishing and dancing, or how
-		// to teach it
-		for (size_t i = 0; i < creature->actionsKnown.size(); ++i)
+		// to teach it. Creature Isle tells of building first.
+		for (const auto& action : creature->actions)
 		{
-			text.Add(get(creature->actionsKnown.at(i)
-			                 ? fmt::format("HELP_TEXT_CREATURE_LESSON_LEARN_NORMAL_ACTION_{:02}", i + 2)
-			                 : fmt::format("HELP_TEXT_CREATURE_LESSON_HASNT_LEARN_NORMAL_ACTION_{:02}", i + 2)));
+			text.Add(get(action.known ? fmt::format("HELP_TEXT_CREATURE_LESSON_LEARN_NORMAL_ACTION_{:02}", action.text)
+			                          : fmt::format("HELP_TEXT_CREATURE_LESSON_HASNT_LEARN_NORMAL_ACTION_{:02}", action.text)));
 			text.AddNewLine();
+		}
+		// In Creature Isle, the same actions of the creature's first tyke follow, after the mark of the tyke's colour.
+		// The mark has no new line after it.
+		if (!creature->tykeActions.empty())
+		{
+			text.Add(TempleScrollText::k_TykeInk);
+			for (const auto& action : creature->tykeActions)
+			{
+				text.Add(get(action.known ? fmt::format("HELP_TEXT_TYKE_LESSON_LEARN_NORMAL_ACTION_{:02}", action.text)
+				                          : fmt::format("HELP_TEXT_TYKE_LESSON_HASNT_LEARN_NORMAL_ACTION_{:02}", action.text)));
+				text.AddNewLine();
+			}
 		}
 		text.End();
 		break;

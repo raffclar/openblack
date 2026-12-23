@@ -2310,6 +2310,9 @@ void ApplyCreatureBalance(InfoConstants& info);
 /// A row of the creature table of the loaded info file, with its balance row applied. The rows after the rows of the
 /// info struct come from the extra rows of the file. Nothing when the file has no such row.
 [[nodiscard]] std::optional<GCreatureInfo> CreatureInfoRow(size_t row);
+/// A row of the creature table of the loaded info file, or an extra row after the rows of the info struct. The row stays
+/// valid while the info stays loaded. Null when the file has no such row.
+[[nodiscard]] const GCreatureInfo* LoadedCreatureRow(size_t row);
 /// A row of the mobile static table of these constants, or an extra row of the loaded info file after them. In Creature
 /// Isle, the file has more rows than the info struct. Null when neither has the row.
 [[nodiscard]] const GMobileStaticInfo* MobileStaticInfoRow(const InfoConstants& constants, MobileStaticInfo row);

@@ -56,6 +56,7 @@
 #include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/HealTargets.h"
 #include "Magic/MapSpiral.h"
@@ -91,8 +92,9 @@ const GObjectInfo* magic_living::InfoOf(entt::entity entity)
 	const auto& info = Locator::infoConstants::value();
 	if (const auto* creature = registry.TryGet<const Creature>(entity))
 	{
-		const auto row = creature::InfoRow(creature->species);
-		return row < info.creature.size() ? &info.creature.at(row) : nullptr;
+		// In Creature Isle, the chicken and the crocodile have rows after the rows of the info struct
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		return info::CreatureRowIn(info, extras, creature::InfoRow(creature->species));
 	}
 	if (const auto* villager = registry.TryGet<const Villager>(entity))
 	{

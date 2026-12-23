@@ -92,6 +92,18 @@ uint32_t LearntText(size_t miracle)
 	           : 0;
 }
 
+/// The ordinary skills of the tables, and whether a creature knows each of them
+std::vector<creature_cave::Snapshot::Skill> SkillsOf(const creature_mind_tables::Tables& tables,
+                                                     const std::vector<bool>& skillsKnown)
+{
+	std::vector<creature_cave::Snapshot::Skill> skills;
+	for (size_t i = 0; i < tables.skills.size(); ++i)
+	{
+		skills.push_back({.name = tables.skills[i].name, .known = i < skillsKnown.size() && skillsKnown[i]});
+	}
+	return skills;
+}
+
 /// Another creature's own name, as its scroll shows it; nothing for one without a name or that is gone
 std::u16string NameOf(const Registry& registry, entt::entity creature)
 {
@@ -243,6 +255,7 @@ std::optional<creature_cave::Snapshot> CreatureCaveSystem::Snapshot() const
 		return std::nullopt;
 	}
 	creature_cave::Snapshot snapshot;
+	snapshot.firstScrollSkill = _scrollRules.firstSkill;
 	snapshot.name = body->name;
 	snapshot.strength = body->strength;
 	snapshot.fatness = body->fatness;
@@ -318,10 +331,13 @@ std::optional<creature_cave::Snapshot> CreatureCaveSystem::Snapshot() const
 		if (tables != nullptr)
 		{
 			const auto& knowledge = learnt.knowledge;
-			for (size_t i = 0; i < tables->skills.size(); ++i)
+			snapshot.skills = SkillsOf(*tables, knowledge.skillsKnown);
+			// In Creature Isle, the scroll also tells of the first tyke of the creature
+			const auto tyke = Locator::creatureMindSystem::value().FirstTyke(*creature);
+			const auto* tykeMind = tyke.has_value() ? registry.TryGet<const CreatureMindState>(*tyke) : nullptr;
+			if (tykeMind != nullptr && tykeMind->learnt.has_value())
 			{
-				const bool known = i < knowledge.skillsKnown.size() && knowledge.skillsKnown[i];
-				snapshot.skills.push_back({.name = tables->skills[i].name, .known = known});
+				snapshot.tykeSkills = SkillsOf(*tables, tykeMind->learnt->knowledge.skillsKnown);
 			}
 			const auto multiplier = creature_mind_tables::MiracleMultiplier(creature::InfoRow(body->species));
 			for (size_t i = 0; i < tables->miracles.size(); ++i)

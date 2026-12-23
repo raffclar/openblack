@@ -130,13 +130,12 @@ float CreatureSpellCaster::MaintainSpell(float amount)
 	{
 		return 0.0f;
 	}
-	const auto& info = Locator::infoConstants::value();
-	const auto row = creature::InfoRow(creature->species);
-	if (row >= info.creature.size())
+	const auto* speciesRow = LoadedCreatureRow(creature::InfoRow(creature->species));
+	if (speciesRow == nullptr)
 	{
 		return 0.0f;
 	}
-	const auto& species = info.creature.at(row);
+	const auto& species = *speciesRow;
 	const creature_spell_casting::Rates rates {.chantsPerEnergy = species.chantsPerEnergy,
 	                                           .energyFloor = species.spellEnergyFloor,
 	                                           .sizeFactor = species.spellSizeFactor};
@@ -145,7 +144,7 @@ float CreatureSpellCaster::MaintainSpell(float amount)
 	                                   .energy = needs->needs.energy,
 	                                   .exhaustion = needs->needs.exhaustion};
 	// Each magic type's share of the energy it costs
-	const auto* known = magic::GetKnownAboutEntry(info, _type);
+	const auto* known = magic::GetKnownAboutEntry(Locator::infoConstants::value(), _type);
 	const float share = known != nullptr ? known->energyShare : 0.0f;
 	const float paid = creature_spell_casting::MaintainSpell(body, rates, amount, share);
 	needs->needs.energy = body.energy;

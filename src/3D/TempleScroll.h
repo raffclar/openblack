@@ -37,6 +37,10 @@ public:
 	static constexpr char16_t k_Control = u'\xF900';
 	/// The character a word that can't be shown is turned into, which takes no room
 	static constexpr char16_t k_Hidden = u'\xF8FE';
+	/// In Creature Isle, a line that holds only one of these marks takes the place of a line, but it shows nothing. The
+	/// lines after it have the colour of the creature's lines or of the tyke's lines.
+	static constexpr std::u16string_view k_TykeInk = u"<TYKETEXTCOLOUR>";
+	static constexpr std::u16string_view k_CreatureInk = u"<CREATURETEXTCOLOUR>";
 
 	/// The lines are measured in the scrolls' font
 	explicit TempleScrollText(const gui::GameFont& font);
@@ -81,6 +85,8 @@ public:
 	static constexpr float k_Stretch = 1.75f;
 	/// Yellow letters over a black shadow a texel down and right
 	static constexpr uint16_t k_TextColour = 0xFFF0;
+	/// In Creature Isle, the tyke's lines have white letters
+	static constexpr uint16_t k_TykeTextColour = 0xFFFF;
 	static constexpr uint16_t k_ShadowColour = 0xF000;
 
 	/// Draws the parchment turned up by position texels, the lines of the text from the line
@@ -100,9 +106,15 @@ public:
 		float y;
 	};
 	/// The texture's lines: each line of the text from the line at position, where it goes on the texture,
-	/// centred across it, and each line that holds a picture. Gives the height of the text.
+	/// centred across it, its colour, and each line that holds a picture. Gives the height of the text.
+	/// The colour of a line: the creature's colour, until a tyke mark changes it
+	enum class Ink : uint8_t
+	{
+		Creature,
+		Tyke,
+	};
 	static uint32_t LayOut(std::u16string_view text, uint32_t position, const gui::GameFont& font,
-	                       const std::function<void(std::u16string_view line, float x, float y)>& line,
+	                       const std::function<void(std::u16string_view line, float x, float y, Ink ink)>& line,
 	                       const std::function<void(const PictureLine& picture)>& picture = {});
 	/// A position the scroll can be turned to, from its top to where its last line is at the bottom
 	[[nodiscard]] static int32_t ClampPosition(int32_t position, uint32_t textHeight);
