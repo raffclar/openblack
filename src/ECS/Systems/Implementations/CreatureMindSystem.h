@@ -68,7 +68,8 @@ public:
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
-	                            creature_spell_casting::FightGestureRule fightGestures = {}, bool sleepWalksToClearPlace = true)
+	                            creature_spell_casting::FightGestureRule fightGestures = {}, bool sleepWalksToClearPlace = true,
+	                            bool scriptedWalkIgnoresNoRoute = false, bool heldFoodFailsEatFromPile = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -77,6 +78,8 @@ public:
 	    , _handfulExtraFood(handfulExtraFood)
 	    , _fightGestures(fightGestures)
 	    , _sleepWalksToClearPlace(sleepWalksToClearPlace)
+	    , _scriptedWalkIgnoresNoRoute(scriptedWalkIgnoresNoRoute)
+	    , _heldFoodFailsEatFromPile(heldFoodFailsEatFromPile)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -279,6 +282,9 @@ private:
 	void TakeOrder(entt::entity partner, entt::entity asker, const creature_mind::Step& ordered);
 	static void SetDemobilised(entt::entity partner, bool demobilised);
 	void EndJointAction(entt::entity creature);
+	/// The plan with no steps that the creature keeps also fails (see creature_plan_actions::FailsWithNoSteps): the plan
+	/// stops with no success, and the partner of a joint action stops
+	void FailPlanWithNoSteps(entt::entity creature);
 	/// The joint action of the creature stops when it or its partner stops what it does for it
 	void KeepJointAction(entt::entity creature);
 	/// When the game removed the partner of the creature's joint action, the mind of the creature forgets the partner.
@@ -778,6 +784,10 @@ private:
 	creature_spell_casting::FightGestureRule _fightGestures;
 	/// A creature that sleeps on the spot walks to the clear place first
 	bool _sleepWalksToClearPlace;
+	/// A creature that a script controls ignores a search that finds no route on a walk to a point
+	bool _scriptedWalkIgnoresNoRoute;
+	/// An eat from a food pile with food in the hand fails, as a stop with no success
+	bool _heldFoodFailsEatFromPile;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

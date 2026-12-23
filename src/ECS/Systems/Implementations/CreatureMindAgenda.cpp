@@ -1152,7 +1152,8 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 				}
 				StepClearingWay(entity, mind);
 			}
-			else if (walkEnd.foundNoRoute && (walkToPoint || walkToObject))
+			else if (walkEnd.foundNoRoute && (walkToPoint || walkToObject) &&
+			         !creature_mind::IgnoresNoRoute(step, scripted, _scriptedWalkIgnoresNoRoute))
 			{
 				if (const auto object = step.movement.object)
 				{
@@ -1712,6 +1713,19 @@ void CreatureMindSystem::KeepForcedPlanWithNoSteps(entt::entity creature, const 
 	}
 }
 
+void CreatureMindSystem::FailPlanWithNoSteps(entt::entity creature)
+{
+	auto* mind = Locator::entitiesRegistry::value().TryGet<CreatureMindState>(creature);
+	if (mind == nullptr)
+	{
+		return;
+	}
+	// The stop with no success makes the action of the plan new, clears the forced marks and lets the plan go. The
+	// partner of a joint action also stops.
+	Abandon(creature, *mind);
+	EndJointAction(creature);
+}
+
 void CreatureMindSystem::StopForNewAgenda(entt::entity creature, CreatureMindState& mind, CreatureAnimation& body,
                                           bool stopsWalk, bool endsBody)
 {
@@ -1810,6 +1824,11 @@ bool CreatureMindSystem::ForceActivity(entt::entity creature, const ForcedActivi
 		// The action makes no steps. The creature stops, once a pose it was in has ended and an action it was playing has
 		// played out. It keeps the plan with no agenda, so the next choice must be more pressing than the plan.
 		KeepForcedPlanWithNoSteps(creature, plan, forced.forced && !forced.unforcedPriority.has_value());
+		if (creature_plan_actions::FailsWithNoSteps(creature_plan_actions::For(forced.action), situation,
+		                                            _heldFoodFailsEatFromPile))
+		{
+			FailPlanWithNoSteps(creature);
+		}
 		return creature_plan_actions::For(forced.action) != nullptr;
 	}
 	auto& [executor, agenda] = *built;

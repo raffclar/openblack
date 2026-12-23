@@ -347,7 +347,9 @@ bool Accepts(const ecs::Registry& registry, Target target, entt::entity entity, 
 	case Target::Toy:
 		return !heldByOther && ToyOf(registry, entity).has_value() && hands != nullptr && hands->CanPickUp(self, entity);
 	case Target::ToyBall:
-		return !heldByOther && ToyOf(registry, entity) == creature_object_actions::Toy::Ball;
+		// The hands know a toy ball by the rule of the game
+		return !heldByOther &&
+		       (hands != nullptr ? hands->IsToyBall(entity) : ToyOf(registry, entity) == creature_object_actions::Toy::Ball);
 	case Target::Destroyable:
 		return hands != nullptr && hands->CanDestroy(entity);
 	case Target::Tree:
@@ -1253,6 +1255,10 @@ bool CreatureMindSystem::Adopt(entt::entity creature, CreatureMindState& mind, c
 		}
 		StopForUnbuiltPlan(creature);
 		mind.planner.current = chosen;
+		if (creature_plan_actions::FailsWithNoSteps(creature_plan_actions::For(info.name), situated, _heldFoodFailsEatFromPile))
+		{
+			FailPlanWithNoSteps(creature);
+		}
 		return false;
 	}
 	auto& [executor, agenda] = *built;

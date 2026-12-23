@@ -1865,3 +1865,9 @@ bool creature_plan_actions::CanPooBy(bool alive, bool fieldOrFishFarm, float hei
 {
 	return !alive && !fieldOrFishFarm && height > k_PooedOnTallerThan;
 }
+
+bool creature_plan_actions::FailsWithNoSteps(const Executor* executor, const Situation& situation,
+                                             bool heldFoodFailsEatFromPile)
+{
+	return heldFoodFailsEatFromPile && executor != nullptr && executor->build == Build::EatFromPile && situation.holdingEatable;
+}

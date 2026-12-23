@@ -392,3 +392,21 @@ TEST(CreatureNoRoute, TheStepsThatWalkToAPointFail)
 	EXPECT_FALSE(FailsWithNoRoute({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::TurnToFace}}));
 	EXPECT_FALSE(FailsWithNoRoute({.kind = Step::Kind::Wait}));
 }
+
+// In Creature Isle, a creature that a script controls ignores a search that finds no route on a walk to a point
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureNoRoute, InCreatureIsleAScriptedWalkToAPointIgnoresNoRoute)
+{
+	using creature_mind::IgnoresNoRoute;
+	const bool base = creature_mind::ScriptedWalkIgnoresNoRoute(edition::Edition::Base);
+	const bool isle = creature_mind::ScriptedWalkIgnoresNoRoute(edition::Edition::CreatureIsle);
+	const Step toPoint {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToPoint}};
+	const Step nearby {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::Nearby}};
+	EXPECT_FALSE(IgnoresNoRoute(toPoint, true, base));
+	EXPECT_TRUE(IgnoresNoRoute(toPoint, true, isle));
+	EXPECT_TRUE(IgnoresNoRoute(nearby, true, isle));
+	// With no script control, or on another walk, the creature gives up as in the base game
+	EXPECT_FALSE(IgnoresNoRoute(toPoint, false, isle));
+	EXPECT_FALSE(IgnoresNoRoute({.kind = Step::Kind::FollowHand}, true, isle));
+	EXPECT_FALSE(IgnoresNoRoute({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToObject}}, true, isle));
+}

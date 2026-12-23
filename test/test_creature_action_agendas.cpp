@@ -719,6 +719,24 @@ TEST(CreatureActionAgendas, EatingFromAPileTakesAHandfulFromIt)
 	EXPECT_FALSE(plan_actions::Agenda(*eat, 9, {50.0f, 60.0f}, holding, NeverFirst).has_value());
 }
 
+// In Creature Isle, the eat from a pile with food in the hand also fails, as a stop with no success. The base game
+// fails nothing.
+TEST(CreatureActionAgendas, InCreatureIsleEatingFromAPileWithFoodInTheHandFails)
+{
+	const auto* eat = plan_actions::For("EatFromFoodPile");
+	ASSERT_NE(eat, nullptr);
+	const bool base = plan_actions::HeldFoodFailsEatFromPile(edition::Edition::Base);
+	const bool isle = plan_actions::HeldFoodFailsEatFromPile(edition::Edition::CreatureIsle);
+	plan_actions::Situation holding {};
+	holding.holdingEatable = true;
+	EXPECT_FALSE(plan_actions::FailsWithNoSteps(eat, holding, base));
+	EXPECT_TRUE(plan_actions::FailsWithNoSteps(eat, holding, isle));
+	// With nothing in the hand, or for another action, nothing fails
+	EXPECT_FALSE(plan_actions::FailsWithNoSteps(eat, {}, isle));
+	EXPECT_FALSE(plan_actions::FailsWithNoSteps(plan_actions::For("ExamineByLooking"), holding, isle));
+	EXPECT_FALSE(plan_actions::FailsWithNoSteps(nullptr, holding, isle));
+}
+
 // Throwing a ball at something throws a toy it can pick up; kicking one about is only done to a ball
 TEST(CreatureActionAgendas, BallGamesArePlayedWithToys)
 {

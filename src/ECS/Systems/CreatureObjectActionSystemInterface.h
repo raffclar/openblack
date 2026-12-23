@@ -202,6 +202,9 @@ public:
 	[[nodiscard]] virtual bool CanStompOn(entt::entity /*creature*/, entt::entity /*target*/) const { return false; }
 	/// Whether a creature can kick a thing, by the kind of the thing and how heavy it is for the creature
 	[[nodiscard]] virtual bool CanKick(entt::entity /*creature*/, entt::entity /*target*/) const { return false; }
+	/// Whether a creature counts a thing as a toy ball, which it kicks about for fun: the football, or a static toy ball by
+	/// the rule of the game
+	[[nodiscard]] virtual bool IsToyBall(entt::entity /*thing*/) const { return false; }
 	/// How far a creature's hand gets at its furthest stretch when picking up, measured straight, from where the hand
 	/// takes hold in its reaching animations; none when its species has nothing to reach with or isn't posed yet
 	[[nodiscard]] virtual std::optional<float> PickUpStraightReach(entt::entity /*creature*/) const { return std::nullopt; }
