@@ -43,6 +43,7 @@
 #include "Common/RandomNumberManagerProduction.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureMeals.h"
+#include "Creature/CreatureSpellCasting.h"
 #if defined(OPENBLACK_SENTRY) && defined(__EMSCRIPTEN__)
 #include "Common/BrowserErrorReports.h"
 #elif defined(OPENBLACK_SENTRY)
@@ -890,12 +891,14 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	                                             animals::script_play::NeedsRuleOf(animalEdition));
 	Locator::snowSystem::emplace<SnowSystem>();
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
-	// Creature Isle has its own agenda for the help to build a house, and for the actions that plan a building
+	// Creature Isle has its own agenda for the help to build a house, its own rule for the actions that plan a building,
+	// and its own rule for the fight miracles that the hand waits for
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
-	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition));
+	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition),
+	    creature_spell_casting::FightGestureRuleOf(mindEdition));
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();

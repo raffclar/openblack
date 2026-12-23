@@ -157,6 +157,9 @@ public:
 	{
 		PlayerDid(deed, point, object, player);
 	}
+	/// Whether the hand waits for the gesture of a fight miracle that the creature knows. In Creature Isle, the creature
+	/// must also have seen the miracle all but one of the times that it needs.
+	[[nodiscard]] virtual bool WaitsForFightMiracle(entt::entity /*creature*/, MagicType /*type*/) { return true; }
 	/// The game's tables the minds use, once the game's data is loaded
 	[[nodiscard]] virtual const creature_mind_tables::Tables* GetTables() = 0;
 	/// Whether the plan that a creature carries out passes the game's test of a valid plan
