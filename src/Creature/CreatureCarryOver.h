@@ -45,6 +45,8 @@ struct KeptFiles
 {
 	std::filesystem::path mind;
 	std::filesystem::path physique;
+	/// In Creature Isle, the mind of the first tyke of the creature, under the profile's name after a "T"
+	std::filesystem::path tyke;
 };
 [[nodiscard]] KeptFiles KeptFilesIn(const std::filesystem::path& folder, std::string_view profileFile);
 

@@ -77,6 +77,8 @@ private:
 	/// The creature kept goes to its files on the thread of the writer. The system reads the files when it kept no
 	/// creature since the game started.
 	void Write(std::shared_ptr<const creaturemind::MindFileData> mind, creaturemind::PhysiqueFileData physique) const;
+	/// In Creature Isle, writes the mind of a tyke of the player's creature to the tyke file of the player
+	void WriteTyke(entt::entity tyke) const;
 	void ReadIfNoneKept();
 	/// The player's creatures that have lived another 600 turns are written to the player's files
 	void SaveAsTheyLive();
