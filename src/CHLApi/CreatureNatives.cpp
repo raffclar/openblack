@@ -892,9 +892,9 @@ void SetCreatureDistanceFromHome() // Creature Isle 464 SET_CREATURE_DISTANCE_FR
 
 namespace
 {
-/// In Creature Isle, makes a creature the tyke of another creature, its master. The tyke copies the lessons of the master
-/// only when the script sets the master. A young creature that has the knowledge of the old tyke keeps its own lessons.
-void MakeTykeOf(entt::entity tyke, entt::entity master, bool learnFromMaster)
+/// In Creature Isle, makes a creature the tyke of another creature, its master. The tyke copies the lessons of the master.
+/// A young creature that takes the mind of the old tyke also copies these lessons, after it takes that mind.
+void MakeTykeOf(entt::entity tyke, entt::entity master)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	// The tyke follows its master, with no limit on the distance from its home, and it goes to the stage of a tyke
@@ -911,10 +911,7 @@ void MakeTykeOf(entt::entity tyke, entt::entity master, bool learnFromMaster)
 	{
 		auto& minds = Locator::creatureMindSystem::value();
 		minds.MoveToStage(tyke, script::isle_marks::k_TykeStage);
-		if (learnFromMaster)
-		{
-			minds.LearnFromMaster(tyke, master);
-		}
+		minds.LearnFromMaster(tyke, master);
 	}
 }
 } // namespace
@@ -939,7 +936,7 @@ void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
 		ScriptMessage("Master Thing should be valid!");
 		return;
 	}
-	MakeTykeOf(tyke, master, true);
+	MakeTykeOf(tyke, master);
 }
 
 void CreatureCreateYoungWithKnowledge() // Creature Isle 514 CREATURE_CREATE_YOUNG_WITH_KNOWLEDGE
@@ -987,7 +984,7 @@ void CreatureCreateYoungWithKnowledge() // Creature Isle 514 CREATURE_CREATE_YOU
 	}
 	ecs::creature_body_file::Apply(registry, young, ecs::creature_body_file::Capture(registry, oldTyke));
 	registry.Get<ecs::components::Creature>(young).name = registry.Get<const ecs::components::Creature>(oldTyke).name;
-	MakeTykeOf(young, master, false);
+	MakeTykeOf(young, master);
 	if (Locator::helpTextSystem::has_value())
 	{
 		registry.Get<ecs::components::Creature>(oldTyke).name =
