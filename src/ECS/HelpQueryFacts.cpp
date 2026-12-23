@@ -293,13 +293,12 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing, const help_numbers::Num
 		{
 			return {.first = help_query::k_OwnTykeText, .last = help_query::k_OwnTykeText};
 		}
-		const auto row = creature::InfoRow(creature->species);
-		if (row >= info.creature.size())
+		const auto* species = LoadedCreatureRow(creature::InfoRow(creature->species));
+		if (species == nullptr)
 		{
 			return k_None;
 		}
-		return help_query::CreatureTexts(TextsOfRow(info.creature.at(row)), info.creature.at(row).row,
-		                                 IsLocalPlayers(creature->owner), numbers);
+		return help_query::CreatureTexts(TextsOfRow(*species), species->row, IsLocalPlayers(creature->owner), numbers);
 	}
 	if (const auto* pot = registry.TryGet<const Pot>(thing))
 	{

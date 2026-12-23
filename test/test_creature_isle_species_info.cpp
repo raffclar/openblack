@@ -110,3 +110,20 @@ TEST_F(CreatureIsleSpeciesInfo, TheBaseGameHasNoRowForTheChicken)
 	EXPECT_EQ(systems::magic_living::InfoOf(CreatureOf(CreatureType::Chicken)), nullptr);
 	EXPECT_NE(systems::magic_living::InfoOf(CreatureOf(CreatureType::Cow)), nullptr);
 }
+
+TEST_F(CreatureIsleSpeciesInfo, TheLoadedCreatureTableHasTheRowsOfTheChickenAndTheCrocodile)
+{
+	Load(edition::Edition::CreatureIsle);
+	const auto* chicken = LoadedCreatureRow(k_FirstExtraRow);
+	ASSERT_NE(chicken, nullptr);
+	EXPECT_EQ(chicken->combustionTemperature, 200.0f);
+	EXPECT_NE(LoadedCreatureRow(k_FirstExtraRow + 1), nullptr);
+	EXPECT_EQ(LoadedCreatureRow(k_FirstExtraRow + 2), nullptr);
+}
+
+TEST_F(CreatureIsleSpeciesInfo, TheLoadedCreatureTableOfTheBaseGameEndsAfterItsRows)
+{
+	Load(edition::Edition::Base);
+	EXPECT_EQ(LoadedCreatureRow(0), &Locator::infoConstants::value().creature.at(0));
+	EXPECT_EQ(LoadedCreatureRow(k_FirstExtraRow), nullptr);
+}

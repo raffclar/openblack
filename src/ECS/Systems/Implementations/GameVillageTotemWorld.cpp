@@ -69,10 +69,10 @@ entt::id_type GameVillageTotemWorld::IconMeshFor(PlayerNames player) const
 	if (const auto creature = PrimaryCreature(player); creature.has_value())
 	{
 		const auto* body = registry.TryGet<const Creature>(*creature);
-		const auto& info = Locator::infoConstants::value();
-		if (body != nullptr && creature::InfoRow(body->species) < info.creature.size())
+		const auto* species = body != nullptr ? LoadedCreatureRow(creature::InfoRow(body->species)) : nullptr;
+		if (species != nullptr)
 		{
-			creatureIcon = info.creature.at(creature::InfoRow(body->species)).totemIcon;
+			creatureIcon = species->totemIcon;
 		}
 	}
 	const auto icon = village_totem::IconMesh(creatureIcon);

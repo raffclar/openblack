@@ -296,12 +296,12 @@ bool CanPayFor(entt::entity creature, MagicType type)
 	const auto& registry = Entities();
 	const auto* body = registry.TryGet<const Creature>(creature);
 	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
-	const auto& info = Locator::infoConstants::value();
-	if (body == nullptr || needs == nullptr || creature::InfoRow(body->species) >= info.creature.size())
+	const auto* speciesRow = body != nullptr ? LoadedCreatureRow(creature::InfoRow(body->species)) : nullptr;
+	if (needs == nullptr || speciesRow == nullptr)
 	{
 		return false;
 	}
-	const auto& species = info.creature.at(creature::InfoRow(body->species));
+	const auto& species = *speciesRow;
 	return creature_spell_casting::CanCast({.size = ShownSize(*body),
 	                                        .strength = body->strength,
 	                                        .energy = needs->needs.energy,
@@ -309,7 +309,7 @@ bool CanPayFor(entt::entity creature, MagicType type)
 	                                       {.chantsPerEnergy = species.chantsPerEnergy,
 	                                        .energyFloor = species.spellEnergyFloor,
 	                                        .sizeFactor = species.spellSizeFactor},
-	                                       magic::GetMagicEffectInfo(info, type).costToCreate);
+	                                       magic::GetMagicEffectInfo(Locator::infoConstants::value(), type).costToCreate);
 }
 
 /// A move of a cast goes on at the speed that the creature got last, unless the move asks for the run speed
@@ -652,13 +652,11 @@ void CreatureMindSystem::FrustrateAfterCast(entt::entity creature, [[maybe_unuse
 	const auto* body = registry.TryGet<const Creature>(creature);
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} couldn't cast miracle {}", entt::to_integral(creature),
 	                    static_cast<uint32_t>(type));
-	const auto& info = Locator::infoConstants::value();
 	// Frustrated, it wants food above all
-	if (mind != nullptr && body != nullptr && mind->desires.has_value() &&
-	    creature::InfoRow(body->species) < info.creature.size())
+	const auto* species = body != nullptr ? LoadedCreatureRow(creature::InfoRow(body->species)) : nullptr;
+	if (mind != nullptr && species != nullptr && mind->desires.has_value())
 	{
-		creature_spell_mind::MakeFullyDominantOverOthers(*mind->desires, Desire::Hunger,
-		                                                 info.creature.at(creature::InfoRow(body->species)).desireFloor);
+		creature_spell_mind::MakeFullyDominantOverOthers(*mind->desires, Desire::Hunger, species->desireFloor);
 	}
 }
 

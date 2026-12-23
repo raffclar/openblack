@@ -252,18 +252,16 @@ void AlignmentSystem::CreatureTurn(entt::entity entity)
 	{
 		return;
 	}
-	const auto row = creature::InfoRow(creature->species);
-	if (row < info.creature.size())
+	if (const auto* species = LoadedCreatureRow(creature::InfoRow(creature->species)); species != nullptr)
 	{
 		// The plan that the creature does adds its change before the turn moves the alignment
-		const auto& species = info.creature.at(row);
-		const float change = creature_deed_alignment::TurnChange(DeedOf(registry, entity, info), species.alignmentChangeScale,
+		const float change = creature_deed_alignment::TurnChange(DeedOf(registry, entity, info), species->alignmentChangeScale,
 		                                                         creature->alignment);
 		// The history of its owner keeps the change of the creature too
 		AddToHistory(creature->owner, AlignmentCause::Creature, change);
 		creature->pendingAlignment += change;
 		creature->alignment =
-		    magic::StepPendingAlignment(creature->alignment, creature->pendingAlignment, species.alignmentChangePerTurn);
+		    magic::StepPendingAlignment(creature->alignment, creature->pendingAlignment, species->alignmentChangePerTurn);
 	}
 }
 

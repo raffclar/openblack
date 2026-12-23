@@ -260,15 +260,21 @@ size_t openblack::CreatureSpeciesCount()
 	return Locator::infoConstants::value().creature.size() + extra;
 }
 
-std::optional<GCreatureInfo> openblack::CreatureInfoRow(size_t row)
+const GCreatureInfo* openblack::LoadedCreatureRow(size_t row)
 {
 	if (!Locator::infoConstants::has_value())
 	{
-		return std::nullopt;
+		return nullptr;
 	}
-	// The extra rows keep the values of their balance rows, as the rows of the info struct do
+	// In Creature Isle, the chicken and the crocodile have rows after the rows of the info struct
 	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
-	const auto* creature = info::CreatureRowIn(Locator::infoConstants::value(), extras, row);
+	return info::CreatureRowIn(Locator::infoConstants::value(), extras, row);
+}
+
+std::optional<GCreatureInfo> openblack::CreatureInfoRow(size_t row)
+{
+	// The extra rows keep the values of their balance rows, as the rows of the info struct do
+	const auto* creature = LoadedCreatureRow(row);
 	return creature != nullptr ? std::optional(*creature) : std::nullopt;
 }
 
