@@ -79,6 +79,8 @@ private:
 	/// The names of the profiles of the other game that the player did not play in this game. This game does not keep
 	/// them in its own file.
 	std::vector<std::string> _notPlayed;
+	/// The names of the profiles of the game that this game takes profiles from
+	std::vector<std::string> _otherNames;
 	/// When the game started, by the system clock in seconds
 	int64_t _gameStarted {0};
 };

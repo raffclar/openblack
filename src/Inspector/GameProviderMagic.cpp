@@ -12,10 +12,12 @@
 #include <string>
 #include <utility>
 
+#include "Common/DebugMagicWeatherActs.h"
 #include "Debug/TempleVillagersSurvey.h"
 #include "Debug/TownMiracles.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Town.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
@@ -28,9 +30,12 @@
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TornadoSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
+#include "Editor/EditorEntities.h"
 #include "GameProviderShared.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
+#include "Magic/SpellRules.h"
+#include "Particles/ParticleSpellLink.h"
 #include "Sound/GameMusic.h"
 #include "WorldProviders.h"
 
@@ -40,6 +45,133 @@ using namespace openblack::ecs::components;
 using namespace openblack::inspector::game_providers;
 
 // Miracles, fire and what reacts to them
+
+namespace
+{
+
+/// The magic type that a request names, by number or by its info name
+std::optional<MagicType> MagicParam(const Json& params)
+{
+	const auto magic = params.find("magic");
+	if (magic == params.end())
+	{
+		return std::nullopt;
+	}
+	if (magic->is_number_integer())
+	{
+		return static_cast<MagicType>(magic->get<int>());
+	}
+	if (magic->is_string() && Locator::infoConstants::has_value())
+	{
+		return magic::FindMagicTypeByName(Locator::infoConstants::value(), magic->get<std::string>());
+	}
+	return std::nullopt;
+}
+
+/// The cast of the first seed of the miracle at the plain strength, with the radius of the normal cost
+magic::SpellCastData PlainCast(const InfoConstants& info, MagicType type)
+{
+	const auto seed = magic::FindFirstSpellSeedForMagicType(info, type).value_or(SpellSeedType::None);
+	float size = 1.0f;
+	if (const auto* radius = magic::GetMagicInfoAs<GMagicRadiusSpellInfo>(info, type))
+	{
+		size = radius->radiusForNormalCost;
+	}
+	return magic::SeedCastData(info, type, seed, 1.0f, size);
+}
+
+/// A miracle cast by a player at a point on the land or on a thing, as the hand casts it. The test of the hand comes
+/// first: a cast that the hand cannot make does not start, unless the request asks to skip the test.
+QueryResult CastMiracle(const QueryContext& context)
+{
+	if (!Locator::magicSystem::has_value() || !Locator::infoConstants::has_value() || Registry() == nullptr)
+	{
+		return QueryResult::Error("no land is loaded");
+	}
+	const auto& params = context.params;
+	const auto type = MagicParam(params);
+	if (!type.has_value())
+	{
+		return QueryResult::Error("give magic as a magic type number or an info name");
+	}
+	const auto target = params.contains("id") ? EntityParam(params) : std::nullopt;
+	if (params.contains("id") && !target.has_value())
+	{
+		return QueryResult::Error("no entity with that id");
+	}
+	auto point = PositionParam(params);
+	if (target.has_value())
+	{
+		if (const auto* transform = Registry()->TryGet<const Transform>(*target); transform != nullptr)
+		{
+			point = transform->position;
+		}
+	}
+	if (!point.has_value())
+	{
+		return QueryResult::Error("give a position or the id of a thing to cast on");
+	}
+	// The miracle goes on the land under the point
+	point->y = editor::LandHeight({point->x, point->z});
+	const auto player = PlayerParam(params);
+	const auto test = params.find("test");
+	const bool tested = test == params.end() || !test->is_boolean() || test->get<bool>();
+	auto& magic = Locator::magicSystem::value();
+	const auto place = map_coords::FromMetres({point->x, point->z});
+	const bool canCast = magic.CanCastAt(*type, player, *point);
+	const bool kindRule = magic.MeetsKindRule(*type, place, target.has_value());
+	Json answer = {{"can_cast", canCast}, {"meets_kind_rule", kindRule}, {"position", Point(*point)}};
+	if (tested && !canCast)
+	{
+		answer["spell"] = nullptr;
+		return QueryResult::Value(std::move(answer));
+	}
+	const auto& info = Locator::infoConstants::value();
+	const particles::ProcessInfo process {.handPosition = *point + glm::vec3(0.0f, 20.0f, 0.0f),
+	                                      .cameraForward = glm::vec3(0.0f, -1.0f, 0.0f),
+	                                      .direction = glm::vec3(0.0f, -debug_acts::k_CastDownSpeed, 0.0f)};
+	const auto spell = target.has_value() ? magic.CastOnObject(*type, player, *target, PlainCast(info, *type), process)
+	                                      : magic.CastAtPoint(*type, player, *point, PlainCast(info, *type), process);
+	answer["spell"] = spell == entt::null ? Json(nullptr) : Id(spell);
+	return QueryResult::Value(std::move(answer));
+}
+
+/// A thing catches fire: at its combustion temperature and a share more, or at an exact temperature
+QueryResult LightFire(const QueryContext& context)
+{
+	if (!Locator::fireSystem::has_value() || Registry() == nullptr)
+	{
+		return QueryResult::Error("no land is loaded");
+	}
+	const auto object = EntityParam(context.params);
+	if (!object.has_value())
+	{
+		return QueryResult::Error("give the id of a thing");
+	}
+	auto& fires = Locator::fireSystem::value();
+	const auto& params = context.params;
+	if (const auto temperature = params.find("temperature"); temperature != params.end() && temperature->is_number())
+	{
+		fires.SetTemperature(*object, temperature->get<float>(), entt::null);
+	}
+	else
+	{
+		const auto speed = params.find("speed");
+		fires.SetOnFire(*object, speed != params.end() && speed->is_number() ? speed->get<float>() : 0.0f);
+	}
+	Json answer = {{"id", Id(*object)}, {"temperature", fires.GetTemperature(*object)}, {"on_fire", fires.IsOnFire(*object)}};
+	for (const auto& fire : fires.GetFires())
+	{
+		if (fire.object == *object)
+		{
+			answer["combustion"] = fire.combustion;
+			answer["life"] = fire.life;
+		}
+	}
+	return QueryResult::Value(std::move(answer));
+}
+
+} // namespace
 
 namespace openblack::inspector::game_providers
 {
@@ -86,18 +218,7 @@ std::unique_ptr<ProviderInterface> MagicProvider()
 			return QueryResult::Error("give a town's id (town.list)");
 		}
 		const auto& params = context.params;
-		std::optional<MagicType> type;
-		if (const auto magic = params.find("magic"); magic != params.end())
-		{
-			if (magic->is_number_integer())
-			{
-				type = static_cast<MagicType>(magic->get<int>());
-			}
-			else if (magic->is_string() && Locator::infoConstants::has_value())
-			{
-				type = magic::FindMagicTypeByName(Locator::infoConstants::value(), magic->get<std::string>());
-			}
-		}
+		const auto type = MagicParam(params);
 		if (!type.has_value())
 		{
 			return QueryResult::Error("give magic as a magic type number or an info name");
@@ -135,6 +256,37 @@ std::unique_ptr<ProviderInterface> MagicProvider()
 		     {"no_site",
 		      outcome.noSite.has_value() ? Json(std::string(town_miracle_tool::Describe(*outcome.noSite))) : Json(nullptr)}});
 	});
+	auto cast = Query(
+	    "cast",
+	    "Debug only: a player casts a miracle at a point or on a thing, as the hand casts it. The hand's test comes first: "
+	    "can_cast is the whole test, meets_kind_rule the test of the miracle's kind with no influence.",
+	    {{.name = "magic",
+	      .type = "integer|string",
+	      .description = "The magic type, by number or by its info name",
+	      .required = true},
+	     {.name = "position", .type = "point", .description = "[x, z] or [x, y, z]: where to cast", .required = false},
+	     {.name = "id", .type = "integer", .description = "A thing to cast on, in place of a position", .required = false},
+	     {.name = "player", .type = "integer", .description = "The player's number, 0 by default", .required = false},
+	     {.name = "test",
+	      .type = "boolean",
+	      .description = "Cast only when the hand could cast there (default true)",
+	      .required = false}});
+	cast.writes = true;
+	provider->Add(std::move(cast), CastMiracle);
+	auto light = Query("light_fire",
+	                   "Debug only: a thing catches fire, at its combustion temperature and a share more, or at an exact "
+	                   "temperature. A temperature under the combustion temperature makes a fire that does not burn.",
+	                   {IdParameter("The thing"),
+	                    {.name = "speed",
+	                     .type = "number",
+	                     .description = "The share of twice the combustion temperature to add (default 0)",
+	                     .required = false},
+	                    {.name = "temperature",
+	                     .type = "number",
+	                     .description = "An exact temperature, in place of the speed",
+	                     .required = false}});
+	light.writes = true;
+	provider->Add(std::move(light), LightFire);
 	provider->Add(
 	    Query("state", "The hand's miracle, the spells and dispensers there are, and the other miracles' "
 	                   "systems: shields, tornadoes, explosions, the camera shakes and the piles of roots"),

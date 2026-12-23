@@ -97,15 +97,19 @@
 #include "ECS/Components/Ball.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/CreatureCannotDrop.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/CreaturePartner.h"
+#include "ECS/Components/CreatureRightHandOnly.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DeadTree.h"
+#include "ECS/Components/DistanceFromHome.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
@@ -113,8 +117,10 @@
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/Forest.h"
 #include "ECS/Components/HandGrab.h"
+#include "ECS/Components/Indestructible.h"
 #include "ECS/Components/LandForest.h"
 #include "ECS/Components/LearningMarker.h"
+#include "ECS/Components/LessonSwitches.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingReaction.h"
 #include "ECS/Components/MagicFireBall.h"
@@ -126,6 +132,7 @@
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
+#include "ECS/Components/RouteIgnoresThings.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Spell.h"
@@ -137,6 +144,7 @@
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
@@ -146,6 +154,7 @@
 #include "ECS/CreatureCarried.h"
 #include "ECS/CreatureExplorationLand.h"
 #include "ECS/CreatureHome.h"
+#include "ECS/CreatureMindLimitsRule.h"
 #include "ECS/CreatureNaming.h"
 #include "ECS/CreatureOwnValueRule.h"
 #include "ECS/FixedKinds.h"
@@ -204,6 +213,131 @@ constexpr std::string_view k_CurseScript = "CreatureCurse";
 size_t LeashWordOf(LeashType type)
 {
 	return static_cast<size_t>(type);
+}
+
+/// In Creature Isle, the values of the live creature that a mind file of version 50 keeps
+creature_mind_model::IsleMindValues IsleValuesOf(const ecs::Registry& registry, entt::entity creature)
+{
+	creature_mind_model::IsleMindValues values;
+	if (const auto* lessons = registry.TryGet<const LessonSwitches>(creature); lessons != nullptr)
+	{
+		values.lessonsOpen = lessons->open;
+	}
+	values.tyke = registry.AllOf<Tyke>(creature);
+	if (const auto* record = registry.TryGet<const TykeLinkRecord>(creature); record != nullptr)
+	{
+		values.masterPlace = record->masterPlace;
+		values.follow = record->follow;
+	}
+	// The follow of a link that continues is the follow now
+	if (const auto* link = registry.TryGet<const TykeMaster>(creature); link != nullptr)
+	{
+		values.follow = link->follow;
+	}
+	if (const auto* home = registry.TryGet<const DistanceFromHome>(creature); home != nullptr)
+	{
+		values.homeDistance = home->distance;
+	}
+	values.antiSpell = registry.AllOf<CreatureAntiSpell>(creature);
+	values.fast = registry.AllOf<CreatureFast>(creature);
+	values.navigation = !registry.AllOf<RouteIgnoresThings>(creature);
+	values.canDrop = !registry.AllOf<CreatureCannotDrop>(creature);
+	values.dumb = registry.AllOf<DumbCreature>(creature);
+	values.rightHandOnly = registry.AllOf<CreatureRightHandOnly>(creature);
+	if (const auto* needs = registry.TryGet<const CreatureNeeds>(creature); needs != nullptr)
+	{
+		values.life = needs->needs.life;
+	}
+	return values;
+}
+
+/// Gives the component to the creature, or takes it away
+template <typename Component>
+void Mark(ecs::Registry& registry, entt::entity creature, bool on)
+{
+	if (on)
+	{
+		registry.AssignOrReplace<Component>(creature);
+	}
+	else
+	{
+		registry.Remove<Component>(creature);
+	}
+}
+
+/// In Creature Isle, the creature takes the link values of the mind file. The file does not link the creature to a
+/// master, and a link that the creature has stays.
+void TakeLinkValues(ecs::Registry& registry, entt::entity creature, const creaturemind::MindFileData& file)
+{
+	const auto values = creature_mind_model::IsleLinkOf(file);
+	// A creature with no record keeps none for the values of a new creature
+	const TykeLinkRecord fresh;
+	auto* record = registry.TryGet<TykeLinkRecord>(creature);
+	if (record == nullptr && (values.masterPlace.value_or(fresh.masterPlace) != fresh.masterPlace ||
+	                          values.follow.value_or(fresh.follow) != fresh.follow))
+	{
+		record = &registry.Assign<TykeLinkRecord>(creature);
+	}
+	if (values.tyke.has_value())
+	{
+		Mark<Tyke>(registry, creature, *values.tyke);
+	}
+	if (record != nullptr)
+	{
+		record->masterPlace = values.masterPlace.value_or(record->masterPlace);
+		record->follow = values.follow.value_or(record->follow);
+	}
+	if (auto* link = registry.TryGet<TykeMaster>(creature); link != nullptr && values.follow.has_value())
+	{
+		link->follow = *values.follow;
+	}
+	// A creature with no distance from its home writes 0
+	if (values.homeDistance.has_value() && (registry.AllOf<DistanceFromHome>(creature) || *values.homeDistance != 0.0f))
+	{
+		registry.AssignOrReplace<DistanceFromHome>(creature, *values.homeDistance);
+	}
+}
+
+/// In Creature Isle, the creature takes the values that a mind file of a later version than 33 keeps. A value that the
+/// file does not have does not change. The file does not change whether the Anti-Spell or the Fast miracle is on the
+/// creature.
+void TakeIsleValues(ecs::Registry& registry, entt::entity creature, const creaturemind::MindFileData& file)
+{
+	// The third number of each action sighting is the lesson switch of the skill
+	if (std::ranges::any_of(file.actionsSeen, [](const auto& seen) { return seen.third.has_value(); }))
+	{
+		auto open = creature_watching::k_AllLessonsOpen;
+		for (size_t i = 0; i < std::min(open.size(), file.actionsSeen.size()); ++i)
+		{
+			open.at(i) = file.actionsSeen[i].third.value_or(1) != 0;
+		}
+		registry.AssignOrReplace<LessonSwitches>(creature, open);
+	}
+	if (file.navigation.has_value())
+	{
+		Mark<RouteIgnoresThings>(registry, creature, *file.navigation == 0);
+	}
+	if (file.canDrop.has_value())
+	{
+		Mark<CreatureCannotDrop>(registry, creature, *file.canDrop == 0);
+	}
+	if (file.unknown6.has_value())
+	{
+		Mark<DumbCreature>(registry, creature, *file.unknown6 != 0);
+	}
+	if (file.rightHandOnly.has_value())
+	{
+		Mark<CreatureRightHandOnly>(registry, creature, *file.rightHandOnly != 0);
+	}
+	TakeLinkValues(registry, creature, file);
+	// The life of the file is set as a script sets it
+	auto* needs = registry.TryGet<CreatureNeeds>(creature);
+	if (file.unknown9.has_value() && needs != nullptr &&
+	    script::property_rules::CanSetLife(*file.unknown9, ecs::world_objects::HeldDuringCutscene(creature),
+	                                       registry.AllOf<Indestructible>(creature)))
+	{
+		needs->needs.life = *file.unknown9;
+	}
 }
 } // namespace
 
@@ -424,6 +558,7 @@ void CreatureMindSystem::ApplyLoaded(entt::entity creature, CreatureMindState& m
 			fights.SetFightHealth(creature, *file.fightHealth);
 		}
 	}
+	TakeIsleValues(registry, creature, file);
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} took up a mind file: version {}, stage {}",
 	                   entt::to_integral(creature), file.version, mind.developmentPhase);
 }
@@ -626,6 +761,11 @@ std::optional<creaturemind::MindFileData> CreatureMindSystem::SaveMind(entt::ent
 		}
 	}
 	creature_mind_model::SetSavedBy(file, ownerFile, profile);
+	// Creature Isle writes version 50, which also keeps the new values of the creature
+	if (ecs::CreatureMindLimits().newestVersion >= creaturemind::k_IsleVersion)
+	{
+		creature_mind_model::ToIsleFile(file, IsleValuesOf(registry, creature));
+	}
 	return file;
 }
 

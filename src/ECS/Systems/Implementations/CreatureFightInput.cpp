@@ -45,6 +45,7 @@
 #include "ECS/PosedModel.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
+#include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/FightTranscriptNote.h"
 #include "ECS/Systems/GestureSystemInterface.h"
@@ -155,6 +156,12 @@ std::vector<MagicType> KnownFightMagic(const ecs::Registry& registry, entt::enti
 	for (const auto& miracle :
 	     magic::KnownFightMiracles(Locator::infoConstants::value(), mind->learnt->knowledge.miraclesKnown))
 	{
+		// In Creature Isle, the hand waits only for the fight miracles that the creature has seen often enough
+		if (Locator::creatureMindSystem::has_value() &&
+		    !Locator::creatureMindSystem::value().WaitsForFightMiracle(creature, miracle.magic))
+		{
+			continue;
+		}
 		known.push_back(miracle.magic);
 	}
 	return known;

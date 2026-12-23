@@ -476,6 +476,7 @@ constexpr FileLayout k_BaseLayout {.name = "GInfo of version 1.0 or 1.2",
                                    .marbleMobileStatics = std::nullopt,
                                    .creaturePickUpMobileStatics = {},
                                    .scriptedCreatureTakesLockedLiving = false,
+                                   .creatureAlwaysPicksUpMobileObjects = std::nullopt,
                                    .highlightKinds = {},
                                    .signsAndScoreboardsMadeOnLand = false};
 
@@ -516,6 +517,8 @@ const FileLayout& LayoutOf(edition::Edition edition) noexcept
 		                                      .marbleMobileStatics = RowRun {.first = 61, .last = 72},
 		                                      .creaturePickUpMobileStatics = k_IsleCreaturePickUpMobileStatics,
 		                                      .scriptedCreatureTakesLockedLiving = true,
+		                                      // The three rings of the Brotherhood
+		                                      .creatureAlwaysPicksUpMobileObjects = RowRun {.first = 36, .last = 38},
 		                                      .highlightKinds = k_IsleHighlightKinds,
 		                                      .signsAndScoreboardsMadeOnLand = true};
 		return k_IsleLayout;
