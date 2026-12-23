@@ -1661,6 +1661,18 @@
   "query": "living.sharks"
  },
  {
+  "description": "In Creature Isle, the dolphins that the scripts make: where each is and was at the start of the turn, its destination, its move, its speed and its trip",
+  "kind": "object",
+  "parameters": [],
+  "query": "living.dolphins"
+ },
+ {
+  "description": "In Creature Isle, the water cannons that the scripts make: the pivot of each barrel, its aim, its burst of shots and the shots in the game",
+  "kind": "object",
+  "parameters": [],
+  "query": "living.water_cannons"
+ },
+ {
   "description": "The opening's light falling onto the boy and the god's hand lifting him and setting him down: the stage, the light's state and head, the chasing camera, the hand's clip time and where it holds the boy",
   "kind": "object",
   "parameters": [],

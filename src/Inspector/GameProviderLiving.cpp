@@ -41,6 +41,7 @@
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/WalkPath.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/Components/WaterCannon.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/Registry.h"
@@ -71,6 +72,7 @@
 #include "ECS/Systems/VillageLightSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/WalkPathSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "GameProviderShared.h"
 #include "InfoConstants.h"
@@ -492,6 +494,28 @@ std::unique_ptr<ProviderInterface> LivingProvider()
 		                  }
 		                  return Json {{"dolphins", std::move(items)}};
 	                  }));
+	provider->Add(
+	    Query("water_cannons", "In Creature Isle, the water cannons that the scripts make: the pivot of each barrel, "
+	                           "its aim, its burst of shots and the shots in the game"),
+	    Serve<Locator::waterCannonSystem>("the water cannons", [](const ecs::systems::WaterCannonSystemInterface& /*cannons*/,
+	                                                              const QueryContext& /*context*/) {
+		    Json items = Json::array();
+		    if (const auto* registry = Registry(); registry != nullptr)
+		    {
+			    registry->Each<const ecs::components::WaterCannon>(
+			        [&items, registry](entt::entity entity, const ecs::components::WaterCannon& cannon) {
+				        auto item = Listed(*registry, entity);
+				        item["pivot"] = Point(cannon.pivot);
+				        item["aim_across"] = cannon.aim.across;
+				        item["aim_up"] = cannon.aim.up;
+				        item["pause_turn"] = cannon.burst.pauseTurn;
+				        item["burst_shots"] = cannon.burst.shots;
+				        item["shots"] = cannon.shots.size();
+				        items.push_back(std::move(item));
+			        });
+		    }
+		    return Json {{"water_cannons", std::move(items)}};
+	    }));
 	provider->Add(Query("intro", "The opening's light falling onto the boy and the god's hand lifting him and setting him "
 	                             "down: the stage, the light's state and head, the chasing camera, the hand's clip time and "
 	                             "where it holds the boy"),
