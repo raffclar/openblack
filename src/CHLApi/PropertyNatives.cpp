@@ -43,6 +43,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/FieldCrop.h"
+#include "3D/GlowRings.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
@@ -1151,8 +1152,28 @@ void GetProperty() // 021 GET_PROPERTY
 		return;
 	case script::ObjectPropertyType::Radius:
 		// Creature Isle only: how wide the thing is across the land, as a creature measures it to walk up to it. A creature
-		// gives the radius of its shown body, and a thing with no model gives 0.
+		// gives the radius of its shown body, and a thing with no model gives 0. A glow gives the size of its rings, and
+		// the band of a race track its width.
+		if (const auto* glow = registry.TryGet<const ecs::components::GlowRings>(object); glow != nullptr)
+		{
+			Pushf(glow->ringSize);
+			return;
+		}
+		if (const auto* ribbon = registry.TryGet<const ecs::components::TrackRibbon>(object); ribbon != nullptr)
+		{
+			Pushf(ribbon->width);
+			return;
+		}
 		Pushf(ecs::systems::object_measures::TwoDRadius(registry, object));
+		return;
+	case script::ObjectPropertyType::Density:
+		// Creature Isle only: a glow gives its count of rings, and each other thing gives 1
+		if (const auto* glow = registry.TryGet<const ecs::components::GlowRings>(object); glow != nullptr)
+		{
+			Pushf(glow_rings::ScriptDensity(*glow));
+			return;
+		}
+		Pushf(script::property_rules::k_DensityOfAThing);
 		return;
 	default:
 		// TODO(Daniels118): the other properties
@@ -1598,8 +1619,8 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		// A building or a feature is built that far, finished at all of it
 		ecs::construction::SetBuilt(object, value);
 		return;
-	case script::ObjectPropertyType::Density:
-		// In Creature Isle, the size of the rings of a glow, and the width of the band of a race track
+	case script::ObjectPropertyType::Radius:
+		// In Creature Isle, the size of the rings of a glow and the width of the band of a race track
 		if (auto* glow = registry.TryGet<ecs::components::GlowRings>(object); glow != nullptr)
 		{
 			glow->ringSize = value;
@@ -1610,8 +1631,15 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 			ribbon->width = value;
 			return;
 		}
-		// TODO(script-natives): the density of the other things
+		// TODO(script-natives): the radius of a field, a creature, a fish farm and some spells
 		NotImplemented(static_cast<int32_t>(prop));
+		return;
+	case script::ObjectPropertyType::Density:
+		// In Creature Isle, the count of rings of a glow. The density of any other thing does not change.
+		if (auto* glow = registry.TryGet<ecs::components::GlowRings>(object); glow != nullptr)
+		{
+			glow->count = glow_rings::ScriptCount(value);
+		}
 		return;
 	default:
 		// TODO(Daniels118): the other properties
