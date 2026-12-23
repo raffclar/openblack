@@ -25,6 +25,8 @@
 #include <Creature/CreaturePlanner.h>
 #include <ECS/Components/Abode.h>
 #include <ECS/Components/AudioEmitter.h>
+#include <ECS/Components/ChallengePicture.h>
+#include <ECS/Components/ChallengeRecord.h>
 #include <ECS/Components/CreatureMind.h>
 #include <ECS/Components/LivingReaction.h>
 #include <ECS/Components/Mesh.h>
@@ -44,6 +46,7 @@
 #include <Inspector/EntityDescription.h>
 #include <Inspector/GameControls.h>
 #include <Inspector/GameInput.h>
+#include <Inspector/GameProviderShared.h>
 #include <Inspector/GameProviders.h>
 #include <Inspector/GameWorldEdit.h>
 #include <Inspector/InputControl.h>
@@ -642,6 +645,46 @@ TEST(InspectorCoverage, TheAdaptersCatalogueOfQueriesIsUpToDate)
 	std::stringstream written;
 	written << file.rdbuf();
 	EXPECT_EQ(written.str(), catalogue) << path << " is out of date: run this test with OPENBLACK_UPDATE_INSPECTOR_QUERIES=1";
+}
+
+// The challenge log lists the records of the scripts in the order that the challenges started, with the values of each
+TEST(InspectorScript, TheChallengeLogListsTheRecordsInTheirOrder)
+{
+	ecs::Registry registry;
+	const auto later = registry.Create();
+	auto& marbles = registry.Assign<ecs::components::ChallengeRecord>(later);
+	marbles.challenge = 102;
+	marbles.order = 1;
+	marbles.title = 7902;
+	marbles.success = 0.3f;
+	marbles.reminderScript = "StandardReminder";
+	lhvm::VMValue text;
+	text.intVal = 8102;
+	marbles.arguments.push_back({.value = text, .type = lhvm::DataType::Int});
+	registry.Assign<ecs::components::ChallengePicture>(later).taken = 2;
+	const auto first = registry.Create();
+	auto& zebra = registry.Assign<ecs::components::ChallengeRecord>(first);
+	zebra.challenge = 106;
+	zebra.order = 0;
+	zebra.alignment = -0.5f;
+	zebra.position = glm::vec3(1.0f, 2.0f, 3.0f);
+	zebra.doneTurn = 40;
+
+	const auto log = inspector::game_providers::ChallengeLog(registry);
+	ASSERT_EQ(log.size(), 2);
+	EXPECT_EQ(log[0]["challenge"], 106);
+	EXPECT_EQ(log[0]["alignment"], -0.5f);
+	EXPECT_EQ(log[0]["position"], inspector::Json::array({1.0f, 2.0f, 3.0f}));
+	EXPECT_EQ(log[0]["done_turn"], 40);
+	EXPECT_TRUE(log[0]["focus"].is_null());
+	EXPECT_FALSE(log[0].contains("picture"));
+	EXPECT_EQ(log[1]["challenge"], 102);
+	EXPECT_EQ(log[1]["title"], 7902);
+	EXPECT_EQ(log[1]["success"], 0.3f);
+	EXPECT_EQ(log[1]["reminder_script"], "StandardReminder");
+	EXPECT_EQ(log[1]["arguments"][0]["value"], 8102);
+	EXPECT_EQ(log[1]["picture"]["taken"], 2);
+	EXPECT_TRUE(log[1]["done_turn"].is_null());
 }
 
 // A thing is known by what it is, not by what many kinds of thing share: a totem drawn with a mesh and heard by its
