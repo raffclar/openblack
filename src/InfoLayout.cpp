@@ -474,8 +474,10 @@ constexpr FileLayout k_BaseLayout {.name = "GInfo of version 1.0 or 1.2",
                                    .numbers = nullptr,
                                    .environmentMappedMobileStatics = std::nullopt,
                                    .marbleMobileStatics = std::nullopt,
+                                   .footballMobileStatics = std::nullopt,
                                    .creaturePickUpMobileStatics = {},
                                    .scriptedCreatureTakesLockedLiving = false,
+                                   .creatureAlwaysPicksUpMobileObjects = std::nullopt,
                                    .highlightKinds = {},
                                    .signsAndScoreboardsMadeOnLand = false};
 
@@ -514,8 +516,12 @@ const FileLayout& LayoutOf(edition::Edition edition) noexcept
 		                                      .environmentMappedMobileStatics = RowRun {.first = 61, .last = 72},
 		                                      // The same twelve marbles roll, bounce and slide as glass marbles
 		                                      .marbleMobileStatics = RowRun {.first = 61, .last = 72},
+		                                      // The soft ball bounces and rolls as the football of the file of Creature Isle
+		                                      .footballMobileStatics = RowRun {.first = 74, .last = 74},
 		                                      .creaturePickUpMobileStatics = k_IsleCreaturePickUpMobileStatics,
 		                                      .scriptedCreatureTakesLockedLiving = true,
+		                                      // The three rings of the Brotherhood
+		                                      .creatureAlwaysPicksUpMobileObjects = RowRun {.first = 36, .last = 38},
 		                                      .highlightKinds = k_IsleHighlightKinds,
 		                                      .signsAndScoreboardsMadeOnLand = true};
 		return k_IsleLayout;

@@ -25,8 +25,20 @@ int32_t Percent(float value)
 	return static_cast<int32_t>(value * 100.0f);
 }
 
-/// The actions-learnt scroll tells of the skills after the first (building), in their order
-constexpr size_t k_FirstScrollSkill = 1;
+/// The actions-learnt scroll tells of the skills up to this one (dancing), in their order
+constexpr size_t k_LastScrollSkill = 5;
+
+/// The actions of the scroll from the first skill that it tells of. The lesson texts of a skill have the number after
+/// the skill's place.
+std::vector<temple_scrolls::CreatureFacts::Action> ScrollActionsOf(std::span<const Snapshot::Skill> skills, size_t firstSkill)
+{
+	std::vector<temple_scrolls::CreatureFacts::Action> actions;
+	for (size_t skill = firstSkill; skill <= k_LastScrollSkill; ++skill)
+	{
+		actions.push_back({.text = static_cast<uint32_t>(skill + 1), .known = skill < skills.size() && skills[skill].known});
+	}
+	return actions;
+}
 
 /// The first of the game's table of miracles is none at all, which every creature knows
 constexpr size_t k_FirstScrollMiracle = 1;
@@ -67,10 +79,10 @@ temple_scrolls::CreatureFacts FactsOf(const Snapshot& snapshot)
 	{
 		facts.miracleApplied = static_cast<int32_t>(*snapshot.spellOn);
 	}
-	for (size_t i = 0; i < facts.actionsKnown.size(); ++i)
+	facts.actions = ScrollActionsOf(snapshot.skills, snapshot.firstScrollSkill);
+	if (snapshot.tykeSkills.has_value())
 	{
-		const auto skill = i + k_FirstScrollSkill;
-		facts.actionsKnown.at(i) = skill < snapshot.skills.size() && snapshot.skills.at(skill).known;
+		facts.tykeActions = ScrollActionsOf(*snapshot.tykeSkills, snapshot.firstScrollSkill);
 	}
 	// The personality, in the scroll's order. Of anger and compassion, only the one felt more strongly now, and neither
 	// when they are even.

@@ -71,6 +71,17 @@ TEST(GlowRings, TheScriptsColourIsSolidAndCutToWholeNumbers)
 	EXPECT_EQ(glow_rings::ScriptColour(10.9f, 100.0f, 255.0f), 0xFF0A64FFu);
 }
 
+// The zebra trial sets the density of a herb glow to 5 and to 25: the glow then has that many rings
+TEST(GlowRings, TheDensityOfAScriptIsTheCountOfRingsCutToAWholeNumber)
+{
+	EXPECT_EQ(glow_rings::ScriptCount(5.0f), 5);
+	EXPECT_EQ(glow_rings::ScriptCount(25.9f), 25);
+	EXPECT_EQ(glow_rings::ScriptCount(-2.5f), -2);
+	EXPECT_EQ(glow_rings::ScriptDensity({.count = 25}), 25.0f);
+	// The size of the rings stays as it was
+	EXPECT_EQ(ecs::components::GlowRings {}.ringSize, 10.0f);
+}
+
 TEST(TrackRibbon, TheBandLeavesTheLongestGapOpenAndLiesOnTheLand)
 {
 	const std::array loop = {glm::vec3(0.0f, 50.0f, 0.0f), glm::vec3(10.0f, 50.0f, 0.0f), glm::vec3(10.0f, 50.0f, 90.0f),

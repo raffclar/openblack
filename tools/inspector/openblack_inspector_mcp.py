@@ -875,6 +875,34 @@ TOOLS = [
         "params": ["id", "magic", "enable", "with_plain", "all_levels", "open_site", "any_land"],
     },
     {
+        "name": "magic_cast",
+        "description": "Debug only: a player casts a miracle (magic type number or info name) at a position or on a "
+        "thing (id), as the hand casts it. The hand's test comes first: can_cast is the whole test, meets_kind_rule "
+        "the test of the miracle's kind with no influence. With test false, the miracle is cast all the same.",
+        "inputSchema": schema(
+            {
+                "magic": {"type": ["integer", "string"]},
+                "position": {"type": "array", "items": {"type": "number"}},
+                "id": {"type": "integer"},
+                "player": {"type": "integer"},
+                "test": {"type": "boolean"},
+            },
+            ["magic"],
+        ),
+        "query": "magic.cast",
+        "params": ["magic", "position", "id", "player", "test"],
+    },
+    {
+        "name": "fire_light",
+        "description": "Debug only: a thing (id) catches fire at its combustion temperature and a share (speed) of "
+        "twice it more, or at an exact temperature. Under the combustion temperature the fire does not burn.",
+        "inputSchema": schema(
+            {"id": {"type": "integer"}, "speed": {"type": "number"}, "temperature": {"type": "number"}}, ["id"]
+        ),
+        "query": "magic.light_fire",
+        "params": ["id", "speed", "temperature"],
+    },
+    {
         "name": "influence_hand",
         "description": "The hand's share of its player's influence: the influence where the hand is, at its own "
         "place and the player's own, and whether the hand is inside. With no player: the hand of "

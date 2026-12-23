@@ -28,15 +28,18 @@
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Construction.h"
+#include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/SpellDispenser.h"
+#include "ECS/Components/StoragePit.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "ECS/TownCensus.h"
+#include "ECS/TownEditionRules.h"
 #include "ECS/WorldObjects.h"
 #include "Enums.h"
 #include "Locator.h"
@@ -510,4 +513,127 @@ TEST_F(IsleScriptFlockAttach, TownThatGoesFromTheWorldGoesWithItsBuildingsInIt)
 	// The building stays and keeps the number of the town that went
 	ASSERT_TRUE(registry.Valid(building));
 	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, 6u);
+}
+
+namespace
+{
+/// The building becomes a storage pit with no piles
+void MakeStoragePit(entt::entity building)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& pit = registry.Assign<ecs::components::StoragePit>(building);
+	pit.woodPiles.fill(entt::null);
+	pit.foodPile = entt::null;
+}
+
+/// An empty temporary food pile of the town
+entt::entity CreateTemporaryFoodPile(entt::entity town)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto pile = registry.Create();
+	registry.Assign<ecs::components::Pot>(pile, 0u, 1000u, PotInfo::MagicFood);
+	registry.Get<ecs::components::Town>(town).temporaryStores.at(0) = pile;
+	return pile;
+}
+
+void UseRulesOf(edition::Edition edition)
+{
+	Locator::townSystem::emplace<ecs::systems::TownSystem>(ecs::town_edition::EditionRulesOf(edition));
+}
+} // namespace
+
+TEST_F(IsleScriptFlockAttach, StoragePitAttachedToOtherTownClearsTheMainPitAndTheTemporaryPilesOfItsOldTown)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	UseRulesOf(edition::Edition::CreatureIsle);
+	const auto home = CreateTown(1);
+	const auto other = CreateTown(2);
+	static_cast<void>(CreateBuilding(home));
+	const auto pit = CreateBuilding(home);
+	MakeStoragePit(pit);
+	registry.Get<ecs::components::Town>(home).storagePit = pit;
+	static_cast<void>(CreateTemporaryFoodPile(home));
+
+	Attach(pit, other);
+
+	const auto& town = registry.Get<const ecs::components::Town>(home);
+	EXPECT_EQ(town.storagePit, entt::entity {entt::null});
+	EXPECT_EQ(town.temporaryStores.at(0), entt::entity {entt::null});
+	EXPECT_EQ(registry.Get<const ecs::components::Town>(other).storagePit, entt::entity {entt::null});
+}
+
+TEST_F(IsleScriptFlockAttach, StoragePitThatIsNotTheMainPitAlsoClearsTheMainPitOfItsOldTown)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	UseRulesOf(edition::Edition::CreatureIsle);
+	const auto home = CreateTown(1);
+	const auto other = CreateTown(2);
+	const auto mainPit = CreateBuilding(home);
+	MakeStoragePit(mainPit);
+	const auto pit = CreateBuilding(home);
+	MakeStoragePit(pit);
+	registry.Get<ecs::components::Town>(home).storagePit = mainPit;
+
+	Attach(pit, other);
+
+	EXPECT_EQ(registry.Get<const ecs::components::Town>(home).storagePit, entt::entity {entt::null});
+}
+
+TEST_F(IsleScriptFlockAttach, BuildingThatIsNotAStoragePitKeepsTheMainPitOfItsOldTown)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	UseRulesOf(edition::Edition::CreatureIsle);
+	const auto home = CreateTown(1);
+	const auto other = CreateTown(2);
+	const auto mainPit = CreateBuilding(home);
+	MakeStoragePit(mainPit);
+	const auto building = CreateBuilding(home);
+	registry.Get<ecs::components::Town>(home).storagePit = mainPit;
+	const auto pile = CreateTemporaryFoodPile(home);
+
+	Attach(building, other);
+
+	const auto& town = registry.Get<const ecs::components::Town>(home);
+	EXPECT_EQ(town.storagePit, mainPit);
+	EXPECT_EQ(town.temporaryStores.at(0), pile);
+}
+
+TEST_F(IsleScriptFlockAttach, StoragePitThatLeavesInTheBaseGameClearsOnlyTheMainPit)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	UseRulesOf(edition::Edition::Base);
+	const auto home = CreateTown(1);
+	const auto mainPit = CreateBuilding(home);
+	MakeStoragePit(mainPit);
+	const auto pit = CreateBuilding(home);
+	MakeStoragePit(pit);
+	registry.Get<ecs::components::Town>(home).storagePit = mainPit;
+	const auto pile = CreateTemporaryFoodPile(home);
+
+	Locator::townSystem::value().StoragePitLeft(home, pit);
+	EXPECT_EQ(registry.Get<const ecs::components::Town>(home).storagePit, mainPit);
+
+	Locator::townSystem::value().StoragePitLeft(home, mainPit);
+	const auto& town = registry.Get<const ecs::components::Town>(home);
+	EXPECT_EQ(town.storagePit, entt::entity {entt::null});
+	EXPECT_EQ(town.temporaryStores.at(0), pile);
+}
+
+TEST_F(IsleScriptFlockAttach, FishFarmOfATownThatGoesKeepsNoTownInCreatureIsleOnly)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	for (const auto edition : {edition::Edition::Base, edition::Edition::CreatureIsle})
+	{
+		UseRulesOf(edition);
+		const auto town = CreateTown(6);
+		const auto farm = registry.Create();
+		registry.Assign<ecs::components::FishFarm>(farm).town = town;
+
+		ecs::world_objects::Remove(town);
+
+		ASSERT_FALSE(registry.Valid(town));
+		const auto kept = registry.Get<const ecs::components::FishFarm>(farm).town;
+		EXPECT_EQ(kept == entt::null, edition == edition::Edition::CreatureIsle);
+		Locator::townSystem::reset();
+	}
 }

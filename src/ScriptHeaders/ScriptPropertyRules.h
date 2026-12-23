@@ -54,6 +54,9 @@ constexpr float k_StandingBuilt = 0.1f;
 /// Out of a fight, it is the value that a script set last, else full, 1.
 [[nodiscard]] float FightPower(std::optional<float> fightStamina, std::optional<float> setByScript);
 
+/// In Creature Isle, the density that the scripts read from any thing that is not a glow
+constexpr float k_DensityOfAThing = 1.0f;
+
 /// A creature's need that the scripts can set
 enum class CreatureNeed : uint8_t
 {

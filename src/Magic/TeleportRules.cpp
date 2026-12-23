@@ -198,6 +198,30 @@ bool teleport::TakesVillager(DropRule rule, bool villagerDead) noexcept
 	return true;
 }
 
+teleport::PlaceRule teleport::PlaceRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return PlaceRule::NoFixedThing;
+	case edition::Edition::CreatureIsle:
+		return PlaceRule::NoFixedThingAndCreatureStands;
+	}
+	return PlaceRule::NoFixedThing;
+}
+
+std::optional<float> teleport::StandingClearance(PlaceRule rule) noexcept
+{
+	switch (rule)
+	{
+	case PlaceRule::NoFixedThing:
+		return std::nullopt;
+	case PlaceRule::NoFixedThingAndCreatureStands:
+		return k_StandingClearance;
+	}
+	return std::nullopt;
+}
+
 openblack::map_coords::MapCoords teleport::CreatureArrival(const map_coords::MapCoords& stone)
 {
 	return map_coords::FromMetres(map_coords::ToMetres(stone));

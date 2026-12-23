@@ -266,12 +266,18 @@ struct FileLayout
 	/// The rows of the mobile static table that the program of the edition gives the physics row of the marble. Nothing
 	/// when the program gives no row of the table this physics row.
 	std::optional<RowRun> marbleMobileStatics {};
+	/// The rows of the mobile static table that the program of the edition gives the physics row of the football of the
+	/// edition. Nothing when the program gives no row of the table this physics row.
+	std::optional<RowRun> footballMobileStatics {};
 	/// The rows of the mobile static table that a creature may pick up, unless a script said that it cannot. Nothing when
 	/// the program lets a creature pick up only the statics with the model of a toy, as the base game does.
 	std::span<const RowRun> creaturePickUpMobileStatics {};
 	/// The program lets a creature that a script controls pick up a person or an animal that a script locked against a
 	/// pick-up. In the base game, the lock refuses each creature.
 	bool scriptedCreatureTakesLockedLiving {false};
+	/// The kinds of mobile object that a creature can always pick up, whatever else holds. Nothing when the program has no
+	/// such kind, as in the base game.
+	std::optional<RowRun> creatureAlwaysPicksUpMobileObjects {};
 	/// What the program of the edition does with each row of the script highlight table. Empty when each row is the kind
 	/// of its number, as in the base game.
 	std::span<const HighlightInfo> highlightKinds {};
@@ -302,11 +308,23 @@ struct FileLayout
 	return layout.marbleMobileStatics.has_value() && layout.marbleMobileStatics->Contains(row);
 }
 
+/// Whether the program of the layout gives a mobile static of this row the physics row of the football of the edition
+[[nodiscard]] constexpr bool GivesMobileStaticFootballPhysics(const FileLayout& layout, size_t row) noexcept
+{
+	return layout.footballMobileStatics.has_value() && layout.footballMobileStatics->Contains(row);
+}
+
 /// Whether the program of the layout chooses the statics that a creature picks up by their rows. If not, it chooses
 /// them by their models.
 [[nodiscard]] constexpr bool ChoosesCreaturePickUpByRow(const FileLayout& layout) noexcept
 {
 	return !layout.creaturePickUpMobileStatics.empty();
+}
+
+/// Whether the program of the layout lets a creature always pick up a mobile object of this kind
+[[nodiscard]] constexpr bool CreatureAlwaysPicksUpMobileObject(const FileLayout& layout, size_t kind) noexcept
+{
+	return layout.creatureAlwaysPicksUpMobileObjects.has_value() && layout.creatureAlwaysPicksUpMobileObjects->Contains(kind);
 }
 
 /// Whether a creature may pick up a mobile static of this row by the rows of the layout

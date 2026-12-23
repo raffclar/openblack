@@ -30,6 +30,8 @@ constexpr size_t k_Counters = 7;
 constexpr size_t k_PlayerDesires = 40;
 constexpr size_t k_TownDesires = 17;
 constexpr size_t k_LearningCounts = 45;
+/// Creature Isle keeps one more learning row
+constexpr size_t k_IsleLearningCounts = 46;
 /// The tattoo word of a new creature's empty slot: no design, no site, no colour
 constexpr uint32_t k_EmptyTattoo = 0xF0;
 /// The two numbers at the end of a new creature's file
@@ -452,6 +454,52 @@ creaturemind::MindFileData creature_mind_model::ToFile(const creature_desires::D
 	file.developmentPhase = static_cast<int32_t>(developmentPhase);
 	file.leashWords = learnt.leashWords;
 	return file;
+}
+
+void creature_mind_model::ToIsleFile(creaturemind::MindFileData& file, const IsleMindValues& values)
+{
+	file.version = creaturemind::k_IsleVersion;
+	// The third number of each action sighting is the lesson switch of the skill
+	for (size_t i = 0; i < file.actionsSeen.size(); ++i)
+	{
+		file.actionsSeen[i].third = i < values.lessonsOpen.size() && values.lessonsOpen.at(i) ? 1 : 0;
+	}
+	if (file.learningCounts.has_value())
+	{
+		file.learningCounts->resize(k_IsleLearningCounts, {.a = 0, .b = 0, .c = 0});
+	}
+	const auto flag = [](bool on) { return on ? uint32_t {1} : uint32_t {0}; };
+	file.tattooBits = file.tattooBits.value_or(0);
+	file.unknown5 = std::array<int32_t, 2> {values.tyke ? 1 : 0, values.masterPlace};
+	file.follow = flag(values.follow);
+	file.homeDistance = values.homeDistance;
+	file.spellsOn = std::array<uint32_t, 2> {flag(values.antiSpell), flag(values.fast)};
+	file.navigation = flag(values.navigation);
+	file.canDrop = flag(values.canDrop);
+	// The creature and its mind each keep whether the creature is a dumb creature, and the file has both
+	file.unknown6 = flag(values.dumb);
+	file.tattooBitsAgain = file.tattooBits;
+	file.rightHandOnly = flag(values.rightHandOnly);
+	file.unknown7 = file.unknown7.value_or(0);
+	file.unknown8 = flag(values.dumb);
+	file.unknown9 = values.life;
+}
+
+creature_mind_model::IsleLinkValues creature_mind_model::IsleLinkOf(const creaturemind::MindFileData& file)
+{
+	IsleLinkValues values;
+	if (file.unknown5.has_value())
+	{
+		const bool kept = file.version >= creaturemind::k_IsleLinkVersion;
+		values.tyke = kept && file.unknown5->at(0) != 0;
+		values.masterPlace = kept ? file.unknown5->at(1) : -1;
+	}
+	if (file.follow.has_value())
+	{
+		values.follow = *file.follow != 0;
+	}
+	values.homeDistance = file.homeDistance;
+	return values;
 }
 
 void creature_mind_model::SetSavedBy(creaturemind::MindFileData& file, std::optional<std::string_view> ownerFile,

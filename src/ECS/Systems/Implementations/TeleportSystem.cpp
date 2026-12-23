@@ -23,6 +23,7 @@
 
 #include "3D/LandIslandInterface.h"
 #include "Common/GUtilsDistance.h"
+#include "Creature/CreatureRoute.h"
 #include "Creature/CreatureTeleportAgendas.h"
 #include "Creature/LeashRules.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -401,7 +402,17 @@ bool TeleportSystem::CanPlaceStone(const map_coords::MapCoords& place) const
 	registry.Each<const FishFarm, const Transform>([&](entt::entity e, const FishFarm&, const Transform& t) { add(e, t); });
 	registry.Each<const FootballPitch, const Transform>(
 	    [&](entt::entity e, const FootballPitch&, const Transform& t) { add(e, t); });
-	return teleport::CanPlaceStoneAt(place, fixed);
+	if (!teleport::CanPlaceStoneAt(place, fixed))
+	{
+		return false;
+	}
+	// In Creature Isle, a creature must be able to stand at the place, with a wide clearance
+	const auto clearance = teleport::StandingClearance(_placeRule);
+	if (!clearance.has_value() || !Locator::creatureLocomotionSystem::has_value())
+	{
+		return true;
+	}
+	return Locator::creatureLocomotionSystem::value().GetWalkableLand().IsValid(map_coords::ToMetres(place), *clearance);
 }
 
 std::vector<entt::entity> TeleportSystem::GetStones(PlayerNames player) const

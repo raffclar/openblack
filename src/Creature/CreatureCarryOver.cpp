@@ -31,7 +31,9 @@ map_coords::MapCoords creature_carry_over::ArrivalCoords(glm::vec2 place)
 creature_carry_over::KeptFiles creature_carry_over::KeptFilesIn(const std::filesystem::path& folder,
                                                                 std::string_view profileFile)
 {
-	return {.mind = folder / std::string(profileFile), .physique = folder / creaturemind::PhysiqueFileName(profileFile)};
+	return {.mind = folder / std::string(profileFile),
+	        .physique = folder / creaturemind::PhysiqueFileName(profileFile),
+	        .tyke = folder / ("T" + std::string(profileFile))};
 }
 
 bool creature_carry_over::SavesAsItLives(uint32_t turnsBefore, uint32_t turnsNow)

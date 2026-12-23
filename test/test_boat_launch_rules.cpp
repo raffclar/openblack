@@ -442,3 +442,20 @@ TEST(BoatLaunchRules, TheMissionariesBoatCarriesOneWornOutSailor)
 	EXPECT_EQ(rules::ClipOf(rules::Film::ShortCrash), "boat5.anm");
 	EXPECT_EQ(rules::ClipOf(rules::Film::IsleLaunch), "boat3.anm");
 }
+
+TEST(BoatLaunchRules, OnlyTheBoatOfTheMissionariesIsCutAtTheSeaLevel)
+{
+	EXPECT_TRUE(rules::BoatCutByPlane(rules::Film::IsleLaunch));
+	EXPECT_FALSE(rules::BoatCutByPlane(rules::Film::Launch));
+	EXPECT_FALSE(rules::BoatCutByPlane(rules::Film::Crash));
+	EXPECT_FALSE(rules::BoatCutByPlane(rules::Film::ShortCrash));
+	EXPECT_FLOAT_EQ(rules::k_BoatCutHeight, 0.0f);
+}
+
+TEST(BoatLaunchRules, TheSailorOnTheDeckOfTheMissionariesTakesNoLightOfTheBoat)
+{
+	EXPECT_FALSE(rules::DeckTakesBoatLight(rules::Film::IsleLaunch));
+	EXPECT_TRUE(rules::DeckTakesBoatLight(rules::Film::Launch));
+	EXPECT_TRUE(rules::DeckTakesBoatLight(rules::Film::Crash));
+	EXPECT_TRUE(rules::DeckTakesBoatLight(rules::Film::ShortCrash));
+}

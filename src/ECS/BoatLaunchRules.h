@@ -66,6 +66,23 @@ inline constexpr std::string_view k_ShortCrashClip = "boat5.anm";
 /// In Creature Isle, the boat of the missionaries leaves from this place, turned a quarter back before its clip
 inline constexpr glm::vec3 k_IsleLaunchPlace {std::bit_cast<float>(0x442BF968u), 0.0f, std::bit_cast<float>(0x44883A46u)};
 inline constexpr double k_IsleLaunchTurn = -1.5707963705062866;
+
+/// The height of the plane that cuts the boat of a film. The game draws nothing of the boat below this height.
+inline constexpr float k_BoatCutHeight = 0.0f;
+
+/// Whether the boat of a film is cut by the plane. Only the boat of the missionaries is cut: the crew, the cargo, the
+/// sailor on its deck and the boats of the other films are drawn whole.
+[[nodiscard]] constexpr bool BoatCutByPlane(Film film) noexcept
+{
+	return film == Film::IsleLaunch;
+}
+
+/// Whether the parts on the deck take the land's light of the boat. The sailor on the deck of the missionaries' boat
+/// does not: it keeps the white of a new model, and only the sun shades it.
+[[nodiscard]] constexpr bool DeckTakesBoatLight(Film film) noexcept
+{
+	return film != Film::IsleLaunch;
+}
 /// In Creature Isle, the boat crashes at this place, turned a quarter before its clip
 inline constexpr glm::vec3 k_CrashPlace {308.0f, 0.0f, 1162.0f};
 inline constexpr double k_CrashTurn = 1.5707963705062866;

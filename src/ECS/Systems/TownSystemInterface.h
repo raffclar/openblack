@@ -128,6 +128,10 @@ public:
 	/// A storage pit of the town goes. When it is the main pit, the newest civic building of the town that works takes
 	/// its place, but only when that building is a storage pit.
 	virtual void StoragePitGone(entt::entity town, entt::entity pit) = 0;
+	/// A storage pit leaves the town, because it goes or because a script moves it to another town. The main pit that
+	/// leaves stops being the main pit. In Creature Isle, each storage pit that leaves clears the main pit, and the town
+	/// lets go of its temporary piles.
+	virtual void StoragePitLeft(entt::entity town, entt::entity pit) = 0;
 	/// A new building standing on a town's gathering place moves it
 	virtual void BuildingCreated(entt::entity town, glm::vec2 position, float radius) = 0;
 	/// A building joined or left a town, or one of its fields went: the town makes the ground it covers again
