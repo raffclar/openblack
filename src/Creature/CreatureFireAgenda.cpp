@@ -9,6 +9,7 @@
 
 #include "CreatureFireAgenda.h"
 
+#include "Creature/CreatureLayers.h"
 #include "CreatureCastAgenda.h"
 #include "Enums.h"
 
@@ -53,4 +54,35 @@ std::optional<std::vector<Step>> creature_mind::SetFireTo(uint32_t object, std::
 	agenda.push_back(land);
 	agenda.push_back({.kind = Step::Kind::Wait, .seconds = k_SetFireWaitSeconds, .face = creature_face::Cue::Anger});
 	return agenda;
+}
+
+std::optional<std::vector<Step>> creature_mind::StartFireBy(StartFireAgenda agenda, uint32_t object, glm::vec2 place,
+                                                            float radius)
+{
+	namespace animations = creature_layers::animations;
+	switch (agenda)
+	{
+	case StartFireAgenda::None:
+		return std::nullopt;
+	case StartFireAgenda::SitByThing:
+	{
+		Step sit {.kind = Step::Kind::Static,
+		          .seconds = k_StartFireSitSeconds,
+		          .animation = animations::k_Sit,
+		          .sequence = {animations::k_StartSit, animations::k_Sit, animations::k_EndSit}};
+		sit.main = true;
+		return std::vector<Step> {
+		    {.kind = Step::Kind::Move,
+		     .movement = {.kind = Movement::Kind::ToPoint, .point = place, .maxDistance = radius},
+		     .gaze = GoingLook(place)},
+		    {.kind = Step::Kind::Move,
+		     .seconds = k_StartFireFaceSeconds,
+		     .movement = {.kind = Movement::Kind::TurnToFaceObject, .object = object},
+		     .gaze = Gaze {.object = object}},
+		    {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::FaceDownSlope}},
+		    sit,
+		};
+	}
+	}
+	return std::nullopt;
 }
