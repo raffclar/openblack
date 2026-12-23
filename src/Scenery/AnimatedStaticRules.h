@@ -13,11 +13,14 @@
 #include <cstdint>
 
 #include <array>
+#include <bit>
 #include <optional>
 #include <span>
 #include <vector>
 
+#include <glm/mat3x3.hpp>
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 #include "3D/AllMeshes.h"
 #include "Enums.h"
@@ -45,6 +48,49 @@ using GateStones = std::array<std::optional<MeshId>, k_GateStoneSlots>;
 /// The clip's place after a frame of so many milliseconds of the game's clock: open, it plays on to its resting place
 /// and stays there; otherwise it plays back to the start and stays there
 [[nodiscard]] uint32_t StepClip(int32_t openState, uint32_t place, uint32_t elapsed, uint32_t restingPlace);
+
+/// In Creature Isle, the ballista is the row of the animated statics after the rows of the base game. The base game has
+/// no such row.
+constexpr size_t k_BallistaRow = 16;
+/// The models of the arm and of the pivot of the ballista, as numbers of the model pack of Creature Isle. The tower is
+/// the model of the row.
+constexpr uint32_t k_BallistaArmPackModel = 62;
+constexpr uint32_t k_BallistaPivotPackModel = 63;
+/// The clips of the arm of the ballista, as numbers of the animation pack of Creature Isle
+constexpr int32_t k_BallistaPullBackPackClip = 13;
+constexpr int32_t k_BallistaShootPackClip = 14;
+/// The pivot stands this far up the tower, in the axes of the tower
+constexpr float k_BallistaPivotUp = std::bit_cast<float>(0x4121F3B6u);
+/// The arm stands this far up the tower, back from its front and to its side
+constexpr float k_BallistaArmUp = std::bit_cast<float>(0x41230A3Du);
+constexpr float k_BallistaArmBack = std::bit_cast<float>(0x3D79DB23u);
+constexpr float k_BallistaArmSide = std::bit_cast<float>(0x3DAE147Bu);
+
+/// Whether a row of the animated statics is the ballista
+[[nodiscard]] constexpr bool IsBallista(size_t row) noexcept
+{
+	return row == k_BallistaRow;
+}
+
+/// The clip of the arm that a script starts when it sets the open state of the ballista: open shoots, anything else
+/// pulls the arm back
+[[nodiscard]] constexpr int32_t BallistaArmPackClip(int32_t openState) noexcept
+{
+	return openState == k_Open ? k_BallistaShootPackClip : k_BallistaPullBackPackClip;
+}
+
+/// The place of the clip of the arm after a frame. The arm plays its clip on to its resting place whatever the open
+/// state of the ballista, and stays there.
+[[nodiscard]] uint32_t StepBallistaClip(uint32_t place, uint32_t elapsed, uint32_t restingPlace);
+
+/// Where the pivot and the arm of the ballista stand. The axes are the side, the up and the front of the tower,
+/// without its size. The pivot and the arm turn as the tower does.
+struct BallistaPlaces
+{
+	glm::vec3 pivot;
+	glm::vec3 arm;
+};
+[[nodiscard]] BallistaPlaces BallistaPlacesOf(const glm::vec3& tower, const glm::mat3& axes);
 
 /// Whether it is still opening or closing: not resting at the start while closed nor at its resting place while open.
 /// A closed thing resting at the open place counts as moving, as does an open one at the start.
