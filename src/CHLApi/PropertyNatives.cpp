@@ -1620,7 +1620,8 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		ecs::construction::SetBuilt(object, value);
 		return;
 	case script::ObjectPropertyType::Radius:
-		// In Creature Isle, the size of the rings of a glow and the width of the band of a race track
+		// In Creature Isle, the size of the rings of a glow and the width of the band of a race track. The radius of each
+		// other thing does not change. A field, a creature or a fish farm has its own radius to read, but not to set.
 		if (auto* glow = registry.TryGet<ecs::components::GlowRings>(object); glow != nullptr)
 		{
 			glow->ringSize = value;
@@ -1629,10 +1630,7 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		if (auto* ribbon = registry.TryGet<ecs::components::TrackRibbon>(object); ribbon != nullptr)
 		{
 			ribbon->width = value;
-			return;
 		}
-		// TODO(script-natives): the radius of a field, a creature, a fish farm and some spells
-		NotImplemented(static_cast<int32_t>(prop));
 		return;
 	case script::ObjectPropertyType::Density:
 		// In Creature Isle, the count of rings of a glow. The density of any other thing does not change.
