@@ -47,8 +47,19 @@ struct CreatureFacts
 	std::optional<int32_t> miracleApplied;
 	/// People killed, animals killed, creatures defeated, battles fought, battles won, poos and mushrooms eaten
 	std::array<int32_t, 7> tallies {};
-	/// Taking food from the fields, the totem, the village store, fishing and dancing
-	std::array<bool, 5> actionsKnown {};
+	/// An ordinary action of the actions-learnt scroll: the number of its lesson texts, from 1 for building, and whether
+	/// the creature knows it
+	struct Action
+	{
+		uint32_t text {0};
+		bool known {false};
+		bool operator==(const Action&) const = default;
+	};
+	/// The actions of the scroll, in their order. The base game tells of taking food from the fields, the totem, the
+	/// village store, fishing and dancing. Creature Isle tells of building first.
+	std::vector<Action> actions;
+	/// In Creature Isle, the same actions for the first tyke of the creature. Empty when the creature has no tyke.
+	std::vector<Action> tykeActions;
 	/// Each desire the creature has, the text of it ("HELP_TEXT_ROOM_PERSONALITY_GREEDY" and so on) and how much,
 	/// of the ten HELP_TEXT_CREATURE_ATTITUDE texts from "extremely"
 	struct Desire

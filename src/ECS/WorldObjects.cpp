@@ -278,7 +278,9 @@ const GObjectInfo* InfoIn(const Components& components, entt::entity object)
 	}
 	if (const auto* creature = components.template TryGet<const Creature>(object))
 	{
-		return Row(info.creature, creature::InfoRow(creature->species));
+		// In Creature Isle, the chicken and the crocodile have rows after the rows of the info struct
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		return info::CreatureRowIn(info, extras, creature::InfoRow(creature->species));
 	}
 	if (const auto* tree = components.template TryGet<const Tree>(object))
 	{

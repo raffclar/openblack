@@ -13,6 +13,8 @@
 
 #include <algorithm>
 
+#include "Common/X87.h"
+
 namespace openblack::glow_rings
 {
 
@@ -65,6 +67,16 @@ std::vector<Ring> RingsAt(const ecs::components::GlowRings& glow, uint32_t milli
 		}
 	}
 	return rings;
+}
+
+int32_t ScriptCount(float density)
+{
+	return x87::ToInteger(density);
+}
+
+float ScriptDensity(const ecs::components::GlowRings& glow)
+{
+	return static_cast<float>(glow.count);
 }
 
 uint32_t ScriptColour(float red, float green, float blue)

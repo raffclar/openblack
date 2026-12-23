@@ -237,14 +237,14 @@ void villager_creature_dance::WorshipCreature(entt::entity villager, entt::entit
 	}
 	const auto& constants = Locator::infoConstants::value();
 	const auto row = static_cast<size_t>(type);
-	const auto species = creature::InfoRow(creature->species);
-	if (type == DanceInfo::None || row >= constants.dance.size() || species >= constants.creature.size())
+	const auto* species = LoadedCreatureRow(creature::InfoRow(creature->species));
+	if (type == DanceInfo::None || row >= constants.dance.size() || species == nullptr)
 	{
 		return;
 	}
 	// The people of the town now, as the game counts each villager that joins or leaves the town
 	const auto people = ecs::town_census::CountOf(registry, town).people;
-	const auto& info = constants.creature.at(species);
+	const auto& info = *species;
 	const auto size =
 	    magic::CreatureImpressiveSize(ShownSize(*creature), info.impressiveSizeAddition, info.impressiveSizeMultiplier);
 	const auto belief = creature_dance::WorshipBelief(constants.town.populationForUnmodifiedBelief, people, size,

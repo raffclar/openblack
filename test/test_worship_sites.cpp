@@ -29,6 +29,7 @@
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Footpath.h"
+#include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Player.h"
@@ -382,6 +383,15 @@ TEST(WorshipSitePlaces, AFishFarmMeasuresWithItsFixedRadiusWhateverItsModel)
 	const auto villager = registry.Create();
 	registry.Assign<Transform>(villager, glm::vec3(20.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
 	EXPECT_NEAR(object_measures::DistanceFromObject(registry, farm, villager), 15.0f, 0.05f);
+}
+
+TEST(WorshipSitePlaces, AFireballMeasuresWithTheRadiusOfItsParticle)
+{
+	Registry registry;
+	const auto ball = registry.Create();
+	registry.Assign<Transform>(ball, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<MagicFireBall>(ball, MagicFireBall {.strength = 1.0f, .radius = 2.5f});
+	EXPECT_EQ(object_measures::TwoDRadius(registry, ball), 2.5f);
 }
 
 TEST(WorshipSitePlaces, EachPlaceIsJudgedByTheTemplesPointTurnedToThePlace)
