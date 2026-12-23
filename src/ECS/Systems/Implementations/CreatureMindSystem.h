@@ -68,7 +68,8 @@ public:
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
-	                            creature_spell_casting::FightGestureRule fightGestures = {})
+	                            creature_spell_casting::FightGestureRule fightGestures = {},
+	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -76,6 +77,7 @@ public:
 	    , _foodFeedsCreatures(foodFeedsCreatures)
 	    , _handfulExtraFood(handfulExtraFood)
 	    , _fightGestures(fightGestures)
+	    , _startFire(startFire)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -191,6 +193,7 @@ public:
 	bool CarryOutForScript(entt::entity creature, std::vector<creature_mind::Step> agenda) override;
 	void SetScriptFocus(entt::entity creature, std::optional<creature_mind::Gaze> focus) override;
 	bool ScriptDoAction(entt::entity creature, uint32_t action, entt::entity target, std::optional<entt::entity> with) override;
+	bool ScriptDoActionAtPlace(entt::entity creature, uint32_t action, entt::entity target, glm::vec2 place) override;
 	bool ObeyGodOrder(entt::entity creature, uint32_t action, entt::entity object) override;
 	[[nodiscard]] bool HasPlayed(entt::entity creature) override;
 	[[nodiscard]] bool HasPlayedInIsle(entt::entity creature) override;
@@ -776,6 +779,8 @@ private:
 	uint32_t _handfulExtraFood;
 	/// Which fight miracles of the creature the hand waits for
 	creature_spell_casting::FightGestureRule _fightGestures;
+	/// The agenda of the edition for the action that starts a fire
+	creature_mind::StartFireAgenda _startFire;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

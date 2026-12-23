@@ -109,6 +109,18 @@ TEST(AnimatedStaticRules, TheArmOfTheBallistaAlwaysPlaysOnToItsRest)
 	EXPECT_EQ(StepBallistaClip(rest, 40, rest), rest);
 }
 
+TEST(AnimatedStaticRules, TheAimYawIsAWholeTurnLessTheTurnAndGivesTheTurnBack)
+{
+	// A turn of a quarter keeps three quarters as the yaw of the aim
+	EXPECT_FLOAT_EQ(AimYawFromTurn(1.5707964f), k_AimWholeTurn - 1.5707964f);
+	EXPECT_FLOAT_EQ(AimYawFromTurn(0.0f), k_AimWholeTurn);
+	// The script reads the turn that it set
+	for (const float turn : {0.0f, 0.25f, 1.0f, 3.0f, -2.0f})
+	{
+		EXPECT_FLOAT_EQ(TurnFromAimYaw(AimYawFromTurn(turn)), turn);
+	}
+}
+
 TEST(AnimatedStaticRules, ThePivotAndTheArmStandUpTheTowerInItsAxes)
 {
 	const glm::vec3 tower {100.0f, 5.0f, 200.0f};
