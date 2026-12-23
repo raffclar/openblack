@@ -515,18 +515,31 @@ Profiles Read(std::string_view text)
 	return profiles;
 }
 
+void ListOtherFirst(Profiles& profiles, const std::vector<std::string>& otherNames)
+{
+	SortForTheList(profiles);
+	std::ranges::stable_partition(profiles.profiles, [&otherNames](const Profile& profile) {
+		const auto name = gui::ToUtf16(profile.name);
+		return std::ranges::any_of(otherNames,
+		                           [&name](const std::string& other) { return SameName(gui::ToUtf16(other), name); });
+	});
+}
+
 Joined Join(const Profiles& own, const Profiles& other)
 {
-	Joined joined {.profiles = own, .notPlayed = {}};
+	Joined joined {.profiles = own, .notPlayed = {}, .otherNames = {}};
 	for (const auto& profile : other.profiles)
 	{
+		joined.otherNames.push_back(profile.name);
 		if (Find(joined.profiles, gui::ToUtf16(profile.name)) == nullptr)
 		{
 			joined.profiles.profiles.push_back(profile);
 			joined.notPlayed.push_back(profile.name);
 		}
 	}
-	SortForTheList(joined.profiles);
+	// The original Creature Isle lists the profiles of the base game first, then its own profiles that the base game
+	// does not have
+	ListOtherFirst(joined.profiles, joined.otherNames);
 	if (Current(joined.profiles) == nullptr)
 	{
 		joined.profiles.current = Current(other) != nullptr ? other.current : std::string {};

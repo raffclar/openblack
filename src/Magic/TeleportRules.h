@@ -135,6 +135,26 @@ enum class DropRule : uint8_t
 /// Whether the rule lets a villager onto a stone
 [[nodiscard]] bool TakesVillager(DropRule rule, bool villagerDead) noexcept;
 
+/// Which places a player can cast the teleport miracle at
+enum class PlaceRule : uint8_t
+{
+	/// The base game: a place with no fixed thing near it
+	NoFixedThing,
+	/// Creature Isle: also a place where a creature can stand, with the clearance of a teleport
+	NoFixedThingAndCreatureStands,
+};
+
+/// The clearance in metres round a place where a creature can stand, when the teleport miracle tests the place. It is
+/// three times the clearance of a creature at the end of its walk.
+inline constexpr float k_StandingClearance = 21.3f;
+
+/// The rule of the game that the program plays
+[[nodiscard]] PlaceRule PlaceRuleOf(edition::Edition edition) noexcept;
+
+/// The clearance in metres round a place where a creature must be able to stand. Nothing when the rule does not test
+/// where a creature stands.
+[[nodiscard]] std::optional<float> StandingClearance(PlaceRule rule) noexcept;
+
 /// Where a creature that a stone carries comes out: the far stone's map position goes to a point in metres, and the
 /// point goes to a map position again, which can be one unit less. A villager comes out at the stone's map position.
 [[nodiscard]] map_coords::MapCoords CreatureArrival(const map_coords::MapCoords& stone);

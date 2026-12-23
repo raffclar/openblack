@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -21,6 +23,8 @@
 #define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/EditionSystem.h"
 #include "FileSystem/DefaultFileSystem.h"
+#include "Online/GameDataFiles.h"
+#include "Online/GameDataPrint.h"
 
 using namespace openblack::edition;
 
@@ -235,6 +239,32 @@ TEST_F(EditionFolders, CreatureIsleListsItsOwnFolderThenTheBaseFolder)
 	});
 	// The file of Creature Isle comes first. The base file with the same name in another letter case does not show.
 	EXPECT_EQ(listed, (std::vector<std::string> {"CreatureIsle/Data/mixed.txt", "black/Data/Only.txt"}));
+}
+
+TEST_F(EditionFolders, TheNetworkPrintOfCreatureIsleHasItsOwnFilesFirst)
+{
+	openblack::filesystem::DefaultFileSystem isle;
+	isle.SetGamePath(_base);
+	isle.SetEditionFolder(_isle);
+	openblack::filesystem::DefaultFileSystem base;
+	base.SetGamePath(_base);
+	const std::vector<std::string> paths {"Scripts/info.dat", "Data/Only.txt"};
+	const auto islePrint = openblack::online::game_data::PrintFiles(isle, paths);
+	const auto basePrint = openblack::online::game_data::PrintFiles(base, paths);
+	ASSERT_EQ(islePrint.size(), 2);
+	ASSERT_EQ(basePrint.size(), 2);
+	const std::string isleInfo = "isle info";
+	EXPECT_EQ(
+	    islePrint[0].hash,
+	    openblack::online::game_data::PrintOf("Scripts/info.dat", std::vector<uint8_t>(isleInfo.begin(), isleInfo.end())).hash);
+	EXPECT_NE(islePrint[0].hash, basePrint[0].hash);
+	// A file that only the base game has gives the same print
+	EXPECT_EQ(islePrint[1].hash, basePrint[1].hash);
+	// A server of the base game refuses the join of Creature Isle, because the table of objects differs
+	const auto difference = openblack::online::game_data::FirstDifference(basePrint, islePrint);
+	ASSERT_TRUE(difference.has_value());
+	EXPECT_EQ(difference->server.path, "Scripts/info.dat");
+	EXPECT_TRUE(openblack::online::game_data::RefusesJoin(difference->server.path));
 }
 
 TEST_F(EditionFolders, TheBaseGameListsOnlyItsOwnFolder)

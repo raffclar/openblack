@@ -287,7 +287,7 @@ enum class KindRule : uint8_t
 	/// Never: creatures, buildings, fields, features other than magic mushrooms, lanterns, shields, vortices, teleport
 	/// stones and building pieces
 	Never,
-	/// Always, whatever else holds: the football and a creed
+	/// Always, whatever else holds: the football, a creed and, in Creature Isle, a ring of the Brotherhood
 	Always,
 	/// A static other than a rock: only when it is one of the toys, whatever else holds
 	Toy,

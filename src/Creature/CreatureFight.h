@@ -359,6 +359,9 @@ public:
 
 /// How many of the queued moves are blows at a band (not blocks, steps, miracles or the special move)
 [[nodiscard]] uint32_t QueuedBlows(std::span<const QueuedMove> moves);
+/// In Creature Isle, whether a fighter has not played what a script asked: it plays a blow, or a move that is not a
+/// block waits in its queue
+[[nodiscard]] bool BusyInFight(size_t animation, std::span<const QueuedMove> moves);
 
 // Learning to fight
 

@@ -110,12 +110,14 @@ int main(int argc, char* argv[]) noexcept
 {
 	if (argc < 2)
 	{
-		std::printf("usage: creaturemindtool [--episodes] [--roundtrip] FILE...\n"
-		            "Dumps creature mind files; --roundtrip checks that each writes back byte for byte.\n");
+		std::printf("usage: creaturemindtool [--episodes] [--roundtrip] [--isle] FILE...\n"
+		            "Dumps creature mind files; --roundtrip checks that each writes back byte for byte.\n"
+		            "--isle reads with the limits of Creature Isle (version 50, 19 species rows).\n");
 		return EXIT_FAILURE;
 	}
 	bool episodes = false;
 	bool roundTrip = false;
+	MindLimits limits = k_BaseLimits;
 	int failures = 0;
 	for (const std::string_view arg : std::span(argv + 1, static_cast<size_t>(argc - 1)))
 	{
@@ -129,9 +131,14 @@ int main(int argc, char* argv[]) noexcept
 			roundTrip = true;
 			continue;
 		}
+		if (arg == "--isle")
+		{
+			limits = k_IsleLimits;
+			continue;
+		}
 		const auto bytes = ReadFileBytes(std::filesystem::path(arg)).value_or(std::vector<uint8_t> {});
 		MindFileData mind;
-		const auto result = Read(bytes, mind);
+		const auto result = Read(bytes, mind, MindNames::Always, limits);
 		std::printf("== %s (%zu bytes): %s\n", std::string(arg).c_str(), bytes.size(), ResultToStr(result).data());
 		if (result != MindResult::Success)
 		{

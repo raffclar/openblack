@@ -25,8 +25,10 @@ namespace openblack::ecs::systems
 class TeleportSystem final: public TeleportSystemInterface
 {
 public:
-	explicit TeleportSystem(magic::teleport::DropRule dropRule = magic::teleport::DropRule::AnyVillager)
+	explicit TeleportSystem(magic::teleport::DropRule dropRule = magic::teleport::DropRule::AnyVillager,
+	                        magic::teleport::PlaceRule placeRule = magic::teleport::PlaceRule::NoFixedThing)
 	    : _dropRule(dropRule)
+	    , _placeRule(placeRule)
 	{
 	}
 
@@ -72,6 +74,7 @@ private:
 
 	/// Which villagers the hand may drop onto a stone, as the game that the program plays says
 	magic::teleport::DropRule _dropRule {magic::teleport::DropRule::AnyVillager};
+	magic::teleport::PlaceRule _placeRule {magic::teleport::PlaceRule::NoFixedThing};
 	uint32_t _nextSerial {0};
 	/// When the pools take their next step
 	frame_pace::Pace _poolPace;

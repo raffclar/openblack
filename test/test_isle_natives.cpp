@@ -163,6 +163,10 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[319].name, "PLAY_JC_SPECIAL");
 	EXPECT_EQ(table[319].baseNumber, 326);
 	EXPECT_EQ(table[319].rule, Rule::Changed);
+	// A creature in a fight answers by its fight, and a creature that looks for ever has played
+	EXPECT_EQ(table[61].name, "PLAYED");
+	EXPECT_EQ(table[61].rule, Rule::Changed);
+	EXPECT_EQ(script::isle_natives::BaseNumberOf(table, 61), 64u);
 	EXPECT_EQ(table[490].name, "IN_WIDESCREEN");
 	EXPECT_EQ(table[490].results, 1);
 	EXPECT_EQ(table[490].rule, Rule::New);

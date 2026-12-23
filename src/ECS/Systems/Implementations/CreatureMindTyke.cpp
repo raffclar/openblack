@@ -219,6 +219,17 @@ void CreatureMindSystem::TeachTykes(entt::entity master, const creature_planner:
 	}
 }
 
+bool CreatureMindSystem::HasPlayedInIsle(entt::entity creature)
+{
+	if (HasPlayed(creature))
+	{
+		return true;
+	}
+	const auto* tables = GetTables();
+	const auto* mind = Locator::entitiesRegistry::value().TryGet<const CreatureMindState>(creature);
+	return tables != nullptr && mind != nullptr && mind->planActive && ActionInViewOf(*tables, *mind) == k_LookForeverAction;
+}
+
 void CreatureMindSystem::EndLongLookOfTyke(entt::entity master)
 {
 	const auto tyke = FirstTykeOf(master);

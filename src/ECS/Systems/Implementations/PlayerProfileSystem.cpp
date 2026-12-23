@@ -137,6 +137,7 @@ PlayerProfileSystem::PlayerProfileSystem(player_profiles::Store store, Machine m
 		auto joined = player_profiles::Join(_profiles, ReadProfilesIn(_store.takesFrom->folder));
 		_profiles = std::move(joined.profiles);
 		_notPlayed = std::move(joined.notPlayed);
+		_otherNames = std::move(joined.otherNames);
 	}
 }
 
@@ -189,9 +190,13 @@ void PlayerProfileSystem::CreateProfile(std::u16string_view name, int symbol)
 {
 	const auto accountName = _machine.accountName ? _machine.accountName() : std::u16string {};
 	const auto ticks = _machine.ticks ? _machine.ticks() : 0u;
-	const auto& made = player_profiles::Add(_profiles, name, accountName, player_profiles::CreatureFileName(ticks), symbol);
+	const auto made = player_profiles::Add(_profiles, name, accountName, player_profiles::CreatureFileName(ticks), symbol);
 	// The profile made is the one played from now on
 	_profiles.current = made.name;
+	if (_store.takesFrom.has_value())
+	{
+		player_profiles::ListOtherFirst(_profiles, _otherNames);
+	}
 	if (const auto logger = spdlog::get("game"); logger != nullptr)
 	{
 		SPDLOG_LOGGER_INFO(logger, "Made a player profile, its creature to be kept in {}", made.creatureFile);

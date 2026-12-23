@@ -9,7 +9,11 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <optional>
+
+#include "Common/Edition.h"
 
 // A creature pays for the miracles it casts with its body. It has chants to give for its size and strength over the
 // energy it has above a floor; what it gives costs it energy and tires it, by no more than seven tenths at a time, the
@@ -50,6 +54,20 @@ inline constexpr float k_ChantsPerStamina = 10000.0f;
 inline constexpr float k_ShareToTry = 0.5f;
 /// A try short of this share of the times needed, less one, fizzles
 inline constexpr float k_ShareToSucceed = 0.999f;
+/// Which fight miracles of the player's creature the hand waits for
+enum class FightGestureRule : uint8_t
+{
+	/// The base game: each fight miracle that the creature knows
+	Known,
+	/// Creature Isle: each fight miracle that the creature knows and saw all but one of the times that it needs
+	KnownAndSeen,
+};
+/// The rule of the game that the program plays
+[[nodiscard]] FightGestureRule FightGestureRuleOf(edition::Edition edition) noexcept;
+/// Whether the hand waits for the gesture of a fight miracle that the creature knows, by the sightings of the miracle
+/// and the sightings that the creature needs. In Creature Isle, the share of the sightings must be more than
+/// k_ShareToSucceed. The share counts all but one of the sightings needed, at least one, and more than all counts as all.
+[[nodiscard]] bool WaitsForFightMiracle(FightGestureRule rule, float seen, float needed);
 /// A miracle is cast this much bigger than what it is cast on
 inline constexpr float k_MagnitudeOverSize = 1.1f;
 /// A creature of size 1 is this tall

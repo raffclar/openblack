@@ -79,6 +79,8 @@ public:
 	virtual void ClearForNewLand() = 0;
 	/// The bytes of the whole table, for a saved world; none for a system that keeps no table
 	[[nodiscard]] virtual std::vector<uint8_t> SaveTable() const { return {}; }
+	/// Whether the bytes of SaveTable fit the table: a table with another number of places does not fit
+	[[nodiscard]] virtual bool TableFits(std::span<const uint8_t> bytes) const { return bytes.empty(); }
 	/// Puts back the table of a saved world from the bytes of SaveTable. Returns whether the bytes fit the table.
 	virtual bool LoadTable(std::span<const uint8_t> bytes) { return bytes.empty(); }
 	/// The table of a saved game of the game replaces the table. An object of the old table that is not in the new
