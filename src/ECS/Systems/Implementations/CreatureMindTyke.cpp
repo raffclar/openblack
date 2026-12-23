@@ -30,6 +30,7 @@
 #include "Creature/CreatureMode.h"
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/CreatureWatching.h"
+#include "Creature/TykeFollow.h"
 #include "Creature/TykeLearning.h"
 #include "CreatureMindSystem.h"
 #include "CreatureMindSystemDetail.h"
@@ -158,6 +159,24 @@ std::optional<entt::entity> CreatureMindSystem::FirstTykeOf(entt::entity creatur
 {
 	const auto tykes = TykesOf(creature);
 	return tykes.empty() ? std::nullopt : std::optional(tykes.front());
+}
+
+void CreatureMindSystem::MoveTykes(entt::entity from, entt::entity to)
+{
+	const auto moved = TykesOf(from);
+	if (moved.empty())
+	{
+		return;
+	}
+	const auto kept = TykesOf(to);
+	auto& registry = Locator::entitiesRegistry::value();
+	uint32_t place = 0;
+	for (const auto tyke : creature_tyke::TykesAfterSwap<entt::entity>(moved, kept))
+	{
+		auto& link = registry.Get<TykeMaster>(tyke);
+		link.master = to;
+		link.order = place++;
+	}
 }
 
 std::optional<creature_planner::Plan> CreatureMindSystem::PlanFor(entt::entity creature, Desire desire)

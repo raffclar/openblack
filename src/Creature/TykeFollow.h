@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Creature/CreatureDesires.h"
 
@@ -125,5 +126,16 @@ inline constexpr std::string_view k_StoppedMoveAction = "MoveToPos";
 /// A script that stops the tyke from following sets the tyke free. The master and the tyke cannot want to befriend for
 /// 600 seconds, and the tyke loses that desire.
 constexpr float k_FreedBefriendSeconds = 600.0f;
+
+/// The tykes of a creature after a swap of minds, in the order of their links. Each tyke of the old creature goes to the
+/// front of the list, one after the other. Thus the moved tykes come first in the opposite order, then the tykes that the
+/// creature had.
+template <typename Tyke>
+[[nodiscard]] std::vector<Tyke> TykesAfterSwap(std::span<const Tyke> moved, std::span<const Tyke> kept)
+{
+	std::vector<Tyke> tykes(moved.rbegin(), moved.rend());
+	tykes.insert(tykes.end(), kept.begin(), kept.end());
+	return tykes;
+}
 
 } // namespace openblack::creature_tyke
