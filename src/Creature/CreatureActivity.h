@@ -165,6 +165,9 @@ struct ThingFactsRead
 /// given by their entity numbers.
 void MakeFriends(std::vector<uint32_t>& friendsOfFirst, uint32_t first, std::vector<uint32_t>& friendsOfSecond,
                  uint32_t second);
+/// Two creatures stop being friends: each creature leaves the list of friends of the other. In Creature Isle, a tyke
+/// that stops following its master and that master stop being friends.
+void EndFriends(std::vector<uint32_t>& friendsOfFirst, uint32_t first, std::vector<uint32_t>& friendsOfSecond, uint32_t second);
 /// Two creatures are friends when either one is in the list of friends of the other
 [[nodiscard]] bool AreFriends(std::span<const uint32_t> friendsOfFirst, uint32_t first,
                               std::span<const uint32_t> friendsOfSecond, uint32_t second);

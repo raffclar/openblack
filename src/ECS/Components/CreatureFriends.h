@@ -17,7 +17,8 @@ namespace openblack::ecs::components
 {
 
 /// The creatures that a script made friends of this creature. A creature is never angry with a friend. A script that
-/// makes two creatures friends adds each creature to the list of the other, and nothing removes them.
+/// makes two creatures friends adds each creature to the list of the other. In Creature Isle, a tyke and its master
+/// also become friends when the link starts, and they stop being friends when the tyke stops following.
 struct CreatureFriends
 {
 	/// The friends, by their entity numbers
