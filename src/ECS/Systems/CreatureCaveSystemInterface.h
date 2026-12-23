@@ -63,6 +63,8 @@ public:
 	/// The player's creature the cave is about, and what it knows of it
 	[[nodiscard]] virtual std::optional<entt::entity> GetCreature() const = 0;
 	[[nodiscard]] virtual std::optional<creature_cave::Snapshot> Snapshot() const = 0;
+	/// In Creature Isle, what the cave knows of the first tyke of the player's creature. None when it has no tyke.
+	[[nodiscard]] virtual std::optional<creature_cave::Snapshot> TykeSnapshot() const = 0;
 
 	/// Puts a symbol on a place on the creature's body, or takes the symbols off it; false when it can't
 	virtual bool ApplyTattoo(uint8_t site, uint8_t design, glm::u8vec3 colour) = 0;

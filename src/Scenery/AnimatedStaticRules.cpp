@@ -45,6 +45,23 @@ uint32_t animated_static::StepClip(int32_t openState, uint32_t place, uint32_t e
 	return place > elapsed ? place - elapsed : 0;
 }
 
+uint32_t animated_static::StepBallistaClip(uint32_t place, uint32_t elapsed, uint32_t restingPlace)
+{
+	return std::min(place + elapsed, restingPlace);
+}
+
+animated_static::BallistaPlaces animated_static::BallistaPlacesOf(const glm::vec3& tower, const glm::mat3& axes)
+{
+	const auto& side = axes[0];
+	const auto& up = axes[1];
+	const auto& front = axes[2];
+	// The game multiplies each axis and adds the origin last
+	return {
+	    .pivot = (up * k_BallistaPivotUp) + tower,
+	    .arm = (((up * k_BallistaArmUp) - (front * k_BallistaArmBack)) - (side * k_BallistaArmSide)) + tower,
+	};
+}
+
 bool animated_static::IsMoving(int32_t openState, uint32_t place, uint32_t restingPlace)
 {
 	if (openState == k_Closed && place == restingPlace)

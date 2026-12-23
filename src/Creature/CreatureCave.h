@@ -112,8 +112,6 @@ struct Snapshot
 	std::vector<Skill> skills;
 	/// The first skill that the actions-learnt scroll tells of: 1 (after building) in the base game, 0 in Creature Isle
 	size_t firstScrollSkill {k_BaseScrollRules.firstSkill};
-	/// In Creature Isle, the ordinary skills of the first tyke of the creature. None when it has no tyke.
-	std::optional<std::vector<Skill>> tykeSkills;
 	/// Each miracle of the game's table, by its place in it
 	struct Miracle
 	{
@@ -121,7 +119,7 @@ struct Snapshot
 		/// It has seen the miracle and knows about it
 		bool knownAbout {false};
 		/// The number of the game's help text for having learnt it, which the creature's room shows it by; without one
-		/// (0) the room leaves it out
+		/// (0) the room leaves it out. A tyke has texts of its own.
 		uint32_t learntText {0};
 		/// How far it has learnt it, 0 to 100
 		float learnt {0.0f};
@@ -131,6 +129,8 @@ struct Snapshot
 	float fightBalance {0.0f};
 	/// The first of its 16 spell slots, in table order, that holds a spell now. The attributes scroll names this spell.
 	std::optional<uint32_t> spellOn;
+	/// People killed, animals killed, creatures defeated, battles fought, battles won, poos and mushrooms eaten
+	std::array<int32_t, 7> tallies {};
 };
 
 /// The scrolls' facts about the creature: the percentages cut short as the game does, the age in its hours of game time

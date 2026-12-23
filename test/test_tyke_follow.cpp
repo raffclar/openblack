@@ -148,3 +148,12 @@ TEST(TykeFollow, AProblemOfTheBodyStopsAForcedMoveToAPoint)
 	EXPECT_FALSE(StopsForcedMove(true, false, "MoveToPos"));
 	EXPECT_FALSE(StopsForcedMove(true, true, "GoToTeleport"));
 }
+
+TEST(TykeFollow, TheMovedTykesComeFirstInTheOppositeOrderAfterASwap)
+{
+	const std::vector<int> moved {1, 2, 3};
+	const std::vector<int> kept {7, 8};
+	EXPECT_EQ(TykesAfterSwap<int>(moved, kept), (std::vector<int> {3, 2, 1, 7, 8}));
+	EXPECT_EQ(TykesAfterSwap<int>({}, kept), kept);
+	EXPECT_EQ(TykesAfterSwap<int>(moved, {}), (std::vector<int> {3, 2, 1}));
+}

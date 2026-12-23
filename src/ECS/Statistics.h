@@ -83,6 +83,9 @@ void CountCreaturePoo(ecs::Registry& registry, entt::entity creature);
 /// What the player's creature, the first they got, counts of its life; its fights and the fights it won are its
 /// fight record's. Nothing without a creature.
 [[nodiscard]] statistics::CreatureTallies CreatureTalliesOf(PlayerNames player);
+/// What a creature counts of its life, in the same way. In Creature Isle, the creature room's scroll shows the counts of
+/// the first tyke too.
+[[nodiscard]] statistics::CreatureTallies CreatureTalliesOf(entt::entity creature);
 
 /// What the temple's world scroll tells the player now
 [[nodiscard]] statistics::WorldFigures World(PlayerNames player);

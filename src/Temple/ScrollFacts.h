@@ -58,8 +58,6 @@ struct CreatureFacts
 	/// The actions of the scroll, in their order. The base game tells of taking food from the fields, the totem, the
 	/// village store, fishing and dancing. Creature Isle tells of building first.
 	std::vector<Action> actions;
-	/// In Creature Isle, the same actions for the first tyke of the creature. Empty when the creature has no tyke.
-	std::vector<Action> tykeActions;
 	/// Each desire the creature has, the text of it ("HELP_TEXT_ROOM_PERSONALITY_GREEDY" and so on) and how much,
 	/// of the ten HELP_TEXT_CREATURE_ATTITUDE texts from "extremely"
 	struct Desire

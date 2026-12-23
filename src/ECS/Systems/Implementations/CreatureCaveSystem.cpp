@@ -52,6 +52,7 @@
 #include "ECS/PosedModel.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
+#include "ECS/Statistics.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureHairSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
@@ -64,6 +65,7 @@
 #include "Gui/GameFont.h"
 #include "Gui/TextDatabase.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Input/GameActionMapInterface.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
@@ -90,6 +92,17 @@ uint32_t LearntText(size_t miracle)
 	return magic::HasMagicType(info, static_cast<MagicType>(miracle))
 	           ? static_cast<uint32_t>(magic::GetMagicEffectInfo(info, static_cast<MagicType>(miracle)).creatureLearntEnum)
 	           : 0;
+}
+
+/// In Creature Isle, the number of the game's help text for a tyke having learnt a miracle, 0 for none. The info file
+/// keeps it in a column of the magic effect table that the base game does not have.
+uint32_t TykeLearntText(size_t miracle)
+{
+	if (!Locator::infoExtras::has_value())
+	{
+		return 0;
+	}
+	return Locator::infoExtras::value().Cell(info::Table::MagicEffect, miracle, info::ColumnKind::TykeLearntText).value_or(0);
 }
 
 /// The ordinary skills of the tables, and whether a creature knows each of them
@@ -244,12 +257,28 @@ std::optional<entt::entity> CreatureCaveSystem::GetCreature() const
 std::optional<creature_cave::Snapshot> CreatureCaveSystem::Snapshot() const
 {
 	const auto creature = GetCreature();
-	if (!creature.has_value() || !Locator::entitiesRegistry::has_value())
+	return creature.has_value() ? SnapshotOf(*creature, false) : std::nullopt;
+}
+
+std::optional<creature_cave::Snapshot> CreatureCaveSystem::TykeSnapshot() const
+{
+	const auto creature = GetCreature();
+	if (!creature.has_value() || !Locator::creatureMindSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto tyke = Locator::creatureMindSystem::value().FirstTyke(*creature);
+	return tyke.has_value() ? SnapshotOf(*tyke, true) : std::nullopt;
+}
+
+std::optional<creature_cave::Snapshot> CreatureCaveSystem::SnapshotOf(entt::entity creature, bool tyke) const
+{
+	if (!Locator::entitiesRegistry::has_value())
 	{
 		return std::nullopt;
 	}
 	const auto& registry = Locator::entitiesRegistry::value();
-	const auto* body = registry.TryGet<const Creature>(*creature);
+	const auto* body = registry.Valid(creature) ? registry.TryGet<const Creature>(creature) : nullptr;
 	if (body == nullptr)
 	{
 		return std::nullopt;
@@ -260,15 +289,15 @@ std::optional<creature_cave::Snapshot> CreatureCaveSystem::Snapshot() const
 	snapshot.strength = body->strength;
 	snapshot.fatness = body->fatness;
 	snapshot.alignment = body->alignment;
-	if (const auto* needs = registry.TryGet<const CreatureNeeds>(*creature))
+	if (const auto* needs = registry.TryGet<const CreatureNeeds>(creature))
 	{
 		snapshot.needs = needs->needs;
 	}
-	if (const auto* record = registry.TryGet<const CreatureFightRecord>(*creature))
+	if (const auto* record = registry.TryGet<const CreatureFightRecord>(creature))
 	{
 		snapshot.fightBalance = record->tendency;
 	}
-	if (const auto* spells = registry.TryGet<const CreatureSpells>(*creature))
+	if (const auto* spells = registry.TryGet<const CreatureSpells>(creature))
 	{
 		const auto& slots = spells->spells.slots;
 		const auto on = std::ranges::find_if(slots, [](const auto& slot) { return slot.phase != creature_spells::Phase::Off; });
@@ -277,7 +306,15 @@ std::optional<creature_cave::Snapshot> CreatureCaveSystem::Snapshot() const
 			snapshot.spellOn = static_cast<uint32_t>(std::distance(slots.begin(), on));
 		}
 	}
-	const auto* mind = registry.TryGet<const CreatureMindState>(*creature);
+	// What it counts of its life
+	const auto tallies = player_statistics::CreatureTalliesOf(creature);
+	snapshot.tallies = {
+	    static_cast<int32_t>(tallies.peopleKilled),    static_cast<int32_t>(tallies.animalsKilled),
+	    static_cast<int32_t>(tallies.creaturesKilled), static_cast<int32_t>(tallies.battlesFought),
+	    static_cast<int32_t>(tallies.battlesWon),      static_cast<int32_t>(tallies.poos),
+	    static_cast<int32_t>(tallies.mushroomsEaten),
+	};
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
 	if (mind == nullptr)
 	{
 		return snapshot;
@@ -332,25 +369,18 @@ std::optional<creature_cave::Snapshot> CreatureCaveSystem::Snapshot() const
 		{
 			const auto& knowledge = learnt.knowledge;
 			snapshot.skills = SkillsOf(*tables, knowledge.skillsKnown);
-			// In Creature Isle, the scroll also tells of the first tyke of the creature
-			const auto tyke = Locator::creatureMindSystem::value().FirstTyke(*creature);
-			const auto* tykeMind = tyke.has_value() ? registry.TryGet<const CreatureMindState>(*tyke) : nullptr;
-			if (tykeMind != nullptr && tykeMind->learnt.has_value())
-			{
-				snapshot.tykeSkills = SkillsOf(*tables, tykeMind->learnt->knowledge.skillsKnown);
-			}
-			const auto multiplier = creature_mind_tables::MiracleMultiplier(creature::InfoRow(body->species));
+			auto& minds = Locator::creatureMindSystem::value();
 			for (size_t i = 0; i < tables->miracles.size(); ++i)
 			{
 				const auto& rule = tables->miracles[i];
 				// How far it has learnt a miracle is the times it has seen it over the times it must, whether it
-				// has learnt it or not
-				const auto needed = creature_watching::TimesNeeded(rule.timesToSee, multiplier);
+				// has learnt it or not. The rule of the edition gives the times that it must see it.
+				const auto needed = minds.MiracleSightingsNeeded(creature, i);
 				const auto seen = i < knowledge.miraclesSeen.size() ? knowledge.miraclesSeen[i].count : 0u;
 				snapshot.miracles.push_back({
 				    .name = rule.name,
 				    .knownAbout = i < knowledge.miraclesKnown.size() && knowledge.miraclesKnown[i],
-				    .learntText = LearntText(i),
+				    .learntText = tyke ? TykeLearntText(i) : LearntText(i),
 				    .learnt = CreatureCaveTrophies::PercentLearnt(seen, needed),
 				});
 			}

@@ -361,7 +361,8 @@ TEST(TempleScrolls, TheActionsScrollTellsOfTheFirstTykeAfterTheTykeMark)
 	texts.AddScript(bytes);
 	auto facts = TempleScrolls::Facts::Mock();
 	facts.creature->actions = {{1, true}, {2, false}};
-	facts.creature->tykeActions = {{1, false}, {2, true}};
+	facts.tyke = temple_scrolls::CreatureFacts {};
+	facts.tyke->actions = {{1, false}, {2, true}};
 	TempleScrollText expected(font);
 	for (const std::u16string_view line : {u"Actions", u"Builds.", u"No field."})
 	{
@@ -379,10 +380,67 @@ TEST(TempleScrolls, TheActionsScrollTellsOfTheFirstTykeAfterTheTykeMark)
 	EXPECT_EQ(TempleScrolls::Write(TempleScrolls::Content::CreatureActions, texts, font, facts), expected.GetText());
 
 	// Without a tyke the scroll has no mark
-	facts.creature->tykeActions.clear();
+	facts.tyke.reset();
 	const auto alone = TempleScrolls::Write(TempleScrolls::Content::CreatureActions, texts, font, facts);
 	ASSERT_TRUE(alone.has_value());
 	EXPECT_EQ(alone->find(u"<TYKETEXTCOLOUR>"), std::u16string::npos);
+}
+
+TEST(TempleScrolls, TheAttributesAndMiraclesScrollsTellOfTheFirstTykeAfterTheTykeMark)
+{
+	const auto font = LoadFont();
+	gui::TextDatabase texts;
+	const std::u16string script = u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_CREATURE_SCROLL_TITLE\", \"A\")\n"
+	                              u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_CREATURE_SCROLL_NAME\", \"Name: $s\")\n"
+	                              u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_MAGIC_SCROLL_TITLE\", \"AA\")\n";
+	std::vector<uint8_t> bytes;
+	for (const auto c : script)
+	{
+		bytes.push_back(static_cast<uint8_t>(c & 0xFF));
+		bytes.push_back(static_cast<uint8_t>(c >> 8));
+	}
+	texts.AddScript(bytes);
+	auto facts = TempleScrolls::Facts::Mock();
+	ASSERT_TRUE(facts.creature.has_value());
+	const auto write = [&](TempleScrolls::Content content) {
+		const auto text = TempleScrolls::Write(content, texts, font, facts);
+		return text.value_or(std::u16string());
+	};
+	TempleScrollText mark(font);
+	mark.Add(u"<TYKETEXTCOLOUR>");
+	const auto withoutEnd = [](const std::u16string& text) {
+		return text.substr(0, text.size() - std::u16string_view(u"<E>").size());
+	};
+
+	// Without a tyke, the scrolls have no mark
+	const auto attributes = write(TempleScrolls::Content::CreatureAttributes);
+	const auto miracles = write(TempleScrolls::Content::CreatureMiracles);
+	EXPECT_EQ(attributes.find(u"<TYKETEXTCOLOUR>"), std::u16string::npos);
+	EXPECT_EQ(miracles.find(u"<TYKETEXTCOLOUR>"), std::u16string::npos);
+
+	// The tyke's attributes are the creature's lines with no title, after a blank line, the mark and a blank line
+	facts.tyke = facts.creature;
+	const std::u16string_view attributesTitle = u"A<N><N><N>";
+	ASSERT_EQ(attributes.substr(0, attributesTitle.size()), attributesTitle);
+	const auto attributeLines = withoutEnd(attributes).substr(attributesTitle.size());
+	EXPECT_EQ(write(TempleScrolls::Content::CreatureAttributes),
+	          withoutEnd(attributes) + u"<N>" + mark.GetText() + u"<N>" + attributeLines + u"<E>");
+	// The tyke's lines tell of the tyke
+	facts.tyke->name = u"Tyke";
+	EXPECT_NE(write(TempleScrolls::Content::CreatureAttributes).find(u"<N>Name: Tyke<N>"), std::u16string::npos);
+
+	// The tyke's miracles follow a blank line and the mark, with no blank line after the mark
+	const std::u16string_view miraclesTitle = u"AA<N><N><N>";
+	ASSERT_EQ(miracles.substr(0, miraclesTitle.size()), miraclesTitle);
+	const auto miracleLines = withoutEnd(miracles).substr(miraclesTitle.size());
+	ASSERT_FALSE(miracleLines.empty());
+	EXPECT_EQ(write(TempleScrolls::Content::CreatureMiracles),
+	          withoutEnd(miracles) + u"<N>" + mark.GetText() + miracleLines + u"<E>");
+
+	// Without the player's creature, the scrolls tell nothing of a tyke
+	facts.creature.reset();
+	EXPECT_EQ(write(TempleScrolls::Content::CreatureAttributes).find(u"<TYKETEXTCOLOUR>"), std::u16string::npos);
+	EXPECT_EQ(write(TempleScrolls::Content::CreatureMiracles).find(u"<TYKETEXTCOLOUR>"), std::u16string::npos);
 }
 
 TEST(TempleScrolls, TheCreaturesMindListsItsDesires)
