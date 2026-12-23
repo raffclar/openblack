@@ -66,13 +66,15 @@ public:
 	/// The edition gives the rule of the help to build a house
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
-	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0)
+	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
+	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
 	    , _friends(friends)
 	    , _foodFeedsCreatures(foodFeedsCreatures)
 	    , _handfulExtraFood(handfulExtraFood)
+	    , _startFire(startFire)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -768,6 +770,8 @@ private:
 	bool _foodFeedsCreatures;
 	/// The food that each new handful of a creature gets after the limit of the store
 	uint32_t _handfulExtraFood;
+	/// The agenda of the edition for the action that starts a fire
+	creature_mind::StartFireAgenda _startFire;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
