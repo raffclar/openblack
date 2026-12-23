@@ -314,6 +314,7 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 	}
 	creature_object_actions::KindFacts facts;
 	bool staticsByRow = false;
+	bool alwaysPickedUp = false;
 	const auto thing = [&] {
 		if (registry.AllOf<Creature>(object))
 		{
@@ -371,6 +372,10 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 			                         ? ecs::mobile_object_record::Of(Locator::infoConstants::value(), *mobile)
 			                         : nullptr;
 			const auto kind = record != nullptr ? record->mobileType : MobileObjectInfo::None;
+			// In Creature Isle, a creature can always pick up a ring of the Brotherhood
+			alwaysPickedUp =
+			    record != nullptr && Locator::infoExtras::has_value() &&
+			    info::CreatureAlwaysPicksUpMobileObject(Locator::infoExtras::value().Layout(), static_cast<size_t>(kind));
 			return ecs::physics_classes::MobileObjectPhysicsRow(mobile->type, kind) == MobileObjectInfo::Creed
 			           ? Thing::Creed
 			           : Thing::MobileObject;
@@ -439,6 +444,10 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 	}();
 	facts.thing = thing;
 	facts.rule = staticsByRow ? creature_object_actions::KindRule::ListedStatic : creature_object_actions::RuleOf(thing);
+	if (alwaysPickedUp)
+	{
+		facts.rule = creature_object_actions::KindRule::Always;
+	}
 	// In Creature Isle, a creature that a script controls also takes a person or an animal that a script locked
 	if ((thing == Thing::Villager || thing == Thing::Animal) && Locator::infoExtras::has_value() &&
 	    Locator::infoExtras::value().Layout().scriptedCreatureTakesLockedLiving)
