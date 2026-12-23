@@ -1562,7 +1562,7 @@ DecodeError ReadAction(Reader& in, Action& action)
 		{
 			return DecodeError::Truncated;
 		}
-		if (act > static_cast<uint8_t>(DebugWorld::Act::BonusCreature))
+		if (act > static_cast<uint8_t>(DebugWorld::Act::IsleEnding))
 		{
 			return DecodeError::Value;
 		}

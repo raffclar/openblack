@@ -72,6 +72,8 @@ std::string_view NameOf(DebugWorld::Act act) noexcept
 		return "player_alignment";
 	case DebugWorld::Act::BonusCreature:
 		return "bonus_creature";
+	case DebugWorld::Act::IsleEnding:
+		return "isle_ending";
 	}
 	return "unknown";
 }
@@ -142,6 +144,12 @@ std::optional<std::string_view> WorldActRefusal(const DebugWorld& act) noexcept
 		if (act.value != 0.0f && act.value != 1.0f)
 		{
 			return "the value of a bonus creature is not 0 or 1";
+		}
+		return std::nullopt;
+	case DebugWorld::Act::IsleEnding:
+		if (act.value != 0.0f && act.value != 1.0f)
+		{
+			return "the value of the ending is not 0 or 1";
 		}
 		return std::nullopt;
 	}
@@ -215,6 +223,9 @@ bool ApplyWorldAct(WorldTarget& target, const DebugWorld& act)
 		break;
 	case DebugWorld::Act::BonusCreature:
 		target.SetBonusUnlocked(act.index, act.value == 1.0f);
+		break;
+	case DebugWorld::Act::IsleEnding:
+		target.SetIsleEnding(act.value == 1.0f);
 		break;
 	}
 	return true;

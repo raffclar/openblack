@@ -143,6 +143,8 @@ public:
 	virtual void SetTimeOfDay(float hours) = 0;
 	virtual void SetPlayerAlignment(PlayerNames player, float alignment) = 0;
 	virtual void SetBonusUnlocked(size_t bonus, bool unlocked) = 0;
+	/// In Creature Isle, the island control plays the first version of the ending, or the live ending
+	virtual void SetIsleEnding(bool first) = 0;
 };
 
 /// Does a change of the debug menus. Returns false when the change is refused, and then nothing changes.

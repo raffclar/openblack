@@ -331,6 +331,10 @@ public:
 	[[nodiscard]] LHVMVersion GetVersion() const { return _version; }
 	[[nodiscard]] const VMReferences& GetReferences() const { return _references; }
 
+	/// Replaces the instruction at the address. The program that a save keeps then has the new instruction. False when
+	/// the address is not in the program.
+	bool SetInstruction(uint32_t address, const VMInstruction& instruction);
+
 	/// Changes a global variable's value, keeping its type
 	void SetVariable(uint32_t id, VMValue value);
 	/// Gives a global variable a value and the type of the value, as the assignment of a script does. The variable takes

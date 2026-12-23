@@ -26,6 +26,7 @@
 #include "Help/Spirits.h"
 #include "LHScriptX/Script.h"
 #include "Locator.h"
+#include "Story/IsleEndingGame.h"
 
 namespace openblack::debug_acts
 {
@@ -71,6 +72,14 @@ public:
 		if (Locator::config::has_value())
 		{
 			Locator::config::value().unlockedBonusCreatures.set(bonus, unlocked);
+		}
+	}
+
+	void SetIsleEnding(bool first) override
+	{
+		if (Locator::vm::has_value())
+		{
+			isle_ending::ChooseEnding(Locator::vm::value(), first ? isle_ending::Ending::First : isle_ending::Ending::Live);
 		}
 	}
 };
