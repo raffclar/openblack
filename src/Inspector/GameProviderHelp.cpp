@@ -158,6 +158,8 @@ std::unique_ptr<ProviderInterface> HelpProvider(const GameSeamInterface* seam)
 			        result["last_click_turn"] = dialogue->GetLastClickTurn();
 			        result["drawn"] = dialogue->IsDrawn();
 			        result["box_shown"] = dialogue->GetDisplay().IsBoxShown();
+			        // A single line shows alone in the middle of the screen, after the box lost its earlier lines
+			        result["single_line"] = dialogue->GetDisplay().IsSingleLine();
 		        }
 		        return result;
 	        }));
