@@ -355,10 +355,11 @@ creaturemind::MindFileData creature_mind_model::ToFile(const creature_desires::D
 {
 	const auto& knowledge = learnt.knowledge;
 	auto file = learnt.file != nullptr ? *learnt.file : Skeleton(knowledge.skillsSeen.size(), knowledge.miraclesSeen.size());
-	// Written as the current version. For each field that an older version lacks, the game writes the value of the new
-	// creature that the file was loaded over: no leash known, empty tattoo slots, no learning counts, a full fight health
-	// and the last two numbers 0 and -1.
-	if (file.version != creaturemind::k_CurrentVersion)
+	// An older file is written as the current version. For each field that an older version lacks, the game writes the
+	// value of the new creature that the file was loaded over: no leash known, empty tattoo slots, no learning counts, a
+	// full fight health and the last two numbers 0 and -1. A file of Creature Isle keeps its version and the values of
+	// its later fields.
+	if (file.version < creaturemind::k_CurrentVersion)
 	{
 		const auto skeleton = Skeleton(knowledge.skillsSeen.size(), knowledge.miraclesSeen.size());
 		file.version = creaturemind::k_CurrentVersion;
@@ -441,7 +442,14 @@ creaturemind::MindFileData creature_mind_model::ToFile(const creature_desires::D
 			}
 		}
 	}
-	file.opinions = learnt.opinions;
+	// The opinions of the file that have no row in the table of actions go out as the file had them
+	std::vector<float> opinions = learnt.opinions;
+	if (file.opinions.has_value() && file.opinions->size() > opinions.size())
+	{
+		opinions.insert(opinions.end(), std::next(file.opinions->begin(), static_cast<std::ptrdiff_t>(opinions.size())),
+		                file.opinions->end());
+	}
+	file.opinions = std::move(opinions);
 	Sightings(knowledge.skillsSeen, file.actionsSeen);
 	Sightings(knowledge.miraclesSeen, file.miraclesSeen);
 	file.attitudeToPlayer = attitudeToPlayer;

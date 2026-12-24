@@ -201,6 +201,9 @@ TEST(CreatureMindFile, RejectsWhatIsNotAMind)
 	bytes = Write(SampleMind());
 	bytes[0] = 99;
 	EXPECT_EQ(Read(bytes, read), MindResult::ErrUnsupportedVersion);
+	// A version after 50 is refused
+	bytes[0] = 51;
+	EXPECT_EQ(Read(bytes, read), MindResult::ErrUnsupportedVersion);
 	bytes = Write(SampleMind());
 	bytes.resize(bytes.size() - 5);
 	EXPECT_EQ(Read(bytes, read), MindResult::ErrTruncated);
@@ -231,9 +234,9 @@ TEST(CreatureMindFile, ACreatureIsleFileOfVersion50ReadsAndWritesBackByteForByte
 	EXPECT_EQ(bytes[8], 0x81);
 	EXPECT_EQ(bytes[bytes.size() - 17], 0x81);
 
-	// The base game refuses the file. Creature Isle reads each field.
+	// The base game refuses the Crocodile. Creature Isle reads each field.
 	MindFileData read;
-	EXPECT_EQ(Read(bytes, read), MindResult::ErrUnsupportedVersion);
+	EXPECT_EQ(Read(bytes, read), MindResult::ErrNotAMindFile);
 	ASSERT_EQ(Read(bytes, read, MindNames::Always, k_IsleLimits), MindResult::Success);
 	EXPECT_EQ(read.speciesRow, 18u);
 	EXPECT_EQ(read.tattooBits, 0x81);
@@ -1410,9 +1413,10 @@ TEST(CreatureMindFile, ANewCreatureIsleCreatureWritesVersion50WithTheValuesOfANe
 	EXPECT_EQ(read.unknown8, 0u);
 	EXPECT_EQ(read.unknown9, 1.0f);
 	EXPECT_TRUE(read.trailing.empty());
-	// The base game refuses the file
+	// The base game reads the file too, and keeps each value of Creature Isle
 	MindFileData base;
-	EXPECT_EQ(Read(bytes, base), MindResult::ErrUnsupportedVersion);
+	ASSERT_EQ(Read(bytes, base), MindResult::Success);
+	EXPECT_EQ(Write(base), bytes);
 }
 
 TEST(CreatureMindFile, ACreatureIsleFileKeepsTheValuesOfTheLiveCreature)
@@ -1506,4 +1510,61 @@ TEST(CreatureMindFile, ACreatureIsleFileGivesItsLinkValuesFromVersion40)
 	values = creature_mind_model::IsleLinkOf(file);
 	EXPECT_FALSE(values.tyke.has_value());
 	EXPECT_FALSE(values.masterPlace.has_value());
+}
+
+// Deviation 329: the base game loads a creature that Creature Isle saved, and saves it again with nothing lost
+TEST(CreatureMindFile, TheBaseGameWritesBackACreatureIsleFileWithItsValues)
+{
+	const creature_desires::Desires desires;
+	auto isle = FreshIsleMind(desires);
+	for (size_t i = 0; i < isle.opinions.size(); ++i)
+	{
+		isle.opinions[i] = static_cast<float>(i) / 100.0f;
+	}
+	isle.knowledge.skillsKnownPastTable = {332};
+	auto file = creature_mind_model::ToFile(desires, isle, 13, 0.5f, 7, 3);
+	creature_mind_model::ToIsleFile(file, {.tyke = true,
+	                                       .masterPlace = 2,
+	                                       .follow = true,
+	                                       .homeDistance = 40.0f,
+	                                       .navigation = false,
+	                                       .rightHandOnly = true,
+	                                       .selfFastTurn = 4321,
+	                                       .life = 0.25f});
+	(*file.learningCounts)[45] = {.a = 4, .b = 5, .c = 6};
+	file.miraclesSeen[43] = {.count = 9, .turn = 30};
+	const auto bytes = Write(file);
+
+	// The base game reads it with the base limits, into a mind of the base tables: 328 opinions and 42 miracles
+	MindFileData read;
+	ASSERT_EQ(Read(bytes, read), MindResult::Success);
+	creature_watching::Knowledge knowledge;
+	knowledge.skillsSeen.assign(6, {});
+	knowledge.miraclesSeen.assign(42, {});
+	knowledge.skillsKnown.assign(6, false);
+	knowledge.miraclesKnown.assign(42, false);
+	const auto fresh = creature_mind_model::Fresh(desires, std::vector<float>(328, 0.0f), knowledge);
+	const auto loaded = creature_mind_model::FromFile(read, desires, fresh);
+	EXPECT_EQ(loaded.learnt.opinions.size(), 328u);
+	EXPECT_EQ(loaded.learnt.knowledge.skillsKnownPastTable, std::vector<uint32_t> {332});
+
+	// The base game writes the file back as version 50, with the rows and the values that it does not use
+	const auto again = creature_mind_model::ToFile(loaded.desires, loaded.learnt, loaded.developmentPhase,
+	                                               loaded.attitudeToPlayer, loaded.turnsLookedAt, loaded.speciesRow);
+	EXPECT_EQ(again.version, k_IsleVersion);
+	ASSERT_TRUE(again.opinions.has_value());
+	EXPECT_EQ(again.opinions->size(), 337u);
+	EXPECT_EQ(again.opinions->back(), static_cast<float>(336) / 100.0f);
+	EXPECT_EQ(again.miraclesSeen.size(), 44u);
+	EXPECT_EQ(again.miraclesSeen[43].count, 9u);
+	EXPECT_EQ(again.learningCounts->size(), 46u);
+	EXPECT_EQ(again.learningCounts->back().a, 4u);
+	EXPECT_EQ(again.unknown5, (std::array<int32_t, 2> {1, 2}));
+	EXPECT_EQ(again.unknown7, 4321u);
+	EXPECT_EQ(again.unknown9, 0.25f);
+	MindFileData isleRead;
+	ASSERT_EQ(Read(Write(again), isleRead, MindNames::Always, k_IsleLimits), MindResult::Success);
+	EXPECT_EQ(Write(isleRead), Write(again));
+	EXPECT_EQ(isleRead.navigation, 0u);
+	EXPECT_EQ(isleRead.rightHandOnly, 1u);
 }

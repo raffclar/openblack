@@ -574,7 +574,11 @@ void CreatureMindSystem::ApplyLoaded(entt::entity creature, CreatureMindState& m
 			fights.SetFightHealth(creature, *file.fightHealth);
 		}
 	}
-	TakeIsleValues(registry, creature, file);
+	// Only Creature Isle uses the values of the later versions. The base game keeps them in the file that it loaded.
+	if (ecs::CreatureMindLimits().writtenVersion >= creaturemind::k_IsleVersion)
+	{
+		TakeIsleValues(registry, creature, file);
+	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} took up a mind file: version {}, stage {}",
 	                   entt::to_integral(creature), file.version, mind.developmentPhase);
 }
@@ -780,7 +784,7 @@ std::optional<creaturemind::MindFileData> CreatureMindSystem::SaveMind(entt::ent
 	}
 	creature_mind_model::SetSavedBy(file, ownerFile, profile);
 	// Creature Isle writes version 50, which also keeps the new values of the creature
-	if (ecs::CreatureMindLimits().newestVersion >= creaturemind::k_IsleVersion)
+	if (ecs::CreatureMindLimits().writtenVersion >= creaturemind::k_IsleVersion)
 	{
 		creature_mind_model::ToIsleFile(file, IsleValuesOf(registry, creature));
 	}
