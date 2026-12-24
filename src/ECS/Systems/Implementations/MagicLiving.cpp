@@ -462,7 +462,9 @@ bool magic_living::TakesEffectItsOwnWay(entt::entity entity, magic::EffectValues
 	}
 	if (damage > 0.0f)
 	{
-		if (fighting->fighter.health <= 0.0f && Locator::creatureFightSystem::has_value())
+		// In Creature Isle, a script can hold the end of the fight: the creature fights on with no fight health
+		if (fighting->fighter.health <= 0.0f && Locator::creatureFightSystem::has_value() &&
+		    !Locator::creatureFightSystem::value().FightLocked())
 		{
 			Locator::creatureFightSystem::value().KnockOut(entity);
 		}

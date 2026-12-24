@@ -287,6 +287,8 @@ public:
 	/// In Creature Isle, a script holds the end of the fights: a creature with no fight health left fights on, and the
 	/// script decides the winner. The value stays as the script gives it; a value that is not zero holds the end.
 	virtual void SetFightLock(int32_t /*value*/) {}
+	/// Whether a script holds the end of the fights now
+	[[nodiscard]] virtual bool FightLocked() const { return false; }
 	/// In Creature Isle, a script makes the fighters do only their queued moves. A value of 1 stops the step that keeps
 	/// a fighter inside the arena, and a value that is not zero stops the move that pulls apart two bodies that touch.
 	virtual void SetFightQueueOnly(int32_t /*value*/) {}

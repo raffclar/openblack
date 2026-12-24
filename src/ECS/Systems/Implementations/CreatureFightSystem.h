@@ -128,6 +128,7 @@ public:
 	void SetFightExit(bool allowed) override { _fightExit = allowed; }
 	[[nodiscard]] bool GetFightExit() const override { return _fightExit; }
 	void SetFightLock(int32_t value) override { _fightLock = value; }
+	[[nodiscard]] bool FightLocked() const override { return _fightLock != 0; }
 	void SetFightQueueOnly(int32_t value) override { _fightQueueOnly = value; }
 	void ClearQueue(entt::entity creature) override;
 	[[nodiscard]] bool FightMusicHeard(const glm::vec3& camera) const override;
