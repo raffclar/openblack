@@ -347,6 +347,9 @@ public:
 	[[nodiscard]] virtual bool IsActing(entt::entity /*creature*/) const { return false; }
 	/// Whether the creature lies dead, knocked out or doing one of the actions of lying dead for now or for good
 	[[nodiscard]] virtual bool IsLyingDead(entt::entity /*creature*/) { return false; }
+	/// Whether the mark that the creature fainted keeps it from reactions. In Creature Isle, the act on a thing in the
+	/// hand also sets the mark. The base game uses the faint itself.
+	[[nodiscard]] virtual bool FaintMarkStopsReactions(entt::entity /*creature*/) const { return false; }
 	/// Before an action that needs empty hands and that does not come from its mind starts, the creature checks its
 	/// hands as before a step of the mind. A faint and the taunt before a fight do this check. With a thing in the hand,
 	/// it starts to let go of the thing when its body and hands are free. This tells what the check did on this turn.
@@ -464,6 +467,9 @@ public:
 		/// Deciding on the plan holds back the desires that oppose its desire. An order from the other creature of a
 		/// fight does not.
 		bool suppressesOpposed {true};
+		/// The plan is an order of the leash on a thing or on the land. In Creature Isle, such an order first clears the
+		/// mark that the creature fainted, so that the order does not wait for the act on a thing in the hand.
+		bool leashOrder {false};
 	};
 	/// The creature has eaten a magic mushroom: once it is done with what it is doing it becomes high, unless it is
 	/// about to already

@@ -695,6 +695,11 @@ bool Available(const ecs::Registry& registry, entt::entity entity, Reaction type
 	{
 		return false;
 	}
+	// In Creature Isle, nor does one with the mark that it fainted, which the act on a thing in the hand also sets
+	if (Locator::creatureMindSystem::has_value() && Locator::creatureMindSystem::value().FaintMarkStopsReactions(entity))
+	{
+		return false;
+	}
 	if (const auto* mind = registry.TryGet<const CreatureMindState>(entity);
 	    mind != nullptr && mind->learnt.has_value() && mind->learnt->mimicry.has_value())
 	{

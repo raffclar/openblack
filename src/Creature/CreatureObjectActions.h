@@ -20,6 +20,8 @@
 #include <glm/vec3.hpp>
 
 #include "3D/AllMeshes.h"
+#include "Common/Edition.h"
+#include "Enums.h"
 
 /// What a creature does with the things about it: picking them up, holding, examining, eating, putting down, tossing
 /// away and throwing them, knocking them down, and pointing at them. Each is played on the body by animations, and
@@ -511,5 +513,45 @@ constexpr float k_LeastFoodKeptDown = 5.0f;
 [[nodiscard]] constexpr bool RefusesSortAfter(bool poisoned)
 {
 	return !poisoned;
+}
+/// Which things a creature counts as a toy ball, which it kicks about for fun
+enum class ToyBallRule : uint8_t
+{
+	/// The football, or a static with the model of the toy ball
+	ToyBallModel,
+	/// The football, or a static of the kind of the toy ball, the bowling ball or the soft ball
+	BallKinds,
+};
+/// The kind of a static that Creature Isle adds: the soft ball
+inline constexpr auto k_SoftBallKind = static_cast<MobileStaticInfo>(74);
+/// Whether a static is a toy ball, by its model and its kind
+[[nodiscard]] bool IsToyBallStatic(ToyBallRule rule, MeshId mesh, MobileStaticInfo kind);
+
+/// In Creature Isle, a kick needs the thing low, and a toy ball near. Each limit is this share of the creature's height.
+constexpr float k_KickLimitShareOfHeight = 0.5f;
+/// Whether a creature that needs the thing low and near can kick it:
+/// - the thing is less high above the land than the limit;
+/// - a toy ball is also nearer to the creature than the limit, along the ground.
+[[nodiscard]] bool LowAndNearEnoughToKick(float heightAboveLand, float distance, bool toyBall, float creatureHeight);
+
+/// The rules of the things that a creature acts on, which the edition selects one time
+struct EditionRules
+{
+	ToyBallRule toyBall {ToyBallRule::ToyBallModel};
+	/// A kick needs the thing low and a toy ball near (see LowAndNearEnoughToKick)
+	bool kickNeedsLowAndNear {false};
+};
+/// The base game knows a toy ball by its model, and it kicks a thing at any height or distance. Creature Isle knows a
+/// toy ball by its kind, and a kick needs the thing low and a toy ball near.
+[[nodiscard]] constexpr EditionRules EditionRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.toyBall = ToyBallRule::BallKinds, .kickNeedsLowAndNear = true};
+	}
+	return {};
 }
 } // namespace openblack::creature_object_actions

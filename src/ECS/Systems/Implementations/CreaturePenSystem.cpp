@@ -25,6 +25,7 @@
 #include "Creature/TemplePen.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
@@ -158,8 +159,12 @@ void CreaturePenSystem::CreatureTurn(ecs::Registry& registry, entt::entity entit
 			}
 		}
 		// Once a turn, at the start of its turn, its body shows its own size, or the smaller size in its pen. What changes
-		// its size later in the turn shows from its next turn.
-		ShowAtSize(creature, penSize.value_or(creature.size));
-		transform.scale = glm::vec3(_world.drawnScale(creature.species, ShownSize(creature)));
+		// its size later in the turn shows from its next turn. In Creature Isle, a creature that a script holds at a scale
+		// keeps the scale.
+		if (!registry.AllOf<CreatureHeldScale>(entity))
+		{
+			ShowAtSize(creature, penSize.value_or(creature.size));
+			transform.scale = glm::vec3(_world.drawnScale(creature.species, ShownSize(creature)));
+		}
 	}
 }

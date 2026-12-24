@@ -57,6 +57,12 @@ Speeds creature_locomotion::SpeedsFor(float size, bool fast)
 	return {.walk = k_WalkPerSize * factor, .run = k_RunPerSize * factor};
 }
 
+float creature_locomotion::WalkRadius(float ownSize, float shownSize, float shownRadius, std::optional<float> heldScale)
+{
+	const auto size = heldScale.value_or(ownSize);
+	return shownSize > 0.0f ? (size / shownSize) * shownRadius : shownRadius;
+}
+
 float creature_locomotion::TargetSpeed(float fraction, float runSpeed)
 {
 	// A share that is not more than 0 gives 0. This includes a negative zero and a share that is not a number

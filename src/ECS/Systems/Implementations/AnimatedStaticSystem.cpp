@@ -120,8 +120,8 @@ entt::entity MakeBallistaPart(ecs::DrawnRegistry& drawn, entt::entity ballista, 
 /// tower. Only the arm plays a clip: the shoot clip, or the pull-back clip after a script closes the ballista. The clip
 /// plays on to its resting place whatever the open state. The pivot and the arm take the land's light of the pivot.
 /// Gives whether a part moved.
-bool UpdateBallista(ecs::DrawnRegistry& drawn, entt::entity ballista, const Transform& transform, AnimatedStaticPose& pose,
-                    bool drawnNow, uint32_t elapsed)
+bool UpdateBallista(ecs::DrawnRegistry& drawn, entt::entity ballista, const Transform& transform, const AimedArm& aim,
+                    AnimatedStaticPose& pose, bool drawnNow, uint32_t elapsed)
 {
 	bool changed = false;
 	const auto partOf = [&drawn, ballista](entt::entity part) {
@@ -140,17 +140,19 @@ bool UpdateBallista(ecs::DrawnRegistry& drawn, entt::entity ballista, const Tran
 		changed = true;
 	}
 	const auto places = animated_static::BallistaPlacesOf(transform.position, transform.rotation);
-	const auto place = [&drawn, &transform, &changed, &places](entt::entity part, const glm::vec3& at) {
+	const auto axes = animated_static::BallistaAxesOf(transform.rotation, aim.yaw, aim.pitch);
+	const auto place = [&drawn, &transform, &changed, &places](entt::entity part, const glm::vec3& at,
+	                                                           const glm::mat3& rotation) {
 		auto& placed = drawn.Get<Transform>(part);
-		if (placed.position != at || placed.rotation != transform.rotation || placed.scale != transform.scale)
+		if (placed.position != at || placed.rotation != rotation || placed.scale != transform.scale)
 		{
-			placed = {.position = at, .rotation = transform.rotation, .scale = transform.scale};
+			placed = {.position = at, .rotation = rotation, .scale = transform.scale};
 			changed = true;
 		}
 		drawn.Get<BallistaPart>(part).lightFrom = places.pivot;
 	};
-	place(pose.pivot, places.pivot);
-	place(pose.arm, places.arm);
+	place(pose.pivot, places.pivot, axes.pivot);
+	place(pose.arm, places.arm, axes.arm);
 
 	const auto clipNumber = pack_numbers::GameAnimation(
 	    Numbers(), pose.armPullsBack ? animated_static::k_BallistaPullBackPackClip : animated_static::k_BallistaShootPackClip);
@@ -363,7 +365,10 @@ void AnimatedStaticSystem::Update(std::chrono::milliseconds frameGameTime)
 		    }
 		    if (animated_static::IsBallista(type))
 		    {
-			    changed |= UpdateBallista(drawn, entity, transform, pose, drawnNow, elapsed);
+			    // A ballista with no aim kept points its pivot and its arm the way of its tower
+			    const auto* aim = registry.TryGet<const AimedArm>(entity);
+			    changed |=
+			        UpdateBallista(drawn, entity, transform, aim != nullptr ? *aim : AimedArm {}, pose, drawnNow, elapsed);
 			    return;
 		    }
 		    const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(*defaultAnim));

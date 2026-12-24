@@ -104,14 +104,14 @@ float SizeLike(float localShownSize, float addedShare)
 	return (addedShare + k_SmallestShareOfSize) * localShownSize;
 }
 
-std::vector<MagicType> MiraclesToLearn(const ecs::components::Player::Miracles& miracles, bool temple)
+std::vector<MagicType> MiraclesToLearn(const ecs::components::Player::Miracles& miracles, bool temple, size_t magicTypes)
 {
 	std::vector<MagicType> learnt;
 	if (!temple)
 	{
 		return learnt;
 	}
-	for (size_t index = 1; index < ecs::components::Player::k_MagicTypeCount; ++index)
+	for (size_t index = 1; index < magicTypes; ++index)
 	{
 		const auto type = static_cast<MagicType>(index);
 		if (player_miracles::IsMagicTypeEnabled(miracles, type) ||
@@ -169,7 +169,7 @@ void Start(World& world, PlayerNames player, ecs::components::ComputerPlayer& st
 	}
 	if (creature.has_value() && LearnsMiracles(state, facts))
 	{
-		for (const auto miracle : MiraclesToLearn(world.Miracles(player), facts.temple))
+		for (const auto miracle : MiraclesToLearn(world.Miracles(player), facts.temple, world.MagicTypeCount()))
 		{
 			world.Teach(*creature, miracle);
 		}
