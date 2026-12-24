@@ -84,6 +84,8 @@ public:
 	virtual bool AskStartQuestion(bool hasCreature) = 0;
 	/// The challenge file of the scripts. None for the file in its usual folder.
 	[[nodiscard]] virtual std::optional<std::filesystem::path> ChallengeFile() = 0;
+	/// The map script that a settings file names, relative to the game's folder. None for the map script of the edition.
+	[[nodiscard]] virtual std::optional<std::filesystem::path> MapScriptFile() { return std::nullopt; }
 	/// The script of the land gives a command for the land information box
 	virtual void ShowLandMessage(const land_message::Message& /*message*/) {}
 	/// A world loaded, before the next report of the hand and the view of this computer. The view keeps the camera as the
@@ -265,12 +267,14 @@ public:
 };
 
 /// The land script that a new game starts on: the first land script of the map script. None when the map script or its
-/// land script is not there.
-[[nodiscard]] std::optional<std::filesystem::path> MapScriptLand();
+/// land script is not there. The map script is the given file, or with none, the map script of the edition.
+[[nodiscard]] std::optional<std::filesystem::path>
+MapScriptLand(const std::optional<std::filesystem::path>& mapScript = std::nullopt);
 
-/// The start mode that the map script of the edition selects. Default when the map reader of the edition does not know
-/// SET_STARTUP, or when the map script is not there.
-[[nodiscard]] lhscriptx::map_script::StartupMode MapScriptStartup();
+/// The start mode that the map script selects: the given file, or with none, the map script of the edition. Default when
+/// the map reader of the edition does not know SET_STARTUP, or when the map script is not there.
+[[nodiscard]] lhscriptx::map_script::StartupMode
+MapScriptStartup(const std::optional<std::filesystem::path>& mapScript = std::nullopt);
 
 /// Both advisors go home, the good advisor first. The advisors of a help script go from view and do not fly home.
 void SendAdvisorsHome(bool helpScript);
