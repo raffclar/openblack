@@ -40,8 +40,10 @@ namespace openblack::ecs::systems
 class CreatureFightSystem final: public CreatureFightSystemInterface
 {
 public:
-	explicit CreatureFightSystem(creature_fight::HitCount hitCount = creature_fight::HitCount::Blows)
+	explicit CreatureFightSystem(creature_fight::HitCount hitCount = creature_fight::HitCount::Blows,
+	                             const creature_fight::FightRules& rules = {})
 	    : _hitCount(hitCount)
+	    , _rules(rules)
 	{
 	}
 
@@ -165,6 +167,10 @@ private:
 	void KnockedOutTurn(entt::entity entity);
 	/// Makes the move at the front of a fighter's queue, if it can
 	void CheckQueue(entt::entity creature);
+	/// Whether the fighter is near the edge of the arena and goes back to the middle (see KeepInArena). In Creature Isle,
+	/// the script switch that makes the fighters do only their queued moves stops this. A fighter with no opponent does
+	/// not go back.
+	bool StepsBackIntoArena(entt::entity creature, components::CreatureFighting& fighting) const;
 	/// A blow at a band: struck, or a step taken towards where it would land
 	/// The spell a fighter casts as its cast's start ends: an attacking one at the opponent, a defending one on itself
 	void CastFightSpell(entt::entity creature, MagicType type, entt::entity opponent);
@@ -334,6 +340,8 @@ private:
 	bool _fightExit {true};
 	/// The rule by which a script counts the queued hits
 	creature_fight::HitCount _hitCount {creature_fight::HitCount::Blows};
+	/// The fight rules of the game that the program plays
+	creature_fight::FightRules _rules;
 	/// The switches of Creature Isle that the scripts set for their fights. The base game never sets them.
 	int32_t _fightLock {0};
 	int32_t _fightQueueOnly {0};
