@@ -22,10 +22,10 @@ namespace
 // count of arguments and count of results is the same in the Mac program of Creature Isle.
 constexpr auto k_Table = std::to_array<Entry>({
     {.name = "NONE", .arguments = 0, .results = 0, .baseNumber = 0, .rule = Rule::Base},                           // 000
-    {.name = "SET_CAMERA_POSITION", .arguments = 3, .results = 0, .baseNumber = 1, .rule = Rule::Base},            // 001
-    {.name = "SET_CAMERA_FOCUS", .arguments = 3, .results = 0, .baseNumber = 2, .rule = Rule::Base},               // 002
-    {.name = "MOVE_CAMERA_POSITION", .arguments = 4, .results = 0, .baseNumber = 3, .rule = Rule::Base},           // 003
-    {.name = "MOVE_CAMERA_FOCUS", .arguments = 4, .results = 0, .baseNumber = 4, .rule = Rule::Base},              // 004
+    {.name = "SET_CAMERA_POSITION", .arguments = 3, .results = 0, .baseNumber = 1, .rule = Rule::Changed},         // 001
+    {.name = "SET_CAMERA_FOCUS", .arguments = 3, .results = 0, .baseNumber = 2, .rule = Rule::Changed},            // 002
+    {.name = "MOVE_CAMERA_POSITION", .arguments = 4, .results = 0, .baseNumber = 3, .rule = Rule::Changed},        // 003
+    {.name = "MOVE_CAMERA_FOCUS", .arguments = 4, .results = 0, .baseNumber = 4, .rule = Rule::Changed},           // 004
     {.name = "GET_CAMERA_POSITION", .arguments = 0, .results = 3, .baseNumber = 5, .rule = Rule::Base},            // 005
     {.name = "GET_CAMERA_FOCUS", .arguments = 0, .results = 3, .baseNumber = 6, .rule = Rule::Base},               // 006
     {.name = "SPIRIT_EJECT", .arguments = 1, .results = 0, .baseNumber = 7, .rule = Rule::Base},                   // 007
@@ -131,7 +131,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "GET_COUNTDOWN_TIMER", .arguments = 0, .results = 1, .baseNumber = 92, .rule = Rule::Base},                  // 087
     {.name = "START_DUAL_CAMERA", .arguments = 2, .results = 0, .baseNumber = 93, .rule = Rule::Base},                    // 088
     {.name = "UPDATE_DUAL_CAMERA", .arguments = 2, .results = 0, .baseNumber = 94, .rule = Rule::Base},                   // 089
-    {.name = "RELEASE_DUAL_CAMERA", .arguments = 0, .results = 0, .baseNumber = 95, .rule = Rule::Base},                  // 090
+    {.name = "RELEASE_DUAL_CAMERA", .arguments = 0, .results = 0, .baseNumber = 95, .rule = Rule::Changed},               // 090
     {.name = "SET_CREATURE_HELP", .arguments = 1, .results = 0, .baseNumber = 96, .rule = Rule::Base},                    // 091
     {.name = "GET_TARGET_OBJECT", .arguments = 1, .results = 1, .baseNumber = 97, .rule = Rule::Base},                    // 092
     {.name = "CREATURE_DESIRE_IS", .arguments = 2, .results = 1, .baseNumber = 98, .rule = Rule::Base},                   // 093
@@ -427,8 +427,8 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "SET_CREATURE_AUTO_FIGHTING", .arguments = 2, .results = 0, .baseNumber = 390, .rule = Rule::Base},          // 383
     {.name = "IS_AUTO_FIGHTING", .arguments = 1, .results = 1, .baseNumber = 391, .rule = Rule::Base},                    // 384
     {.name = "SET_CREATURE_QUEUE_FIGHT_MOVE", .arguments = 3, .results = 0, .baseNumber = 392, .rule = Rule::Changed},    // 385
-    {.name = "SET_CREATURE_QUEUE_FIGHT_SPELL", .arguments = 2, .results = 0, .baseNumber = 393, .rule = Rule::Base},      // 386
-    {.name = "SET_CREATURE_QUEUE_FIGHT_STEP", .arguments = 2, .results = 0, .baseNumber = 394, .rule = Rule::Base},       // 387
+    {.name = "SET_CREATURE_QUEUE_FIGHT_SPELL", .arguments = 2, .results = 0, .baseNumber = 393, .rule = Rule::Changed},   // 386
+    {.name = "SET_CREATURE_QUEUE_FIGHT_STEP", .arguments = 2, .results = 0, .baseNumber = 394, .rule = Rule::Changed},    // 387
     {.name = "GET_CREATURE_FIGHT_ACTION", .arguments = 1, .results = 1, .baseNumber = 395, .rule = Rule::Base},           // 388
     {.name = "CREATURE_FIGHT_QUEUE_HITS", .arguments = 1, .results = 1, .baseNumber = 396, .rule = Rule::Base},           // 389
     {.name = "GET_PLAYER_ALLY", .arguments = 2, .results = 1, .baseNumber = 398, .rule = Rule::Base},                     // 390

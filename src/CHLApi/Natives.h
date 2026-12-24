@@ -576,8 +576,16 @@ void GameDeleteFire();
 void DeleteFragmentsInRadius();
 // In CHLApi/CreatureNatives.cpp. A script asks for the thing that the leash of a player is tied to.
 void GetObjectObjectLeashedTo();
+// In CHLApi/CameraNatives.cpp. In Creature Isle, the camera commands also move the camera under another view.
+void SetCameraPositionOfIsle();
+void SetCameraFocusOfIsle();
+void MoveCameraPositionOfIsle();
+void MoveCameraFocusOfIsle();
+void ReleaseDualCameraOfIsle();
 // In CHLApi/CreatureNatives.cpp. The fights of Creature Isle: the queue, the lock, the queued moves only, the exit.
 void SetCreatureQueueFightMoveOfIsle();
+void SetCreatureQueueFightSpellOfIsle();
+void SetCreatureQueueFightStepOfIsle();
 void CreatureClearFightQueue();
 void SetFightLock();
 void SetFightQueueOnly();

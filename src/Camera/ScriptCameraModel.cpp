@@ -394,6 +394,16 @@ void ScriptCameraModel::SetFocus(const glm::vec3& focus)
 	Place(_focus, focus);
 }
 
+void ScriptCameraModel::PlaceUnderView(Point point, const glm::vec3& value)
+{
+	Place(point == Point::Origin ? _origin : _focus, value);
+}
+
+void ScriptCameraModel::SendUnderView(Point point, const glm::vec3& value, float seconds)
+{
+	Send(point == Point::Origin ? _origin : _focus, value, seconds);
+}
+
 void ScriptCameraModel::PlaceAt(glm::vec3 origin, glm::vec3 focus)
 {
 	Place(_origin, origin);

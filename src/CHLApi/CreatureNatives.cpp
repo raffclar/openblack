@@ -2052,6 +2052,37 @@ void SetCreatureQueueFightMoveOfIsle() // Creature Isle 385 SET_CREATURE_QUEUE_F
 	}
 }
 
+namespace
+{
+/// In Creature Isle, a miracle or a step that a script queues replaces all the queued moves of the creature
+void QueueScriptFightMoveOfIsle(const char* native, uint32_t value)
+{
+	const auto creature = FightCreature(native, PopObject());
+	if (!creature.has_value())
+	{
+		return;
+	}
+	auto& fights = Locator::creatureFightSystem::value();
+	fights.ClearQueue(*creature);
+	if (const auto move = creature_fight::ScriptMove(value); move.has_value())
+	{
+		fights.QueueMove(*creature, *move, false);
+	}
+}
+} // namespace
+
+void SetCreatureQueueFightSpellOfIsle() // Creature Isle 386 SET_CREATURE_QUEUE_FIGHT_SPELL
+{
+	const auto spell = static_cast<uint32_t>(Pop().intVal);
+	QueueScriptFightMoveOfIsle("SET_CREATURE_QUEUE_FIGHT_SPELL", spell | creature_fight::k_ScriptSpellBit);
+}
+
+void SetCreatureQueueFightStepOfIsle() // Creature Isle 387 SET_CREATURE_QUEUE_FIGHT_STEP
+{
+	const auto step = static_cast<uint32_t>(Pop().intVal);
+	QueueScriptFightMoveOfIsle("SET_CREATURE_QUEUE_FIGHT_STEP", step | creature_fight::k_ScriptAnimationBit);
+}
+
 void CreatureClearFightQueue() // Creature Isle 497 CREATURE_CLEAR_FIGHT_QUEUE
 {
 	if (const auto creature = FightCreature("CREATURE_CLEAR_FIGHT_QUEUE", PopObject()))
