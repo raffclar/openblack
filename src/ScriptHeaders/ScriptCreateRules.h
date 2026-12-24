@@ -64,10 +64,13 @@ struct ScriptRowKind
 	MobileObjectInfo mobileObject {MobileObjectInfo::None};
 	/// The rows of the mobile object table. In Creature Isle, the table has more rows than the base game.
 	std::size_t mobileObjectRows {static_cast<std::size_t>(MobileObjectInfo::_COUNT)};
+	/// The class of the thing lets it become a physics object at the time that the script makes it
+	bool canBecomePhysicsObject {true};
 };
 
-/// Whether a thing that a script makes starts in the physics, and how it starts. The physics then also refuses a thing
-/// that can not become a physics object at that time, such as a pile that its row keeps out of the physics.
+/// Whether a thing that a script makes starts in the physics, and how it starts.
+/// - A thing that can not become a physics object at that time does not start in the physics. It stays in the map, so
+///   the searches of the scripts find it. An example is a pile that its row keeps out of the physics.
 /// - A mobile static or a rock starts in the physics when the info table puts its row in the rock kind. The holder of
 ///   a singing stone, the lanterns and the bonfire never do, because the physics can not move them.
 /// - A one-shot miracle globe always starts in the physics. Thus the physics keeps the globe on the land, also when a
