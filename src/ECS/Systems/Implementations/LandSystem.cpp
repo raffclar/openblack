@@ -1874,11 +1874,22 @@ void LandSystem::SetUpLandscape()
 	}
 }
 
-std::optional<std::filesystem::path> MapScriptLand()
+namespace
+{
+/// The given map script, or the map script of the edition
+std::filesystem::path MapScriptPath(const std::optional<std::filesystem::path>& mapScript)
+{
+	// Each edition starts a new game from its own map script, unless a settings file names another
+	return mapScript.has_value() ? *mapScript
+	                             : Locator::filesystem::value().GetPath<filesystem::Path::Scripts>() /
+	                                   edition::StartFilesOf(GameEdition()).mapScript;
+}
+} // namespace
+
+std::optional<std::filesystem::path> MapScriptLand(const std::optional<std::filesystem::path>& mapScriptFile)
 {
 	auto& fileSystem = Locator::filesystem::value();
-	// Each edition starts a new game from its own map script
-	const auto mapScript = fileSystem.GetPath<filesystem::Path::Scripts>() / edition::StartFilesOf(GameEdition()).mapScript;
+	const auto mapScript = MapScriptPath(mapScriptFile);
 	if (!fileSystem.Exists(mapScript))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Could not find the map script {}", mapScript.generic_string());
@@ -1914,11 +1925,11 @@ std::optional<std::filesystem::path> MapScriptLand()
 	return error ? found : onDisk;
 }
 
-lhscriptx::map_script::StartupMode MapScriptStartup()
+lhscriptx::map_script::StartupMode MapScriptStartup(const std::optional<std::filesystem::path>& mapScriptFile)
 {
 	const auto files = edition::StartFilesOf(GameEdition());
 	auto& fileSystem = Locator::filesystem::value();
-	const auto mapScript = fileSystem.GetPath<filesystem::Path::Scripts>() / files.mapScript;
+	const auto mapScript = MapScriptPath(mapScriptFile);
 	if (!files.startupCommand || !fileSystem.Exists(mapScript))
 	{
 		return lhscriptx::map_script::StartupMode::Default;
@@ -2062,7 +2073,8 @@ bool LandSystem::AskNewGameChoice()
 		return true;
 	}
 	// Creature Isle never asks, and a map script that forces the intro stops the question. Then nothing is skipped.
-	if (!new_game_choice::AsksStartQuestion(edition::StartFilesOf(GameEdition()).startQuestion, MapScriptStartup()))
+	if (!new_game_choice::AsksStartQuestion(edition::StartFilesOf(GameEdition()).startQuestion,
+	                                        MapScriptStartup(View().MapScriptFile())))
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game does not ask the start-of-game question: the intro plays");
 		return false;

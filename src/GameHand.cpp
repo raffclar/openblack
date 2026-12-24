@@ -48,6 +48,7 @@
 #include "CHLApi.h"
 #include "Camera/Camera.h"
 #include "Camera/DefaultWorldCameraModel.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/FightCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Commands/PlayerCommands.h"
@@ -110,6 +111,7 @@
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FilmCreatureSystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
@@ -750,6 +752,19 @@ void Game::ProcessHandToolTipTurn()
 		{
 			const auto held = gui::world_tooltip::HeldAmount(*amount);
 			toolTips.Force(held.index, static_cast<float>(held.first));
+		}
+	}
+	// In Creature Isle, while a script's camera holds the view, the hand shows no tooltip and chooses none
+	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	if (gui::hand_tooltip::ScriptCameraRemovesToolTip(gameEdition) && Locator::camera::has_value())
+	{
+		auto& camera = Locator::camera::value();
+		if ((Locator::scriptControlSystem::has_value() &&
+		     Locator::scriptControlSystem::value().GetScriptCamera(camera) != nullptr) ||
+		    dual_camera::Get(camera) != nullptr)
+		{
+			toolTips.RemoveIcon();
+			return;
 		}
 	}
 	const auto pointed = Locator::pickingSystem::has_value() ? Locator::pickingSystem::value().GetPick().object : std::nullopt;

@@ -18,8 +18,9 @@
 namespace openblack::ecs
 {
 
-/// The newest version of a mind file and the species rows that each game reads. The base game reads files up to
-/// version 33 with 17 species rows. Creature Isle reads files up to version 50 with 19 species rows.
+/// The newest version of a mind file and the species rows that each game reads, and the version that it writes. The base
+/// game reads files up to version 50 with 17 species rows, and it writes version 33. Creature Isle reads files up to
+/// version 50 with 19 species rows, and it writes version 50.
 [[nodiscard]] constexpr creaturemind::MindLimits MindLimitsOf(edition::Edition edition) noexcept
 {
 	switch (edition)

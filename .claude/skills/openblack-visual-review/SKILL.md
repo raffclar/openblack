@@ -78,7 +78,10 @@ the address, for example `http://192.168.0.10:8790/`. Start it one time in the b
 address in place of the page path.
 
 - The server makes the page again for each request. A new look shows after a reload, with no new start of the server.
-- It gives only the page and the media files that the looks on the page name, and it answers only private addresses.
+- It gives only the page and the media files that the looks on the page name. It answers only private addresses and
+  the addresses of the Tailscale network.
+- For a phone away from home, give `--bind "$(tailscale ip -4)"`, and give the user the Tailscale address. Never use
+  `tailscale funnel`: it makes the page public.
 - It has no password: each person on the local network can see the page. Never forward the port to the internet.
 - `--port` changes the port (default 8790). `--bind 127.0.0.1` keeps the page on this computer.
 - If the other computer gets no answer, the firewall of this computer stops it. Opening the port needs the user: ask
