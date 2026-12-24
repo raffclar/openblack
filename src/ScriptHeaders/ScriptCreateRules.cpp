@@ -110,6 +110,11 @@ bool KeepsScriptHeight(ObjectType type, uint32_t subtype, bool rockKind)
 std::optional<ScriptPhysicsStart> PhysicsStartOf(ObjectType type, uint32_t subtype, const ScriptRowKind& row)
 {
 	constexpr ScriptPhysicsStart k_OnTheLand {.settlesOnLand = true};
+	// The game asks the class first. A thing that can not become a physics object stays where it is, in the map.
+	if (!row.canBecomePhysicsObject)
+	{
+		return std::nullopt;
+	}
 	switch (type)
 	{
 	case ObjectType::MobileStatic:
