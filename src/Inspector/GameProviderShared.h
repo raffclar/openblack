@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 #include <memory>
 #include <optional>
@@ -32,6 +33,15 @@
 namespace openblack
 {
 class GameHeading;
+
+namespace script::timers
+{
+class CountdownTimer;
+}
+namespace script::isle_clock
+{
+class IsleCountdownClock;
+}
 
 /// A heading is written to the inspector as its radians
 void to_json(inspector::Json& json, const GameHeading& heading);
@@ -86,6 +96,12 @@ template <typename Component>
 	const auto* storage = registry.Underlying().storage<Component>();
 	return storage != nullptr ? storage->size() : 0;
 }
+
+/// The countdown timer of the scripts. The base game has it, and the scripts of both games can use it.
+[[nodiscard]] Json Countdown(const script::timers::CountdownTimer& countdown);
+/// The trial clock of Creature Isle, with its time in seconds at the given length of a turn. The clock that shows on
+/// the screen in Creature Isle is this clock, not the countdown timer.
+[[nodiscard]] Json IsleClock(const script::isle_clock::IsleCountdownClock& clock, uint32_t turnMs);
 
 [[nodiscard]] QueryDescription Query(std::string name, std::string description,
                                      std::vector<ParameterDescription> parameters = {}, ResultKind kind = ResultKind::Object,
@@ -150,6 +166,14 @@ template <typename Read>
 }
 
 [[nodiscard]] Json Listed(const ecs::Registry& registry, entt::entity entity);
+
+/// The challenge log: each record that the scripts keep of a challenge, in the order that the challenges started.
+/// Each item gives these values of the record:
+/// - the challenge, its title, how far it got and its alignment;
+/// - its reminder script and the arguments of that script;
+/// - the camera of its picture, and whether it is a quest;
+/// - the turn it started and the turn it was done.
+[[nodiscard]] Json ChallengeLog(const ecs::Registry& registry);
 
 // The providers, one for each area of the game's state
 

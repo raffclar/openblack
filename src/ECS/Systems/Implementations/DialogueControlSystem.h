@@ -23,6 +23,12 @@ namespace openblack::ecs::systems
 class DialogueControlSystem final: public DialogueControlSystemInterface
 {
 public:
+	DialogueControlSystem() = default;
+	explicit DialogueControlSystem(DialogueRules rules)
+	    : _rules(rules)
+	{
+	}
+
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 	void SetHooks(Hooks hooks) override { _hooks = std::move(hooks); }
@@ -36,6 +42,7 @@ public:
 	void Reset() override { _owner = 0; }
 
 private:
+	DialogueRules _rules;
 	uint32_t _owner {0};
 	Hooks _hooks;
 };
