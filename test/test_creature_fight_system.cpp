@@ -59,11 +59,11 @@
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "Locator.h"
-#include "Resources/Resources.h"
 
 #define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/CreatureFightSystem.h"
 #include "ECS/Systems/Implementations/FightTranscriptSystem.h"
+#include "Resources/Resources.h"
 #include "camera/scenarios/FakeTemple.h"
 #include "camera/scenarios/Mock.h"
 
