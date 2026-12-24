@@ -1787,17 +1787,17 @@ void CreatureFightSystem::DuelTurn(entt::entity entity)
 		const bool computer = fighter.control == fight::Control::Computer;
 		const bool stance = fighter.state == fight::State::Stance;
 		const bool moving = fighter.state == fight::State::Action && !fight::IsAttack(fighter.animation);
-		// In Creature Isle, a script can stop the turn to the opponent and the step back into the arena, so that the
-		// fighters do only their queued moves. The two tests of the switch are not the same.
-		if (_fightQueueOnly == 0 && fight::FacesOpponentEachTurn(fighter.state, fighter.animation, fighter.turning))
+		if (fight::FacesOpponentEachTurn(fighter.state, fighter.animation, fighter.turning))
 		{
 			FaceOpponentNow(registry, entity, opponent);
 		}
 		// Near the edge of the arena, it makes no moves and steps back to the middle
-		const bool kept = (stance || fighter.state == fight::State::Block) && _fightQueueOnly != 1 &&
-		                  KeepInArena(registry, entity, *fighting);
-		// Bodies that overlap move apart, in its stance and in its moves other than blows
-		if ((stance && !kept) || moving)
+		const bool kept = (stance || fighter.state == fight::State::Block) && StepsBackIntoArena(entity, *fighting);
+		// In Creature Isle, a move that is not a blow also tests the edge of the arena
+		const bool keptMoving = moving && _rules.keepsInArenaMore && StepsBackIntoArena(entity, *fighting);
+		// Bodies that overlap move apart, in its stance and in its moves other than blows. In Creature Isle, a script
+		// can stop this, so that the fighters do only their queued moves. The two tests of that switch are not the same.
+		if (_fightQueueOnly == 0 && ((stance && !kept) || (moving && !keptMoving)))
 		{
 			PullApartFighters(registry, entity, *fighting);
 		}

@@ -399,6 +399,16 @@ bool KeepInArena(ecs::Registry& registry, entt::entity creature, CreatureFightin
 }
 } // namespace openblack::ecs::systems::fight_detail
 
+bool CreatureFightSystem::StepsBackIntoArena(entt::entity creature, CreatureFighting& fighting) const
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (_fightQueueOnly == 1 || !registry.Valid(fighting.opponent))
+	{
+		return false;
+	}
+	return KeepInArena(registry, creature, fighting);
+}
+
 std::optional<CreatureFightSystemInterface::FoundArena>
 CreatureFightSystem::FindOrMakeArena(const glm::vec3& point, entt::entity creature, entt::entity other, float within)
 {

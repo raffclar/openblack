@@ -31,8 +31,6 @@ using namespace openblack::creature_fight;
 
 namespace
 {
-/// The computer attacks a waiting opponent one turn in this many, by its tier
-constexpr std::array<uint32_t, 3> k_AttackChances {16, 8, 1};
 /// A computer of the top tier counter-attacks all but one time in this many
 constexpr uint32_t k_CounterLots = 5;
 /// The computer stops blocking one turn in this many
@@ -1254,7 +1252,7 @@ uint32_t creature_fight::TierOf(float tendency)
 	return tendency >= 0.33f ? 2 : 0;
 }
 
-Choice creature_fight::ChooseMove(uint32_t tier, Opponent opponent, const Random& random)
+Choice creature_fight::ChooseMove(uint32_t tier, Opponent opponent, const Random& random, const FightRules& rules)
 {
 	const auto blow = [&random] { return Choice {.kind = Choice::Kind::Blow, .band = static_cast<Band>(random(3))}; };
 	const auto step = [&random] {
@@ -1268,12 +1266,12 @@ Choice creature_fight::ChooseMove(uint32_t tier, Opponent opponent, const Random
 	{
 	case Opponent::Stance:
 	case Opponent::EndingCast:
-		return random(k_AttackChances.at(std::min<size_t>(tier, 2))) == 0 ? blow() : Choice {};
+		return random(rules.attackChances.at(std::min<size_t>(tier, 2))) == 0 ? blow() : Choice {};
 	case Opponent::BlockRecoil:
 	case Opponent::OtherAction:
 		return blow();
 	case Opponent::Attacking:
-		if (counters())
+		if (counters() || (rules.strikesBackAtBlows && random(4) == 0))
 		{
 			return blow();
 		}

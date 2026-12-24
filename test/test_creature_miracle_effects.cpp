@@ -124,7 +124,8 @@ public:
 	bool GestureSpecialMove() override { return false; }
 	bool GestureSpell(MagicType /*type*/) override { return false; }
 	[[nodiscard]] bool IsBlocking(entt::entity /*creature*/) const override { return true; }
-	void KnockOut(entt::entity /*creature*/) override {}
+	void KnockOut(entt::entity /*creature*/) override { ++knockOuts; }
+	[[nodiscard]] bool FightLocked() const override { return locked; }
 	void KillPermanently(entt::entity /*creature*/) override {}
 	void Resurrect(entt::entity /*creature*/) override {}
 	[[nodiscard]] bool IsKnockedOut(entt::entity /*creature*/) const override { return false; }
@@ -132,6 +133,9 @@ public:
 	void SetCameraWatches(bool /*enabled*/) override {}
 	[[nodiscard]] bool GetCameraWatches() const override { return false; }
 	[[nodiscard]] bool IsCameraOnFight() const override { return false; }
+
+	uint32_t knockOuts {0};
+	bool locked {false};
 };
 
 class CreatureMiracleEffects: public ::testing::Test
@@ -249,4 +253,22 @@ TEST_F(CreatureMiracleEffects, ABlockingCreatureLeavesATenthOfTheEffectForTheThi
 	EXPECT_EQ(values[magic::EffectKind::Crush], 0.2f * 0.1f);
 	const float heal = magic::HealFrom(values, defence);
 	EXPECT_EQ(fighting.fighter.health, (0.5f + heal) - damage);
+}
+
+// A miracle that takes all the fight health knocks the creature out. In Creature Isle, a script can hold the end of the
+// fight, and the creature then fights on with no fight health.
+TEST_F(CreatureMiracleEffects, AScriptThatHoldsTheEndOfTheFightStopsTheKnockOutByAMiracle)
+{
+	auto& fights = static_cast<AlwaysBlocks&>(Locator::creatureFightSystem::emplace<AlwaysBlocks>());
+	for (const bool locked : {false, true})
+	{
+		fights.locked = locked;
+		fights.knockOuts = 0;
+		auto& fighting = Duel(0.0001f);
+		auto values = Fireball();
+		EXPECT_TRUE(magic_living::TakesEffectItsOwnWay(_creature, values, {.player = PlayerNames::PLAYER_TWO}));
+		EXPECT_LE(fighting.fighter.health, 0.0f);
+		EXPECT_EQ(fights.knockOuts, locked ? 0u : 1u) << "locked " << locked;
+		Locator::entitiesRegistry::value().Remove<CreatureFighting>(_creature);
+	}
 }

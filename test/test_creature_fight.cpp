@@ -13,6 +13,7 @@
 #include <array>
 #include <bit>
 #include <deque>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -749,6 +750,34 @@ TEST(CreatureFight, ComputerChoosesByWhatTheOpponentDoes)
 	EXPECT_EQ(ChooseMove(2, Opponent::Other, Always(0)).kind, Choice::Kind::None);
 	EXPECT_TRUE(ComputerEndsBlock(Always(1)));
 	EXPECT_FALSE(ComputerEndsBlock(Always(0)));
+}
+
+// In Creature Isle, the computer attacks a waiting opponent more frequently, and it can strike back at a blow
+TEST(CreatureFight, IsleComputerAttacksMoreFrequently)
+{
+	const auto isle = FightRulesOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_EQ(FightRulesOf(openblack::edition::Edition::Base), FightRules {});
+	std::vector<uint32_t> ranges;
+	const Random noted = [&ranges](uint32_t range) {
+		ranges.push_back(range);
+		return range - 1;
+	};
+	for (const uint32_t tier : {0u, 1u, 2u})
+	{
+		std::ignore = ChooseMove(tier, Opponent::Stance, noted, isle);
+		std::ignore = ChooseMove(tier, Opponent::Stance, noted);
+	}
+	EXPECT_EQ(ranges, (std::vector<uint32_t> {4, 16, 2, 8, 1, 3, 1, 3}));
+	// Against a blow, the first lot in four is a blow, the second a block, else a step
+	EXPECT_EQ(ChooseMove(0, Opponent::Attacking, Sequence({0, 1}), isle).kind, Choice::Kind::Blow);
+	EXPECT_EQ(ChooseMove(0, Opponent::Attacking, Sequence({1, 0}), isle).kind, Choice::Kind::Block);
+	EXPECT_EQ(ChooseMove(0, Opponent::Attacking, Sequence({1, 1, 2}), isle).kind, Choice::Kind::Step);
+	// The top tier draws its counter-attack lot first
+	EXPECT_EQ(ChooseMove(2, Opponent::Attacking, Sequence({1, 0}), isle).kind, Choice::Kind::Blow);
+	EXPECT_EQ(ChooseMove(2, Opponent::Attacking, Sequence({0, 0, 1}), isle).kind, Choice::Kind::Blow);
+	EXPECT_EQ(ChooseMove(2, Opponent::Attacking, Sequence({0, 1, 0}), isle).kind, Choice::Kind::Block);
+	// The base game blocks or steps on the first lot in four
+	EXPECT_EQ(ChooseMove(0, Opponent::Attacking, Sequence({1, 0})).kind, Choice::Kind::Step);
 }
 
 TEST(CreatureFight, TheComputerDrawsTheCounterLotOnlyWhenItCanCounter)
