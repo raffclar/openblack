@@ -684,6 +684,10 @@ public:
 	void PointAtPixel(int dude, glm::ivec2 pixel);
 	/// Point mode 0
 	void StopPointing(int dude) { _pointMode[dude] = 0; }
+	/// How the advisor points: 0 at nothing, 1 at a position, 2 at a pixel of the screen
+	[[nodiscard]] int32_t PointMode(int dude) const { return _pointMode[dude]; }
+	/// The position that the advisor points at in point mode 1
+	[[nodiscard]] const glm::vec3& PointPosition(int dude) const { return _pointPosition[dude]; }
 	void LookAt(int dude, const glm::vec3& position);
 	void StopLooking(int dude) { _lookOn[dude] = false; }
 	/// State 0 or 1
