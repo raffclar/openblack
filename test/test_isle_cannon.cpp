@@ -181,17 +181,57 @@ TEST(IsleCameraCommands, UnderTheCannonViewACommandMovesTheCameraAndTheViewStays
 	EXPECT_TRUE(camera.InCannonView());
 }
 
-TEST(IsleCameraCommands, TheCameraStopsWhereItIsWhenItIsPlacedThere)
+TEST(IsleCameraCommands, WithNoScriptCameraAPlaceMovesOnlyTheEyeOfTheCamera)
 {
-	ScriptCameraModel camera({0.0f, 50.0f, 0.0f}, {0.0f, 40.0f, 20.0f}, FlatLand);
-	camera.SendUnderView(ScriptCameraModel::Point::Origin, {100.0f, 50.0f, 0.0f}, 4.0f);
-	const Camera view;
-	static_cast<void>(camera.Update(std::chrono::milliseconds(500), view));
-	ASSERT_NE(camera.GetOriginSpeed(), glm::vec3(0.0f));
-	// The end of the view of two things in Creature Isle
-	camera.PlaceAt(camera.GetOrigin(), camera.GetFocus());
-	EXPECT_EQ(camera.GetOriginSpeed(), glm::vec3(0.0f));
-	EXPECT_EQ(camera.GetTargetOrigin(), camera.GetOrigin());
+	Camera camera({100.0f, 0.0f, 100.0f});
+	const auto focus = camera.GetFocus();
+	camera.PlaceEye({40.0f, 80.0f, 60.0f});
+	EXPECT_EQ(camera.GetOrigin(), glm::vec3(40.0f, 80.0f, 60.0f));
+	EXPECT_EQ(camera.GetOrigin(Camera::Interpolation::Target), glm::vec3(40.0f, 80.0f, 60.0f));
+	EXPECT_EQ(camera.GetOriginVelocity(), glm::vec3(0.0f));
+	EXPECT_EQ(camera.GetFocus(), focus);
+}
+
+TEST(IsleCameraCommands, WithNoScriptCameraAGlideMovesTheEyeOverItsTime)
+{
+	using namespace std::chrono_literals;
+	Camera camera({100.0f, 0.0f, 100.0f});
+	const auto start = camera.GetOrigin();
+	const auto focus = camera.GetFocus();
+	const glm::vec3 point {300.0f, 50.0f, 100.0f};
+	camera.SendEye(point, 2.0f);
+	EXPECT_EQ(camera.GetOrigin(), start);
+	EXPECT_EQ(camera.GetOrigin(Camera::Interpolation::Target), point);
+	EXPECT_EQ(camera.GetInterpolatorDuration(), 2s);
+	camera.AddInterpolatorTime(1s);
+	EXPECT_GT(camera.GetOrigin().x, start.x);
+	EXPECT_LT(camera.GetOrigin().x, point.x);
+	camera.AddInterpolatorTime(1s);
+	EXPECT_NEAR(glm::distance(camera.GetOrigin(), point), 0.0f, 1.0e-3f);
+	EXPECT_EQ(camera.GetFocus(), focus);
+}
+
+TEST(IsleCameraCommands, WithNoScriptCameraAVeryShortGlidePutsThePointAtOnce)
+{
+	Camera camera({100.0f, 0.0f, 100.0f});
+	const auto origin = camera.GetOrigin();
+	camera.SendEye({300.0f, 50.0f, 100.0f}, 0.0005f);
+	EXPECT_EQ(camera.GetOrigin(), glm::vec3(300.0f, 50.0f, 100.0f));
+	camera.SendFocus({10.0f, 5.0f, 10.0f}, 0.0f);
+	EXPECT_EQ(camera.GetFocus(), glm::vec3(10.0f, 5.0f, 10.0f));
+	EXPECT_EQ(camera.GetOrigin(), glm::vec3(300.0f, 50.0f, 100.0f));
+	EXPECT_NE(camera.GetOrigin(), origin);
+}
+
+TEST(IsleCameraCommands, WithNoScriptCameraAGlideOfTheFocusLeavesTheEye)
+{
+	using namespace std::chrono_literals;
+	Camera camera({100.0f, 0.0f, 100.0f});
+	const auto origin = camera.GetOrigin();
+	camera.SendFocus({200.0f, 0.0f, 100.0f}, 3.0f);
+	EXPECT_EQ(camera.GetFocus(Camera::Interpolation::Target), glm::vec3(200.0f, 0.0f, 100.0f));
+	EXPECT_EQ(camera.GetFocusInterpolatorDuration(), 3s);
+	EXPECT_EQ(camera.GetOrigin(), origin);
 }
 
 TEST(VelocityHeading, ASlowThingDoesNotTurnTheCamera)

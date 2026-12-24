@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include <InstantSaves.h>
 #include <LHVM.h>
 #include <LHVMTypes.h>
 #include <SaveSlots.h>
@@ -1284,6 +1285,16 @@ void SaveGameInSlot() // 439 SAVE_GAME_IN_SLOT
 		return;
 	}
 	Locator::saveGameSystem::value().InstantSave(static_cast<uint32_t>(static_cast<int32_t>(number)));
+}
+
+void SaveGameInSlotOfIsle() // Creature Isle 431 SAVE_GAME_IN_SLOT
+{
+	// In Creature Isle, the script sends the slot as a packet of the player. The next turn saves the slot.
+	const auto number = Popf();
+	if (Locator::saveGameSystem::has_value())
+	{
+		Locator::saveGameSystem::value().AskSlotSave(openblack::gamesave::PacketSlotWord(number));
+	}
 }
 
 void CanSkipTutorial() // 460 CAN_SKIP_TUTORIAL
