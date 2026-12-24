@@ -35,6 +35,8 @@ namespace
 {
 /// A step adds at most this many seconds to the count of the model's time
 constexpr float k_LongestModelStep = 0.1f;
+/// A glide of the eye or the focus that is shorter than this many seconds goes to its point at once
+constexpr float k_ShortestGlideSeconds = 0.001f;
 constexpr auto k_DefaultCameraOriginOffset = glm::vec3(0.0f, 0.0f, 120.0f);
 // The normal projection puts depth from -w at the near plane to w at the far plane, or at infinity without one; reversed,
 // depth runs from w at the near plane down to 0 at the far plane, the range the renderer clips to, so that nothing beyond
@@ -783,6 +785,41 @@ Camera& Camera::Place(const glm::vec3& origin, const glm::vec3& focus)
 	SetInterpolatorDuration(std::chrono::microseconds::zero());
 	SetInterpolatorTime(std::chrono::microseconds::zero());
 	_model->PlaceAt(origin, focus);
+	return *this;
+}
+
+Camera& Camera::PlaceEye(const glm::vec3& origin)
+{
+	SetOrigin(origin);
+	_model->PlaceAt(origin, GetFocus(Interpolation::Target));
+	return *this;
+}
+
+Camera& Camera::SendEye(const glm::vec3& origin, float seconds)
+{
+	using namespace std::chrono_literals;
+	if (seconds < k_ShortestGlideSeconds)
+	{
+		return PlaceEye(origin);
+	}
+	SetOriginInterpolator(GetOrigin(), origin, GetOriginVelocity() * seconds, glm::zero<glm::vec3>());
+	_interpolatorDuration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::duration<float>(seconds));
+	_interpolatorTime = 0us;
+	return *this;
+}
+
+Camera& Camera::SendFocus(const glm::vec3& focus, float seconds)
+{
+	using namespace std::chrono_literals;
+	if (seconds < k_ShortestGlideSeconds)
+	{
+		SetFocus(focus);
+		_model->PlaceAt(GetOrigin(Interpolation::Target), focus);
+		return *this;
+	}
+	SetFocusInterpolator(GetFocus(), focus, GetFocusVelocity() * seconds, glm::zero<glm::vec3>());
+	_focusInterpolatorDuration = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::duration<float>(seconds));
+	_focusInterpolatorTime = 0us;
 	return *this;
 }
 

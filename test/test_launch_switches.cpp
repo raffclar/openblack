@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <LaunchSwitches.h>
 #include <gtest/gtest.h>
@@ -137,4 +138,56 @@ TEST(LaunchSwitches, TheChallengeFileNameFollowsTheFolderText)
 	// With no "\" at its end, the folder's last name becomes part of the file name
 	EXPECT_EQ(ChallengePath("Mods\\Quests"), "Mods/QuestsChallenge.chl");
 	EXPECT_EQ(ChallengePath("C:\\Mods\\"), "C:/Mods/Challenge.chl");
+}
+
+namespace
+{
+/// The text of the settings file Scripts/creatureisles.cfg of the Creature Isle disc, with its line ends
+constexpr std::string_view k_IsleSettings =
+    "//--------\r\n// The creature Isles Config File\r\n// For use with black.exe -SETTINGS:.\\scripts\\creatureisles.cfg\r\n"
+    "//--------\r\nQUESTDIR .\\scripts\\creatureisles\\\r\nMAPFILE .\\Scripts\\creatureisles\\IsleMap.txt\r\n\r\n\r\n"
+    "//--------\r\n// End\r\n//--------\r\n\r\n";
+/// The text of the settings file Scripts/OriginalGame.cfg of the Creature Isle disc
+constexpr std::string_view k_OriginalGameSettings =
+    "//--------\r\n// The Original Game Config File\r\n// For use with black.exe -SETTINGS:.\\scripts\\originalgame.cfg\r\n"
+    "//--------\r\nQUESTDIR .\\scripts\\quests\\\r\nMAPFILE .\\Scripts\\Map.txt\r\n\r\n//--------\r\n// "
+    "End\r\n//--------\r\n\r\n";
+} // namespace
+
+TEST(LaunchSwitches, OnlyTheReaderOfCreatureIsleKnowsTheMapFile)
+{
+	EXPECT_EQ(SettingsOf(k_IsleSettings, true), (SettingsFile {.questFolder = ".\\scripts\\creatureisles\\",
+	                                                           .mapFile = ".\\Scripts\\creatureisles\\IsleMap.txt"}));
+	EXPECT_EQ(SettingsOf(k_OriginalGameSettings, true),
+	          (SettingsFile {.questFolder = ".\\scripts\\quests\\", .mapFile = ".\\Scripts\\Map.txt"}));
+	// The base game reads only the folder of the same file
+	EXPECT_EQ(SettingsOf(k_OriginalGameSettings, false), (SettingsFile {.questFolder = ".\\scripts\\quests\\"}));
+	EXPECT_EQ(QuestFolderOf(k_OriginalGameSettings), std::optional<std::string>(".\\scripts\\quests\\"));
+}
+
+TEST(LaunchSwitches, TheMapFileLineHasTheRulesOfTheFolderLine)
+{
+	EXPECT_EQ(SettingsOf("MAPFILE a.txt\nMAPFILE,b.txt\n", true).mapFile, std::optional<std::string>("b.txt"));
+	EXPECT_FALSE(SettingsOf("mapfile a.txt\n", true).mapFile.has_value());
+	EXPECT_FALSE(SettingsOf("// MAPFILE a.txt\n", true).mapFile.has_value());
+	EXPECT_EQ(SettingsOf("MAPFILE a.txt\nMAPFILE\n", true).mapFile, std::optional<std::string>("a.txt"));
+	EXPECT_EQ(SettingsOf("MAPFILE a.txt\n", true), (SettingsFile {.mapFile = "a.txt"}));
+	// The original Creature Isle stops at a QUESTDIR line with no folder. openblack ignores the line.
+	EXPECT_EQ(SettingsOf("QUESTDIR g\\\nQUESTDIR\nMAPFILE m.txt\n", true),
+	          (SettingsFile {.questFolder = "g\\", .mapFile = "m.txt"}));
+}
+
+TEST(LaunchSwitches, AfterTheFolderTheReaderOfCreatureIsleComparesTheFolderWithTheMapFileWord)
+{
+	EXPECT_EQ(SettingsOf("QUESTDIR MAPFILE m.txt\n", true), (SettingsFile {.questFolder = "MAPFILE", .mapFile = "m.txt"}));
+	EXPECT_EQ(SettingsOf("QUESTDIR MAPFILE m.txt\n", false), (SettingsFile {.questFolder = "MAPFILE"}));
+	// A third word after a usual folder is not read
+	EXPECT_EQ(SettingsOf("QUESTDIR q\\ m.txt\n", true), (SettingsFile {.questFolder = "q\\"}));
+}
+
+TEST(LaunchSwitches, APathOfTheSettingsFileIsRelativeToTheGameFolder)
+{
+	EXPECT_EQ(GamePath(".\\Scripts\\creatureisles\\IsleMap.txt"), "Scripts/creatureisles/IsleMap.txt");
+	EXPECT_EQ(GamePath("./Scripts/Map.txt"), "Scripts/Map.txt");
+	EXPECT_EQ(GamePath("C:\\Mods\\Map.txt"), "C:/Mods/Map.txt");
 }

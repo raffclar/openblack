@@ -2403,6 +2403,24 @@ void SaveGameSystem::AskLoad(uint32_t slot)
 	_askedLoad = slot;
 }
 
+void SaveGameSystem::AskSlotSave(uint32_t slot)
+{
+	_askedSlotSaves.Ask(slot);
+}
+
+void SaveGameSystem::SendAskedSlotSaves()
+{
+	_askedSlotSaves.Send();
+}
+
+void SaveGameSystem::DoSentSlotSaves()
+{
+	for (const auto slot : _askedSlotSaves.TakeSent())
+	{
+		std::ignore = InstantSave(slot);
+	}
+}
+
 bool SaveGameSystem::LoadAskedSlot()
 {
 	const auto slot = std::exchange(_askedLoad, std::nullopt);
@@ -2412,6 +2430,7 @@ bool SaveGameSystem::LoadAskedSlot()
 void SaveGameSystem::NewLand()
 {
 	_lastAutosaveTurn = 0;
+	_askedSlotSaves.Clear();
 	// The list of the components that a save writes is made while the land loads. Thus the first save of a game, as when
 	// the scripts finish a temple, does not make it in a frame of the game.
 	static_cast<void>(Reflection());

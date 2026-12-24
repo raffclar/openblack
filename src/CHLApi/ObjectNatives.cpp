@@ -387,6 +387,13 @@ std::size_t MobileObjectRows()
 	           : static_cast<std::size_t>(MobileObjectInfo::_COUNT);
 }
 
+/// Whether the class of a thing that a script made lets it become a physics object now
+bool CanBecomePhysicsObject(entt::entity thing)
+{
+	return thing != entt::null && Locator::dynamicsSystem::has_value() &&
+	       Locator::dynamicsSystem::value().CanBecomePhysicsObject(thing);
+}
+
 /// A thing that a script made starts in the physics at rest. The physics puts it on the land when the start asks for
 /// it, and then lifts it clear of the things under it. A rock above the land falls in the next turns.
 void StartScriptPhysics(entt::entity thing, const script::create_rules::ScriptPhysicsStart& start)
@@ -509,7 +516,8 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		{
 			MarkGroundPrint(made);
 		}
-		if (const auto start = script::create_rules::PhysicsStartOf(type, subtype, {.rock = rockKind}))
+		if (const auto start = script::create_rules::PhysicsStartOf(
+		        type, subtype, {.rock = rockKind, .canBecomePhysicsObject = CanBecomePhysicsObject(made)}))
 		{
 			StartScriptPhysics(made, *start);
 		}
@@ -528,8 +536,10 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 			return entt::null;
 		}
 		const auto made = MobileObjectArchetype::Create(OnGround(position), *row, yAngleRadians, scale);
-		if (const auto start = script::create_rules::PhysicsStartOf(
-		        type, subtype, {.mobileObject = MobileObjectKindOf(*row), .mobileObjectRows = rows}))
+		if (const auto start = script::create_rules::PhysicsStartOf(type, subtype,
+		                                                            {.mobileObject = MobileObjectKindOf(*row),
+		                                                             .mobileObjectRows = rows,
+		                                                             .canBecomePhysicsObject = CanBecomePhysicsObject(made)}))
 		{
 			StartScriptPhysics(made, *start);
 		}
@@ -539,7 +549,8 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	{
 		// On the land under the place asked for, even when that is the hand up in the air. It then starts in the physics.
 		const auto ball = CreateScriptBall(OnGround(position));
-		if (const auto start = script::create_rules::PhysicsStartOf(type, subtype))
+		if (const auto start =
+		        script::create_rules::PhysicsStartOf(type, subtype, {.canBecomePhysicsObject = CanBecomePhysicsObject(ball)}))
 		{
 			StartScriptPhysics(ball, *start);
 		}
@@ -576,7 +587,8 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 			const auto scaffold = Locator::workshopSystem::value().CreateScaffold(OnGround(position), entt::null, entt::null,
 			                                                                      yAngleRadians, scale);
 			// It starts in the physics, because it is in no yard and on no building site
-			if (const auto start = script::create_rules::PhysicsStartOf(type, subtype))
+			if (const auto start = script::create_rules::PhysicsStartOf(
+			        type, subtype, {.canBecomePhysicsObject = CanBecomePhysicsObject(scaffold)}))
 			{
 				StartScriptPhysics(scaffold, *start);
 			}
@@ -759,7 +771,8 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		}
 		const auto made = DeadTreeArchetype::Create(OnGround(position), static_cast<TreeInfo>(subtype), 0.0f, 0.0f, 0.0f,
 		                                            script::create_rules::k_DeadTreeScale);
-		if (const auto start = script::create_rules::PhysicsStartOf(type, subtype))
+		if (const auto start =
+		        script::create_rules::PhysicsStartOf(type, subtype, {.canBecomePhysicsObject = CanBecomePhysicsObject(made)}))
 		{
 			StartScriptPhysics(made, *start);
 		}
@@ -801,7 +814,8 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		}
 		const auto pile = Locator::resourceStoreSystem::value().MakePile(*resource, position, 1);
 		// The pile starts in the physics when its row lets it become a physics object
-		if (const auto start = script::create_rules::PhysicsStartOf(type, subtype))
+		if (const auto start =
+		        script::create_rules::PhysicsStartOf(type, subtype, {.canBecomePhysicsObject = CanBecomePhysicsObject(pile)}))
 		{
 			StartScriptPhysics(pile, *start);
 		}
@@ -813,7 +827,8 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		// keeps it on the land. A height that the script gives later thus does not lift the globe.
 		const auto globe = Locator::magicSystem::value().CreateOneOffSeed(
 		    OnGround(position), static_cast<SpellSeedType>(subtype), magic::k_BasePowerUpLevel, 1.0f);
-		if (const auto start = script::create_rules::PhysicsStartOf(type, subtype))
+		if (const auto start =
+		        script::create_rules::PhysicsStartOf(type, subtype, {.canBecomePhysicsObject = CanBecomePhysicsObject(globe)}))
 		{
 			StartScriptPhysics(globe, *start);
 		}

@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include <InstantSaves.h>
 #include <SavedObjects.h>
 #include <VanillaSaveFile.h>
 #include <VanillaWorld.h>
@@ -64,6 +65,9 @@ public:
 	[[nodiscard]] std::vector<VanillaCheck> CheckVanillaRecords() const override;
 	void TakeTemplePicture() override;
 	bool InstantSave(uint32_t slot) override;
+	void AskSlotSave(uint32_t slot) override;
+	void SendAskedSlotSaves() override;
+	void DoSentSlotSaves() override;
 	bool SaveOnExit(bool quitting) override;
 	[[nodiscard]] bool HasExitSave() const override;
 	void EndTurn() override;
@@ -267,6 +271,8 @@ private:
 	uint32_t _pictureRequests {0};
 	/// The count of the saves, the deletes and the slot pictures that the game started to write, for the save game room
 	uint64_t _savedGamesChanges {0};
+	/// The instant saves that the scripts asked for, which the next turn does
+	gamesave::AskedSlotSaves _askedSlotSaves;
 	/// The turns of the last autosave, the last quick save and the last load. The turn of the last autosave starts again
 	/// with each land; the other two stay from land to land.
 	uint32_t _lastAutosaveTurn {0};
