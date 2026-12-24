@@ -66,6 +66,7 @@
 #include "Help/Spirits.h"
 #include "Locator.h"
 #include "Particles/LightSheet.h"
+#include "ScriptHeaders/ScriptTimers.h"
 #include "Visual/RendererRequestsInterface.h"
 
 using namespace openblack;
@@ -466,7 +467,8 @@ std::unique_ptr<ProviderInterface> ViewProvider(const GameSeamInterface* seam)
 		        return result;
 	        }));
 	provider->Add(
-	    Query("script_control", "The tasks with the camera and the dialogue, the scripts' countdown timer, the scripts' "
+	    Query("script_control", "The tasks with the camera and the dialogue, the scripts' countdown timer, the trial clock of "
+	                            "Creature Isle, the scripts' "
 	                            "spoken lines and the villagers drawn in high detail"),
 	    [](const QueryContext& /*c*/) {
 		    Json result = Json::object();
@@ -474,10 +476,8 @@ std::unique_ptr<ProviderInterface> ViewProvider(const GameSeamInterface* seam)
 		    {
 			    const auto& control = Locator::scriptControlSystem::value();
 			    result["camera_owner"] = control.GetCameraOwner();
-			    const auto& countdown = control.GetCountdownTimer();
-			    result["countdown"] = {{"running", countdown.IsRunning()},
-			                           {"visible", countdown.IsVisible()},
-			                           {"turns_left", countdown.GetTurnsLeft()}};
+			    result["countdown"] = Countdown(control.GetCountdownTimer());
+			    result["isle_clock"] = IsleClock(control.GetIsleClock(), script::timers::k_MillisecondsPerTurn);
 		    }
 		    if (Locator::dialogueControlSystem::has_value())
 		    {

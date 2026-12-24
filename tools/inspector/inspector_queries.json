@@ -2245,7 +2245,7 @@
   "query": "view.draw_list"
  },
  {
-  "description": "The tasks with the camera and the dialogue, the scripts' countdown timer, the scripts' spoken lines and the villagers drawn in high detail",
+  "description": "The tasks with the camera and the dialogue, the scripts' countdown timer, the trial clock of Creature Isle, the scripts' spoken lines and the villagers drawn in high detail",
   "kind": "object",
   "parameters": [],
   "query": "view.script_control"
@@ -3545,7 +3545,7 @@
   "writes": true
  },
  {
-  "description": "The good and the evil advisor: what each does, where it hovers, whether it is talking and its mouth's lip sync",
+  "description": "The good and the evil advisor: what each does, where it hovers, what it points at, whether it is talking and its mouth's lip sync",
   "kind": "list",
   "parameters": [],
   "query": "help.advisors"

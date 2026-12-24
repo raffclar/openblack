@@ -25,6 +25,8 @@
 #include "ECS/Registry.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "ScriptHeaders/IsleCountdownClock.h"
+#include "ScriptHeaders/ScriptTimers.h"
 
 using namespace openblack;
 using namespace openblack::inspector;
@@ -41,6 +43,17 @@ namespace openblack::inspector::game_providers
 Json Point(const glm::vec3& point)
 {
 	return {point.x, point.y, point.z};
+}
+
+Json Countdown(const script::timers::CountdownTimer& countdown)
+{
+	return {{"running", countdown.IsRunning()}, {"visible", countdown.IsVisible()}, {"turns_left", countdown.GetTurnsLeft()}};
+}
+
+Json IsleClock(const script::isle_clock::IsleCountdownClock& clock, uint32_t turnMs)
+{
+	return {{"running", clock.IsRunning()},        {"counts_up", clock.CountsUp()},      {"turns", clock.GetTurns()},
+	        {"seconds", clock.GetSeconds(turnMs)}, {"draw_place", clock.GetDrawPlace()}, {"shown", clock.IsShown()}};
 }
 
 Json Point(const glm::vec2& point)
