@@ -104,6 +104,30 @@ TEST(LeashRules, TheAreaRefusesAWalkPastItsRadius)
 	EXPECT_FALSE(RefusesWalk({.radius = 10.0f, .toTeleport = true}, {50.0f, 50.0f}));
 }
 
+TEST(LeashRules, InCreatureIsleTheAreaOfATykeRefusesAWalkPastItsLargestDistanceFromHome)
+{
+	AgendaArea tyke {.radius = 100.0f, .centre = {0.0f, 0.0f}};
+	tyke.tykeHome = AgendaArea::TykeHome {.home = {30.0f, 40.0f}, .largest = 50.0f};
+	// The walk is in the area, but further than 50 from the home
+	EXPECT_TRUE(RefusesWalk(tyke, {-30.0f, -40.1f}));
+	// At the largest distance or nearer, the walk goes ahead
+	EXPECT_FALSE(RefusesWalk(tyke, {0.0f, 0.0f}));
+	EXPECT_FALSE(RefusesWalk(tyke, {60.0f, 80.0f}));
+	// The walk to a teleport stone still keeps to the home, but not to the area
+	tyke.toTeleport = true;
+	EXPECT_TRUE(RefusesWalk(tyke, {-30.0f, -40.1f}));
+	tyke.tykeHome->largest = 1000.0f;
+	EXPECT_FALSE(RefusesWalk(tyke, {500.0f, 0.0f}));
+	// No area holds it, it walks back into the area, or a script controls it
+	tyke.toTeleport = false;
+	tyke.tykeHome->largest = 0.0f;
+	EXPECT_FALSE(RefusesWalk({.radius = 0.0f, .tykeHome = tyke.tykeHome}, {50.0f, 50.0f}));
+	EXPECT_FALSE(RefusesWalk({.radius = 100.0f, .walkingBack = true, .tykeHome = tyke.tykeHome}, {50.0f, 50.0f}));
+	EXPECT_FALSE(RefusesWalk({.radius = 100.0f, .scriptControlled = true, .tykeHome = tyke.tykeHome}, {50.0f, 50.0f}));
+	// A tyke with the distance of a new creature cannot walk away from its home
+	EXPECT_TRUE(RefusesWalk(tyke, {30.0f, 40.5f}));
+}
+
 TEST(LeashRules, WalksBackWhenFurtherThanTheRadius)
 {
 	constexpr Confinement k_Out {.radius = 77.0f, .leashed = true, .distance = 80.0f};

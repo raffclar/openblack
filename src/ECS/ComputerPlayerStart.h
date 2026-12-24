@@ -118,9 +118,12 @@ struct StartFacts
 [[nodiscard]] CreatureType SpeciesFor(uint32_t roll);
 /// The size of the creature: the shown size of the local player's creature times 0.9 plus the random share added
 [[nodiscard]] float SizeLike(float localShownSize, float addedShare);
-/// The miracles that the creature learns, in the order of the magic types. The player must have a temple. Then the
-/// creature learns each miracle that the player can cast, and the miracles that it always knows.
-[[nodiscard]] std::vector<MagicType> MiraclesToLearn(const ecs::components::Player::Miracles& miracles, bool temple);
+/// The miracles that the creature learns, in the order of the magic types below the count of magic types of the game.
+/// The player must have a temple. Then the creature learns each miracle that the player can cast, and the miracles that
+/// it always knows. The base game has 42 magic types, so the last miracle is Itchy. Creature Isle has 44, so the
+/// creature also learns Anti-Spell and Fast.
+[[nodiscard]] std::vector<MagicType> MiraclesToLearn(const ecs::components::Player::Miracles& miracles, bool temple,
+                                                     size_t magicTypes = ecs::components::Player::k_MagicTypeCount);
 
 /// The random value that the game takes for a random alignment is below this value
 constexpr float k_AlignmentDrawRange = 2.0f;
@@ -162,6 +165,8 @@ public:
 	/// The game is a network game
 	[[nodiscard]] virtual bool NetworkGame() const { return false; }
 	[[nodiscard]] virtual ecs::components::Player::Miracles Miracles(PlayerNames player) const = 0;
+	/// The count of magic types of the game, None included
+	[[nodiscard]] virtual size_t MagicTypeCount() const { return ecs::components::Player::k_MagicTypeCount; }
 	virtual void MakeCreature(PlayerNames player, CreatureType species, const glm::vec3& position) = 0;
 	/// The creature learns the miracle as a script teaches it
 	virtual void Teach(entt::entity creature, MagicType miracle) = 0;

@@ -12,9 +12,12 @@
 #include <array>
 #include <memory>
 
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/mat3x3.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/PortableRotations.h"
 #include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Registry.h"
@@ -79,6 +82,88 @@ TEST(AnimatedStaticRules, ItIsMovingUnlessAtRestForItsState)
 	EXPECT_FALSE(IsMoving(2, 0, rest));
 	EXPECT_FALSE(IsMoving(2, rest, rest));
 	EXPECT_TRUE(IsMoving(2, 500, rest));
+}
+
+TEST(AnimatedStaticRules, OnlyTheRowAfterTheBaseRowsIsTheBallista)
+{
+	EXPECT_TRUE(IsBallista(16));
+	EXPECT_FALSE(IsBallista(static_cast<size_t>(AnimatedStaticInfo::NorseGate)));
+	EXPECT_FALSE(IsBallista(15));
+}
+
+TEST(AnimatedStaticRules, OpenTheBallistaShootsAndAnyOtherStatePullsItsArmBack)
+{
+	EXPECT_EQ(BallistaArmPackClip(k_Open), 14);
+	EXPECT_EQ(BallistaArmPackClip(k_Closed), 13);
+	EXPECT_EQ(BallistaArmPackClip(2), 13);
+	EXPECT_EQ(BallistaArmPackClip(-1), 13);
+}
+
+TEST(AnimatedStaticRules, TheArmOfTheBallistaAlwaysPlaysOnToItsRest)
+{
+	// The shoot clip of the arm: 15 keyframes over 1500 ms rests at 1300 ms
+	const auto rest = OpenRestingPlace(1500, 15);
+	EXPECT_EQ(rest, 1300u);
+	EXPECT_EQ(StepBallistaClip(0, 40, rest), 40u);
+	EXPECT_EQ(StepBallistaClip(1290, 40, rest), rest);
+	EXPECT_EQ(StepBallistaClip(rest, 40, rest), rest);
+}
+
+TEST(AnimatedStaticRules, TheAimYawIsAWholeTurnLessTheTurnAndGivesTheTurnBack)
+{
+	// A turn of a quarter keeps three quarters as the yaw of the aim
+	EXPECT_FLOAT_EQ(AimYawFromTurn(1.5707964f), k_AimWholeTurn - 1.5707964f);
+	EXPECT_FLOAT_EQ(AimYawFromTurn(0.0f), k_AimWholeTurn);
+	// The script reads the turn that it set
+	for (const float turn : {0.0f, 0.25f, 1.0f, 3.0f, -2.0f})
+	{
+		EXPECT_FLOAT_EQ(TurnFromAimYaw(AimYawFromTurn(turn)), turn);
+	}
+}
+
+TEST(AnimatedStaticRules, ThePivotAndTheArmStandUpTheTowerInItsAxes)
+{
+	const glm::vec3 tower {100.0f, 5.0f, 200.0f};
+	const auto still = BallistaPlacesOf(tower, glm::mat3(1.0f));
+	EXPECT_FLOAT_EQ(still.pivot.x, 100.0f);
+	EXPECT_FLOAT_EQ(still.pivot.y, 5.0f + 10.122f);
+	EXPECT_FLOAT_EQ(still.pivot.z, 200.0f);
+	EXPECT_FLOAT_EQ(still.arm.x, 100.0f - 0.085f);
+	EXPECT_FLOAT_EQ(still.arm.y, 5.0f + 10.19f);
+	EXPECT_FLOAT_EQ(still.arm.z, 200.0f - 0.061f);
+	// Turned a quarter about the up axis, the side axis points along z and the front axis along -x
+	const glm::mat3 turned {glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f)};
+	const auto quarter = BallistaPlacesOf(tower, turned);
+	EXPECT_FLOAT_EQ(quarter.arm.x, 100.0f + 0.061f);
+	EXPECT_FLOAT_EQ(quarter.arm.z, 200.0f - 0.085f);
+	EXPECT_FLOAT_EQ(quarter.pivot.y, 5.0f + 10.122f);
+}
+
+TEST(AnimatedStaticRules, TheAimTurnsThePivotAndTheArmAndTipsOnlyTheArm)
+{
+	const auto quarter = glm::half_pi<float>();
+	// With no aim, both parts keep the axes of the tower
+	const auto still = BallistaAxesOf(glm::mat3(1.0f), 0.0f, 0.0f);
+	EXPECT_EQ(still.pivot, glm::mat3(1.0f));
+	EXPECT_EQ(still.arm, glm::mat3(1.0f));
+	// A yaw of a quarter turns the front axis to -x and the side axis to z, as a turn of a quarter of the tower does
+	const auto turned = BallistaAxesOf(glm::mat3(1.0f), quarter, 0.0f);
+	EXPECT_NEAR(turned.pivot[2].x, -1.0f, 1e-6f);
+	EXPECT_NEAR(turned.pivot[2].z, 0.0f, 1e-6f);
+	EXPECT_NEAR(turned.pivot[0].z, 1.0f, 1e-6f);
+	EXPECT_EQ(turned.arm, turned.pivot);
+	// The yaw of the aim adds to the turn of the tower
+	const glm::mat3 tower = glm::mat3(portable_math::EulerAngleY(-quarter));
+	const auto added = BallistaAxesOf(tower, quarter, 0.0f);
+	EXPECT_NEAR(added.pivot[2].z, -1.0f, 1e-6f);
+	// A pitch of a quarter tips the up axis of the arm to the back and its front axis up. The pivot does not tip.
+	const auto tipped = BallistaAxesOf(glm::mat3(1.0f), 0.0f, quarter);
+	EXPECT_EQ(tipped.pivot, glm::mat3(1.0f));
+	EXPECT_EQ(tipped.arm[0], glm::vec3(1.0f, 0.0f, 0.0f));
+	EXPECT_NEAR(tipped.arm[1].y, 0.0f, 1e-6f);
+	EXPECT_NEAR(tipped.arm[1].z, -1.0f, 1e-6f);
+	EXPECT_NEAR(tipped.arm[2].y, 1.0f, 1e-6f);
+	EXPECT_NEAR(tipped.arm[2].z, 0.0f, 1e-6f);
 }
 
 TEST(AnimatedStaticRules, TheCarvedStonesAreGateStonesAndTheRockIsNot)
@@ -301,6 +386,27 @@ TEST_F(AnimatedStaticSystemTest, AScriptOpensAndClosesOnlyAnimatedStatics)
 	EXPECT_EQ(Locator::entitiesRegistry::value().Get<const AnimatedStatic>(gate).openState, k_Closed);
 	EXPECT_FALSE(_system.SetOpenState(Stone(MobileStaticInfo::GateTotemApe), k_Open));
 	EXPECT_FALSE(_system.SetOpenState(entt::null, k_Open));
+}
+
+TEST_F(AnimatedStaticSystemTest, ANewStateOfTheBallistaStartsTheClipOfItsArmAgain)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto ballista = Still(static_cast<AnimatedStaticInfo>(k_BallistaRow));
+	auto& pose = registry.Assign<AnimatedStaticPose>(ballista);
+	pose.place = 1300;
+	// The same state keeps the place but sets the clip
+	EXPECT_TRUE(_system.SetOpenState(ballista, k_Closed));
+	EXPECT_EQ(registry.Get<const AnimatedStaticPose>(ballista).place, 1300u);
+	EXPECT_TRUE(registry.Get<const AnimatedStaticPose>(ballista).armPullsBack);
+	EXPECT_TRUE(_system.SetOpenState(ballista, k_Open));
+	EXPECT_EQ(registry.Get<const AnimatedStaticPose>(ballista).place, 0u);
+	EXPECT_FALSE(registry.Get<const AnimatedStaticPose>(ballista).armPullsBack);
+	// A gate keeps its place: its clip plays back from where it is
+	const auto gate = Still(AnimatedStaticInfo::NorseGate);
+	registry.Assign<AnimatedStaticPose>(gate).place = 500;
+	EXPECT_TRUE(_system.SetOpenState(gate, k_Open));
+	EXPECT_EQ(registry.Get<const AnimatedStaticPose>(gate).place, 500u);
+	EXPECT_FALSE(registry.Get<const AnimatedStaticPose>(gate).armPullsBack);
 }
 
 TEST_F(AnimatedStaticSystemTest, ThePlinthTakesTheCarvedStonesAndCountsThem)

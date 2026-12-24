@@ -688,6 +688,37 @@ TEST(CreatureObjectActions, TheToysAreKnownByTheirModels)
 	EXPECT_FALSE(ToyOf(MeshId::Dummy).has_value());
 }
 
+TEST(CreatureObjectActions, TheBaseGameKnowsAToyBallByItsModelAndCreatureIsleByItsKind)
+{
+	using creature_object_actions::EditionRulesOf;
+	using creature_object_actions::IsToyBallStatic;
+	const auto base = EditionRulesOf(edition::Edition::Base).toyBall;
+	const auto isle = EditionRulesOf(edition::Edition::CreatureIsle).toyBall;
+	EXPECT_TRUE(IsToyBallStatic(base, MeshId::ObjectToyBall, MobileStaticInfo::None));
+	EXPECT_FALSE(IsToyBallStatic(base, MeshId::ObjectToyBowlingBall, MobileStaticInfo::ToyBowlingBall));
+	EXPECT_FALSE(IsToyBallStatic(base, MeshId::Dummy, creature_object_actions::k_SoftBallKind));
+	// Creature Isle reads the kind, not the model: the toy ball, the bowling ball and the soft ball
+	EXPECT_TRUE(IsToyBallStatic(isle, MeshId::Dummy, MobileStaticInfo::ToyBall));
+	EXPECT_TRUE(IsToyBallStatic(isle, MeshId::Dummy, MobileStaticInfo::ToyBowlingBall));
+	EXPECT_TRUE(IsToyBallStatic(isle, MeshId::Dummy, creature_object_actions::k_SoftBallKind));
+	EXPECT_FALSE(IsToyBallStatic(isle, MeshId::ObjectToyBall, MobileStaticInfo::ToySkittle));
+}
+
+TEST(CreatureObjectActions, InCreatureIsleAKickNeedsTheThingLowAndAToyBallNear)
+{
+	using creature_object_actions::LowAndNearEnoughToKick;
+	EXPECT_FALSE(creature_object_actions::EditionRulesOf(edition::Edition::Base).kickNeedsLowAndNear);
+	EXPECT_TRUE(creature_object_actions::EditionRulesOf(edition::Edition::CreatureIsle).kickNeedsLowAndNear);
+	// A creature 30 high: each limit is 15
+	EXPECT_TRUE(LowAndNearEnoughToKick(14.9f, 100.0f, false, 30.0f));
+	EXPECT_FALSE(LowAndNearEnoughToKick(15.0f, 0.0f, false, 30.0f));
+	EXPECT_TRUE(LowAndNearEnoughToKick(0.0f, 14.9f, true, 30.0f));
+	EXPECT_FALSE(LowAndNearEnoughToKick(0.0f, 15.0f, true, 30.0f));
+	EXPECT_FALSE(LowAndNearEnoughToKick(20.0f, 1.0f, true, 30.0f));
+	// A value that does not compare does not stop the kick
+	EXPECT_TRUE(LowAndNearEnoughToKick(std::nanf(""), std::nanf(""), true, 30.0f));
+}
+
 TEST(CreatureObjectActions, ABuildingPieceIsCaughtButNeverPickedUpFromTheLand)
 {
 	using creature_object_actions::KindRule;

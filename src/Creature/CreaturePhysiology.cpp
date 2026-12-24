@@ -153,8 +153,8 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 	}
 
 	// It grows while it stands still, never past its full size: made bigger by other means, it is brought back to its
-	// full size the first turn it grows
-	if (!turn.moving && turn.phase >= k_GrowingPhase)
+	// full size the first turn it grows. In Creature Isle, it does not grow while a script holds it at a scale.
+	if (!turn.moving && turn.phase >= k_GrowingPhase && !turn.sizeHeld)
 	{
 		const auto growth = Growth(needs, species, turn.fastGrowth);
 		shape.size = std::clamp(shape.size + growth, 0.0f, k_MaxGrownSize);
@@ -163,13 +163,14 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 	shape.strength = Clamp01(shape.strength * species.strengthDecay);
 
 	// It uses up its energy, more slowly the bigger it looks (shrunk in its pen, faster). It uses its energy much more
-	// slowly when the plan asks for it.
+	// slowly when the plan asks for it. In Creature Isle, it uses no energy then.
 	auto divisor = std::clamp(1.0f + (k_EnergySizeFactor * std::clamp(ShownSize(shape), 0.0f, 2.0f)), 1.0f, 2.0f);
 	if (turn.slowEnergyUse)
 	{
 		divisor += k_RestingEnergyDivisor;
 	}
-	needs.energy = Clamp01(needs.energy - (species.energyDrain / divisor));
+	const bool usesEnergy = !(turn.slowEnergyUse && turn.restUsesNoEnergy);
+	needs.energy = Clamp01(usesEnergy ? needs.energy - (species.energyDrain / divisor) : needs.energy);
 	// Hungry, it burns its fat
 	if (needs.energy < k_FatBurnBelowEnergy)
 	{

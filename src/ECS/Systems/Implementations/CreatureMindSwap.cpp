@@ -302,6 +302,8 @@ bool CreatureMindSystem::SwapMinds(entt::entity from, entt::entity to)
 			std::swap(leashFrom->lastTiedTurn, leashTo->lastTiedTurn);
 		}
 	}
+	// In Creature Isle, the tykes of the first creature become the tykes of the second creature
+	MoveTykes(from, to);
 	// The new body takes notice of reactions. The old body takes no notice of them until a script tells it to.
 	registry.Remove<CreatureReactionsOff>(to);
 	if (!registry.AllOf<CreatureReactionsOff>(from))

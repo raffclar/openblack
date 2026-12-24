@@ -35,6 +35,7 @@
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/CreaturePlannedBuild.h"
 #include "Creature/CreaturePlanner.h"
+#include "Creature/CreatureSelfFast.h"
 #include "Creature/CreatureSpellCasting.h"
 #include "Creature/CreatureWatching.h"
 #include "Creature/TykeLearning.h"
@@ -68,16 +69,26 @@ public:
 	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {},
 	                            creature_tyke::SightingRule sightings = {}, creature_friendship::FriendRule friends = {},
 	                            bool foodFeedsCreatures = false, uint32_t handfulExtraFood = 0,
+	                            creature_self_fast::Rule selfFast = {},
 	                            creature_spell_casting::FightGestureRule fightGestures = {},
-	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None)
+	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None,
+	                            bool sleepWalksToClearPlace = true, bool scriptedWalkIgnoresNoRoute = false,
+	                            bool heldFoodFailsEatFromPile = false, bool scriptedWalkIgnoresFailedStart = false,
+	                            bool heldActSetsFaintMark = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
 	    , _friends(friends)
 	    , _foodFeedsCreatures(foodFeedsCreatures)
 	    , _handfulExtraFood(handfulExtraFood)
+	    , _selfFast(selfFast)
 	    , _fightGestures(fightGestures)
 	    , _startFire(startFire)
+	    , _sleepWalksToClearPlace(sleepWalksToClearPlace)
+	    , _scriptedWalkIgnoresNoRoute(scriptedWalkIgnoresNoRoute)
+	    , _heldFoodFailsEatFromPile(heldFoodFailsEatFromPile)
+	    , _scriptedWalkIgnoresFailedStart(scriptedWalkIgnoresFailedStart)
+	    , _heldActSetsFaintMark(heldActSetsFaintMark)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -157,6 +168,7 @@ public:
 	void StopAndGiveUpAction(entt::entity creature) override;
 	void FailAction(entt::entity creature) override;
 	bool ForceDesireOn(entt::entity creature, creature_desires::Desire desire, entt::entity thing) override;
+	[[nodiscard]] bool FaintMarkStopsReactions(entt::entity creature) const override;
 	void ForceCatch(entt::entity creature, entt::entity object) override;
 	bool TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, PlayerNames giver) override;
 	[[nodiscard]] bool IsTakingFromHand(entt::entity creature) const override;
@@ -281,6 +293,13 @@ private:
 	void TakeOrder(entt::entity partner, entt::entity asker, const creature_mind::Step& ordered);
 	static void SetDemobilised(entt::entity partner, bool demobilised);
 	void EndJointAction(entt::entity creature);
+	/// The plan with no steps that the creature keeps also fails (see creature_plan_actions::FailsWithNoSteps): the plan
+	/// stops with no success, and the partner of a joint action stops
+	void FailPlanWithNoSteps(entt::entity creature);
+	/// With the rule of the game, the act on a thing in the hand sets or clears the mark that the creature fainted
+	void MarkHeldAct(entt::entity creature, bool marked);
+	/// Whether a forced plan of the creature does nothing (see creature_mind::ForcedPlanWaits)
+	[[nodiscard]] bool ForcedPlanWaits(entt::entity creature) const;
 	/// The joint action of the creature stops when it or its partner stops what it does for it
 	void KeepJointAction(entt::entity creature);
 	/// When the game removed the partner of the creature's joint action, the mind of the creature forgets the partner.
@@ -698,11 +717,22 @@ private:
 	/// The creature starts to copy the deed that it saw, and what it did stops as a failure. When it did not see the
 	/// miracle of the deed often enough, the deed can count as a sighting only (CreatureMindObservation.cpp).
 	void CopyDeed(entt::entity creature, size_t deed, std::optional<entt::entity> object, uint32_t magic);
+	/// In Creature Isle, the creature casts Fast on itself before the first long walk of a new agenda, when it may
+	/// (see creature_self_fast). Only the first walks of the agenda count. The creature then keeps the game turn of
+	/// the cast (CreatureMindCasting.cpp).
+	void CastFastBeforeLongWalk(entt::entity creature, std::vector<creature_mind::Step>& agenda, size_t walks);
 	/// The sightings of the miracle that the creature needs, by the rule of the edition (CreatureMindTyke.cpp)
 	[[nodiscard]] creature_watching::SightingsNeeded SightingsNeededOf(entt::entity creature, size_t miracle);
 	/// In Creature Isle, the first tyke of the creature. None for a creature that has no tyke (CreatureMindTyke.cpp).
 	[[nodiscard]] static std::optional<entt::entity> FirstTykeOf(entt::entity creature);
 	[[nodiscard]] std::optional<entt::entity> FirstTyke(entt::entity master) const override { return FirstTykeOf(master); }
+	/// In Creature Isle, the tykes of a creature become the tykes of the creature that its mind went to in a swap
+	/// (CreatureMindTyke.cpp)
+	static void MoveTykes(entt::entity from, entt::entity to);
+	[[nodiscard]] float MiracleSightingsNeeded(entt::entity creature, size_t miracle) override
+	{
+		return SightingsNeededOf(creature, miracle).count;
+	}
 	/// In Creature Isle, whether the first tyke of the creature sees what the creature learns now. The tyke then goes to
 	/// look at the thing that the creature reacts to (CreatureMindTyke.cpp).
 	std::optional<entt::entity> TykeThatSeesToo(entt::entity creature);
@@ -777,10 +807,22 @@ private:
 	bool _foodFeedsCreatures;
 	/// The food that each new handful of a creature gets after the limit of the store
 	uint32_t _handfulExtraFood;
+	/// In Creature Isle, the creature casts Fast on itself before a long walk
+	creature_self_fast::Rule _selfFast;
 	/// Which fight miracles of the creature the hand waits for
 	creature_spell_casting::FightGestureRule _fightGestures;
 	/// The agenda of the edition for the action that starts a fire
 	creature_mind::StartFireAgenda _startFire;
+	/// A creature that sleeps on the spot walks to the clear place first
+	bool _sleepWalksToClearPlace;
+	/// A creature that a script controls ignores a search that finds no route on a walk to a point
+	bool _scriptedWalkIgnoresNoRoute;
+	/// An eat from a food pile with food in the hand fails, as a stop with no success
+	bool _heldFoodFailsEatFromPile;
+	/// A creature that a script controls ignores a walk to a point that cannot start
+	bool _scriptedWalkIgnoresFailedStart;
+	/// The act on a thing in the hand sets the mark that the creature fainted (see creature_mind::HeldActSetsFaintMark)
+	bool _heldActSetsFaintMark;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

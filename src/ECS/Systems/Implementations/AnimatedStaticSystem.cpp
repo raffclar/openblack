@@ -27,6 +27,7 @@
 #include "3D/L3DMesh.h"
 #include "3D/LandBlock.h"
 #include "3D/LandIslandInterface.h"
+#include "3D/PackNumbers.h"
 #include "Animals/AnimalAnimation.h"
 #include "Camera/Camera.h"
 #include "ECS/Components/AnimatedStatic.h"
@@ -35,6 +36,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "Graphics/MeshDetail.h"
 #include "InfoConstants.h"
@@ -91,6 +93,100 @@ void Pose(const L3DAnim& clip, const animals::ClipTiming& timing, const graphics
 	}
 }
 
+/// The edition's numbers of the packs, which the models and the clips of the ballista are read through
+const pack_numbers::PackNumbers& Numbers()
+{
+	const auto edition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	return pack_numbers::PackNumbersOf(edition);
+}
+
+/// A part of a ballista in the drawn registry. Only the arm has a pose.
+entt::entity MakeBallistaPart(ecs::DrawnRegistry& drawn, entt::entity ballista, uint32_t packModel, bool posed)
+{
+	const auto model = pack_numbers::GameModel(Numbers(), packModel);
+	const auto part = drawn.Create();
+	drawn.Assign<BallistaPart>(part, ballista, glm::vec3(0.0f));
+	drawn.Assign<Mesh>(part, resources::HashIdentifier(static_cast<MeshId>(model)), static_cast<int8_t>(0),
+	                   static_cast<int8_t>(0));
+	drawn.Assign<Transform>(part, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	if (posed)
+	{
+		drawn.Assign<AnimatedStaticPose>(part);
+	}
+	return part;
+}
+
+/// In Creature Isle, the ballista draws its tower as its own model, and its pivot and its arm as two more models up the
+/// tower. Only the arm plays a clip: the shoot clip, or the pull-back clip after a script closes the ballista. The clip
+/// plays on to its resting place whatever the open state. The pivot and the arm take the land's light of the pivot.
+/// Gives whether a part moved.
+bool UpdateBallista(ecs::DrawnRegistry& drawn, entt::entity ballista, const Transform& transform, const AimedArm& aim,
+                    AnimatedStaticPose& pose, bool drawnNow, uint32_t elapsed)
+{
+	bool changed = false;
+	const auto partOf = [&drawn, ballista](entt::entity part) {
+		const auto* of = drawn.Valid(part) ? drawn.TryGet<const BallistaPart>(part) : nullptr;
+		return of != nullptr && of->ballista == ballista;
+	};
+	// A part that went with the drawn registry is made again
+	if (!partOf(pose.pivot))
+	{
+		pose.pivot = MakeBallistaPart(drawn, ballista, animated_static::k_BallistaPivotPackModel, false);
+		changed = true;
+	}
+	if (!partOf(pose.arm))
+	{
+		pose.arm = MakeBallistaPart(drawn, ballista, animated_static::k_BallistaArmPackModel, true);
+		changed = true;
+	}
+	const auto places = animated_static::BallistaPlacesOf(transform.position, transform.rotation);
+	const auto axes = animated_static::BallistaAxesOf(transform.rotation, aim.yaw, aim.pitch);
+	const auto place = [&drawn, &transform, &changed, &places](entt::entity part, const glm::vec3& at,
+	                                                           const glm::mat3& rotation) {
+		auto& placed = drawn.Get<Transform>(part);
+		if (placed.position != at || placed.rotation != rotation || placed.scale != transform.scale)
+		{
+			placed = {.position = at, .rotation = rotation, .scale = transform.scale};
+			changed = true;
+		}
+		drawn.Get<BallistaPart>(part).lightFrom = places.pivot;
+	};
+	place(pose.pivot, places.pivot, axes.pivot);
+	place(pose.arm, places.arm, axes.arm);
+
+	const auto clipNumber = pack_numbers::GameAnimation(
+	    Numbers(), pose.armPullsBack ? animated_static::k_BallistaPullBackPackClip : animated_static::k_BallistaShootPackClip);
+	const auto& animations = Locator::resources::value().GetAnimations();
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(clipNumber));
+	auto& armPose = drawn.Get<AnimatedStaticPose>(pose.arm);
+	const auto armMesh = drawn.Get<const Mesh>(pose.arm).id;
+	if (clipNumber < 0 || !animations.Contains(clipId) || !meshes.Contains(armMesh))
+	{
+		armPose.bones.clear();
+		return changed;
+	}
+	const auto clip = animations.Handle(clipId);
+	const auto rest = animated_static::OpenRestingPlace(clip->GetPlayTime(), clip->GetFrames().size());
+	const auto clipPlace = drawnNow ? animated_static::StepBallistaClip(pose.place, elapsed, rest) : pose.place;
+	const bool moved = clipPlace != pose.place || armPose.bones.empty();
+	pose.place = clipPlace;
+	pose.restingPlace = rest;
+	armPose.place = clipPlace;
+	armPose.restingPlace = rest;
+	if (moved)
+	{
+		const animals::ClipTiming timing {.playTime = clip->GetPlayTime(),
+		                                  .frameCount = clip->GetFrames().size(),
+		                                  .looping = clip->IsLooping(),
+		                                  .playedByTime = true,
+		                                  .stride = clip->GetStride()};
+		Pose(*clip, timing, *meshes.Handle(armMesh), clipPlace, armPose.bones);
+		changed = true;
+	}
+	return changed;
+}
+
 /// The clip that a type of animated static plays. In Creature Isle, a type can be a row after the rows of the info
 /// struct, for example the ballista. Nothing when the table has no such row.
 std::optional<AnimId> DefaultAnimationOf(std::span<const GAnimatedStaticInfo> rows, const info::InfoExtras* extras, size_t type)
@@ -115,6 +211,16 @@ bool AnimatedStaticSystem::SetOpenState(entt::entity object, int32_t openState)
 	if (still == nullptr)
 	{
 		return false;
+	}
+	// In Creature Isle, a new state of the ballista starts the clip of its arm again. Each state picks the clip.
+	if (auto* pose = registry.TryGet<AnimatedStaticPose>(object);
+	    pose != nullptr && animated_static::IsBallista(static_cast<size_t>(still->type)))
+	{
+		if (still->openState != openState)
+		{
+			pose->place = 0;
+		}
+		pose->armPullsBack = animated_static::BallistaArmPackClip(openState) == animated_static::k_BallistaPullBackPackClip;
 	}
 	still->openState = openState;
 	return true;
@@ -213,6 +319,14 @@ void AnimatedStaticSystem::Update(std::chrono::milliseconds frameGameTime)
 			orphans.push_back(entity);
 		}
 	});
+	// The pivot and the arm of a ballista that is gone go with it
+	drawn.Each<const BallistaPart>([&registry, &orphans](entt::entity entity, const BallistaPart& part) {
+		const auto* pose = registry.Valid(part.ballista) ? registry.TryGet<const AnimatedStaticPose>(part.ballista) : nullptr;
+		if (pose == nullptr || (pose->pivot != entity && pose->arm != entity))
+		{
+			orphans.push_back(entity);
+		}
+	});
 	for (const auto orphan : orphans)
 	{
 		drawn.Destroy(orphan);
@@ -244,10 +358,18 @@ void AnimatedStaticSystem::Update(std::chrono::milliseconds frameGameTime)
 		    {
 			    pose.inDrawList = view == nullptr || drawList->Listed(entity);
 		    }
-		    const bool drawn = object_draw_list::Drawn(frame, pose.inDrawList, pose.onScreen);
+		    const bool drawnNow = object_draw_list::Drawn(frame, pose.inDrawList, pose.onScreen);
 		    if (frame.drawAll && pose.inDrawList)
 		    {
 			    pose.onScreen = view == nullptr || OnScreen(*view, transform, mesh);
+		    }
+		    if (animated_static::IsBallista(type))
+		    {
+			    // A ballista with no aim kept points its pivot and its arm the way of its tower
+			    const auto* aim = registry.TryGet<const AimedArm>(entity);
+			    changed |=
+			        UpdateBallista(drawn, entity, transform, aim != nullptr ? *aim : AimedArm {}, pose, drawnNow, elapsed);
+			    return;
 		    }
 		    const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(*defaultAnim));
 		    if (static_cast<int>(*defaultAnim) < 0 || !animations.Contains(clipId))
@@ -257,7 +379,7 @@ void AnimatedStaticSystem::Update(std::chrono::milliseconds frameGameTime)
 		    }
 		    const auto clip = animations.Handle(clipId);
 		    const auto rest = animated_static::OpenRestingPlace(clip->GetPlayTime(), clip->GetFrames().size());
-		    const auto place = drawn ? animated_static::StepClip(still.openState, pose.place, elapsed, rest) : pose.place;
+		    const auto place = drawnNow ? animated_static::StepClip(still.openState, pose.place, elapsed, rest) : pose.place;
 		    const bool moved = place != pose.place || pose.bones.empty();
 		    pose.place = place;
 		    pose.restingPlace = rest;

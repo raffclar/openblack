@@ -149,7 +149,11 @@ struct Turn
 	bool moving {false};
 	/// The plan makes the body use its energy more slowly, or grow faster (see PaceOfPlan)
 	bool slowEnergyUse {false};
+	/// The rule of the edition: when the plan makes the body use its energy more slowly, the body uses no energy
+	bool restUsesNoEnergy {false};
 	bool fastGrowth {false};
+	/// In Creature Isle, a script holds the creature at a scale, and the body does not grow (see CreatureHeldScale)
+	bool sizeHeld {false};
 	/// How far it has grown up, which stages of the body follow
 	uint32_t phase {13};
 	/// What it carries, as heavy as itself at 1, while it carries something
@@ -233,6 +237,19 @@ struct AutoScaleFacts
 /// creature does not grow, get hungry, tired or older, and the desires of its body stay at 0. The base game continues
 /// the turn of the body.
 [[nodiscard]] constexpr bool HoldsStopBody(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+/// Whether the body uses no energy when the plan asks it to use its energy more slowly, to sleep at home or to rest to
+/// get better. The base game uses the energy more slowly. In Creature Isle, the body uses no energy then.
+[[nodiscard]] constexpr bool RestUsesNoEnergy(edition::Edition edition) noexcept
 {
 	switch (edition)
 	{

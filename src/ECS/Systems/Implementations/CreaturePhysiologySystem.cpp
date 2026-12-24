@@ -39,6 +39,7 @@
 #include "ECS/Components/ChimneySmoke.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
@@ -318,7 +319,9 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 		const physiology::Turn turn {
 		    .moving = needs.moving,
 		    .slowEnergyUse = pace.slowEnergyUse,
+		    .restUsesNoEnergy = _restUsesNoEnergy,
 		    .fastGrowth = pace.fastGrowth,
+		    .sizeHeld = registry.AllOf<CreatureHeldScale>(entity),
 		    .phase = phase,
 		    .carriedWeight = needs.carriedWeight,
 		    .temperature = transform != nullptr ? TemperatureAt(transform->position) : 0.0f,

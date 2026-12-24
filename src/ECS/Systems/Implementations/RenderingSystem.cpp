@@ -2796,6 +2796,12 @@ void RenderingSystem::UploadDrawnThings(
 				        instanceModel, apple_barrel::WormLightOffset(barrelTransform->position, transform.position));
 			    }
 		    }
+		    // In Creature Isle, the pivot and the arm of the ballista take the land's light of the pivot's place
+		    if (const auto* part = drawn.TryGet<const BallistaPart>(entity); part != nullptr)
+		    {
+			    graphics::instance_light::SetLightOffset(
+			        instanceModel, {part->lightFrom.x - modelMatrix[3].x, part->lightFrom.z - modelMatrix[3].z});
+		    }
 		    // A part on the deck of the explorers' boat takes the land's light of the boat's place, and no colour of the land
 		    if (filmPart != nullptr && filmPart->role == BoatFilmPart::Role::DeckPart && filmBoat.has_value())
 		    {

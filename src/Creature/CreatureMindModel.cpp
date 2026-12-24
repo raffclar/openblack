@@ -480,7 +480,7 @@ void creature_mind_model::ToIsleFile(creaturemind::MindFileData& file, const Isl
 	file.unknown6 = flag(values.dumb);
 	file.tattooBitsAgain = file.tattooBits;
 	file.rightHandOnly = flag(values.rightHandOnly);
-	file.unknown7 = file.unknown7.value_or(0);
+	file.unknown7 = values.selfFastTurn;
 	file.unknown8 = flag(values.dumb);
 	file.unknown9 = values.life;
 }

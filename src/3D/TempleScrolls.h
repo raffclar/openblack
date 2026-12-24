@@ -87,6 +87,9 @@ public:
 		const help::StoryHistory* history {nullptr};
 		/// The player's creature, without which most of the creature's scrolls aren't written
 		std::optional<CreatureFacts> creature;
+		/// In Creature Isle, the first tyke of the player's creature. The creature's scrolls tell of it after the creature,
+		/// in the colour of the tyke's lines.
+		std::optional<CreatureFacts> tyke;
 		/// What each of the game's controls is bound to, which the help that names a control tells
 		std::vector<input::KeyBinding> bindings {input::DefaultKeyBindings().begin(), input::DefaultKeyBindings().end()};
 

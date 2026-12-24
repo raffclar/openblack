@@ -59,4 +59,11 @@ struct CreatureFast
 {
 };
 
+/// In Creature Isle, the game turn when the creature last cast the Fast miracle on itself before a long walk. A creature
+/// without this component never did it. Its mind file keeps the turn.
+struct SelfFastTurn
+{
+	uint32_t turn {0};
+};
+
 } // namespace openblack::ecs::components

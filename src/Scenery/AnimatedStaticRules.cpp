@@ -11,6 +11,8 @@
 
 #include <algorithm>
 
+#include "Common/PortableRotations.h"
+
 using namespace openblack;
 using namespace openblack::animated_static;
 
@@ -43,6 +45,36 @@ uint32_t animated_static::StepClip(int32_t openState, uint32_t place, uint32_t e
 		return std::min(place + elapsed, restingPlace);
 	}
 	return place > elapsed ? place - elapsed : 0;
+}
+
+uint32_t animated_static::StepBallistaClip(uint32_t place, uint32_t elapsed, uint32_t restingPlace)
+{
+	return std::min(place + elapsed, restingPlace);
+}
+
+animated_static::BallistaPlaces animated_static::BallistaPlacesOf(const glm::vec3& tower, const glm::mat3& axes)
+{
+	const auto& side = axes[0];
+	const auto& up = axes[1];
+	const auto& front = axes[2];
+	// The game multiplies each axis and adds the origin last
+	return {
+	    .pivot = (up * k_BallistaPivotUp) + tower,
+	    .arm = (((up * k_BallistaArmUp) - (front * k_BallistaArmBack)) - (side * k_BallistaArmSide)) + tower,
+	};
+}
+
+animated_static::BallistaAxes animated_static::BallistaAxesOf(const glm::mat3& tower, float yaw, float pitch)
+{
+	// The game turns the parts by the yaw of the tower plus the yaw of the aim, and a turn of the tower is negative
+	const glm::mat3 pivot = tower * glm::mat3(portable_math::EulerAngleY(-yaw));
+	// The game tips the arm: its up axis goes to the front and its front axis goes up, by the pitch
+	const float c = portable_math::Cos(pitch);
+	const float s = portable_math::Sin(pitch);
+	glm::mat3 arm = pivot;
+	arm[1] = (pivot[1] * c) - (pivot[2] * s);
+	arm[2] = (pivot[2] * c) + (pivot[1] * s);
+	return {.pivot = pivot, .arm = arm};
 }
 
 bool animated_static::IsMoving(int32_t openState, uint32_t place, uint32_t restingPlace)

@@ -107,6 +107,7 @@
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DeadTree.h"
+#include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
@@ -347,7 +348,9 @@ bool Accepts(const ecs::Registry& registry, Target target, entt::entity entity, 
 	case Target::Toy:
 		return !heldByOther && ToyOf(registry, entity).has_value() && hands != nullptr && hands->CanPickUp(self, entity);
 	case Target::ToyBall:
-		return !heldByOther && ToyOf(registry, entity) == creature_object_actions::Toy::Ball;
+		// The hands know a toy ball by the rule of the game
+		return !heldByOther &&
+		       (hands != nullptr ? hands->IsToyBall(entity) : ToyOf(registry, entity) == creature_object_actions::Toy::Ball);
 	case Target::Destroyable:
 		return hands != nullptr && hands->CanDestroy(entity);
 	case Target::Tree:
@@ -1059,6 +1062,17 @@ AgendaAreaOf(const ecs::Registry& registry, entt::entity creature, std::string_v
 		return std::nullopt;
 	}
 	const bool leashed = leashes->worn.has_value();
+	// In Creature Isle, a tyke with a home also keeps within its largest distance from that home. A tyke with no
+	// distance has the distance of a new creature, 0.
+	std::optional<creature_leash::AgendaArea::TykeHome> tykeHome;
+	if (registry.AllOf<Tyke>(creature) && leashes->home.has_value())
+	{
+		const auto* largest = registry.TryGet<const DistanceFromHome>(creature);
+		tykeHome = creature_leash::AgendaArea::TykeHome {
+		    .home = leashes->homeOnMap.has_value() ? map_coords::ToMetres(*leashes->homeOnMap) : glm::xz(*leashes->home),
+		    .largest = largest != nullptr ? largest->distance : 0.0f,
+		};
+	}
 	const creature_leash::AgendaArea area {
 	    .radius = leashes->confinementRadius,
 	    .leashed = leashed,
@@ -1067,6 +1081,7 @@ AgendaAreaOf(const ecs::Registry& registry, entt::entity creature, std::string_v
 	    .walkingBack = walksBack || leashes->returnTo.has_value(),
 	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
 	    .toTeleport = action == k_GoToTeleportAction,
+	    .tykeHome = tykeHome,
 	};
 	return std::pair {area, static_cast<glm::vec2>(glm::xz(at->position))};
 }
@@ -1074,13 +1089,20 @@ AgendaAreaOf(const ecs::Registry& registry, entt::entity creature, std::string_v
 
 namespace
 {
-/// Whether the area that holds the creature refuses a walk of a new agenda for an action. The area refuses only a walk
-/// to a point, not a walk to a thing.
-bool AgendaLeavesArea(const ecs::Registry& registry, entt::entity creature, std::string_view action,
-                      std::span<const creature_mind::Step> agenda)
+/// The first walk of a new agenda for an action that the area that holds the creature refuses. The area refuses only a
+/// walk to a point, not a walk to a thing.
+std::optional<size_t> RefusedWalkOf(const ecs::Registry& registry, entt::entity creature, std::string_view action,
+                                    std::span<const creature_mind::Step> agenda)
 {
 	const auto area = AgendaAreaOf(registry, creature, action);
-	return area.has_value() && creature_agenda_area::RefusesAgenda(area->first, area->second, agenda);
+	if (!area.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto refused = std::ranges::find_if(agenda, [&](const creature_mind::Step& step) {
+		return creature_agenda_area::RefusesStep(area->first, area->second, step);
+	});
+	return refused == agenda.end() ? std::nullopt : std::optional(static_cast<size_t>(refused - agenda.begin()));
 }
 } // namespace
 
@@ -1253,6 +1275,10 @@ bool CreatureMindSystem::Adopt(entt::entity creature, CreatureMindState& mind, c
 		}
 		StopForUnbuiltPlan(creature);
 		mind.planner.current = chosen;
+		if (creature_plan_actions::FailsWithNoSteps(creature_plan_actions::For(info.name), situated, _heldFoodFailsEatFromPile))
+		{
+			FailPlanWithNoSteps(creature);
+		}
 		return false;
 	}
 	auto& [executor, agenda] = *built;
@@ -1437,9 +1463,10 @@ CreatureMindSystem::PlanAgenda(entt::entity creature, uint32_t action, std::opti
 	}
 	// The area that holds the creature refuses a walk of the agenda: the plan fails as the creature takes it, and the
 	// creature does not want the action while the area holds it
+	const auto refusedWalk = RefusedWalkOf(registry, creature, tables->actions[action].name, *agenda);
 	if (auto* mind = registry.TryGet<CreatureMindState>(creature))
 	{
-		mind->agendaRefused = AgendaLeavesArea(registry, creature, tables->actions[action].name, *agenda);
+		mind->agendaRefused = refusedWalk.has_value();
 		if (mind->agendaRefused)
 		{
 			mind->leftAreaActions.resize(std::max(mind->leftAreaActions.size(), tables->actions.size()), false);
@@ -1448,6 +1475,8 @@ CreatureMindSystem::PlanAgenda(entt::entity creature, uint32_t action, std::opti
 			                    entt::to_integral(creature), tables->actions[action].name);
 		}
 	}
+	// In Creature Isle, the creature can cast Fast on itself before a long walk. Only the walks before a refused walk count.
+	CastFastBeforeLongWalk(creature, *agenda, refusedWalk.value_or(agenda->size()));
 	return std::pair {executor, std::move(*agenda)};
 }
 

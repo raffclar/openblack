@@ -40,6 +40,7 @@
 #include "ECS/Archetypes/PlayerArchetype.h"
 #include "ECS/Components/Alignment.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/HandStart.h"
 #include "ECS/Components/PlayerRelations.h"
 #include "ECS/Components/PlayerStatistics.h"
@@ -68,6 +69,7 @@
 #include "Hand/HandStart.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Magic/MagicTables.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 
 using namespace openblack;
@@ -142,6 +144,11 @@ public:
 		{
 			return;
 		}
+		// In Creature Isle, a creature that a script holds at a scale keeps its size
+		if (registry.AllOf<ecs::components::CreatureHeldScale>(creature))
+		{
+			return;
+		}
 		// It grows or shrinks to the size at once, as a script that sets its scale does
 		body->size = size;
 		ecs::components::ShowAtSize(*body, size);
@@ -187,6 +194,12 @@ public:
 			}
 		});
 		return miracles;
+	}
+
+	[[nodiscard]] size_t MagicTypeCount() const override
+	{
+		return Locator::infoConstants::has_value() ? magic::MagicTypeCount(Locator::infoConstants::value())
+		                                           : Player::k_MagicTypeCount;
 	}
 
 	void MakeCreature(PlayerNames player, CreatureType species, const glm::vec3& position) override

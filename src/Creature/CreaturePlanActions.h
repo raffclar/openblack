@@ -618,6 +618,8 @@ struct Situation
 	/// The agenda of the edition for the actions that plan a building, and whether what the plan is about is a town
 	creature_planned_build::Agenda plannedBuild {creature_planned_build::Agenda::None};
 	bool activityIsTown {false};
+	/// The rule of the edition: a creature that sleeps on the spot walks to the clear place first
+	bool sleepWalksToClearPlace {true};
 	/// Whether it has enough life to start a fight
 	bool healthyEnoughToFight {false};
 	float radius {0.0f};
@@ -778,6 +780,22 @@ struct CastInfo
 
 /// Whether an action can be carried out now, in this situation, before any thing is chosen
 [[nodiscard]] bool Possible(const Executor& executor, const Situation& situation);
+/// Whether an action that makes no steps also fails, as a stop with no success. In Creature Isle, an eat from a food
+/// pile fails when the creature already holds something that it can eat. The base game makes no steps and fails
+/// nothing.
+[[nodiscard]] bool FailsWithNoSteps(const Executor* executor, const Situation& situation, bool heldFoodFailsEatFromPile);
+/// The base game does not fail an eat from a food pile with food in the hand. Creature Isle does.
+[[nodiscard]] constexpr bool HeldFoodFailsEatFromPile(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
 /// Whether the agenda of an action can be made in this situation. The planner chooses only possible actions. A script
 /// can force an action that is not possible. Then the creature does the action when the situation gives what the agenda
 /// needs. For example, a creature with no temple sleeps at home, at the place where it was made.

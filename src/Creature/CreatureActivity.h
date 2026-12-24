@@ -165,9 +165,18 @@ struct ThingFactsRead
 /// given by their entity numbers.
 void MakeFriends(std::vector<uint32_t>& friendsOfFirst, uint32_t first, std::vector<uint32_t>& friendsOfSecond,
                  uint32_t second);
+/// Two creatures stop being friends: each creature leaves the list of friends of the other. In Creature Isle, a tyke
+/// that stops following its master and that master stop being friends.
+void EndFriends(std::vector<uint32_t>& friendsOfFirst, uint32_t first, std::vector<uint32_t>& friendsOfSecond, uint32_t second);
 /// Two creatures are friends when either one is in the list of friends of the other
 [[nodiscard]] bool AreFriends(std::span<const uint32_t> friendsOfFirst, uint32_t first,
                               std::span<const uint32_t> friendsOfSecond, uint32_t second);
+/// In Creature Isle, a tyke that no script controls cannot attack a creature that a script controls. Only Creature Isle
+/// has tykes, so the base game does not change.
+[[nodiscard]] constexpr bool TykeMayAttack(bool attackerTyke, bool attackerScripted, bool targetScripted) noexcept
+{
+	return !attackerTyke || attackerScripted || !targetScripted;
+}
 
 /// The first of the values that is the most and more than nothing, none when no value is more than nothing
 [[nodiscard]] std::optional<size_t> MostUseful(std::span<const float> usefulness);

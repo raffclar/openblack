@@ -921,6 +921,30 @@ void SetCreatureDistanceFromHome() // Creature Isle 464 SET_CREATURE_DISTANCE_FR
 
 namespace
 {
+/// Makes two creatures friends, or stops their friendship. Each creature goes in the list of friends of the other, or
+/// leaves it.
+void SetFriends(entt::entity first, entt::entity second, bool friends)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	for (const auto each : {first, second})
+	{
+		if (!registry.AllOf<ecs::components::CreatureFriends>(each))
+		{
+			registry.Assign<ecs::components::CreatureFriends>(each);
+		}
+	}
+	auto& friendsOfFirst = registry.Get<ecs::components::CreatureFriends>(first).friends;
+	auto& friendsOfSecond = registry.Get<ecs::components::CreatureFriends>(second).friends;
+	if (friends)
+	{
+		creature_activity::MakeFriends(friendsOfFirst, entt::to_integral(first), friendsOfSecond, entt::to_integral(second));
+	}
+	else
+	{
+		creature_activity::EndFriends(friendsOfFirst, entt::to_integral(first), friendsOfSecond, entt::to_integral(second));
+	}
+}
+
 /// In Creature Isle, makes a creature the tyke of another creature, its master. The tyke copies the lessons of the master.
 /// A young creature that takes the mind of the old tyke also copies these lessons, after it takes that mind.
 void MakeTykeOf(entt::entity tyke, entt::entity master)
@@ -936,12 +960,16 @@ void MakeTykeOf(entt::entity tyke, entt::entity master)
 	registry.AssignOrReplace<ecs::components::TykeLinkRecord>(tyke, ecs::creature_list::PlaceInMadeOrder(registry, master),
 	                                                          true);
 	registry.AssignOrReplace<ecs::components::DistanceFromHome>(tyke, std::numeric_limits<float>::max());
+	// The tyke and the master become friends, so that they are never angry with each other
+	SetFriends(tyke, master, true);
 	if (Locator::creatureMindSystem::has_value())
 	{
 		auto& minds = Locator::creatureMindSystem::value();
 		minds.MoveToStage(tyke, script::isle_marks::k_TykeStage);
 		minds.LearnFromMaster(tyke, master);
 	}
+	// The tyke takes notice of reactions again, also when a script stopped that before the link
+	ecs::creature_reaction_notice::SetTakesNotice(registry, tyke, true);
 }
 } // namespace
 
@@ -1059,6 +1087,11 @@ void SetCreatureFollowMaster() // Creature Isle 463 SET_CREATURE_FOLLOW_MASTER
 	const auto master = link != nullptr ? link->master : entt::null;
 	registry.Remove<ecs::components::TykeMaster, ecs::components::Tyke>(object);
 	registry.AssignOrReplace<ecs::components::TykeLinkRecord>(object, -1, false);
+	// The tyke and the master stop being friends
+	if (master != entt::null && registry.Valid(master))
+	{
+		SetFriends(object, master, false);
+	}
 	if (Locator::creatureMindSystem::has_value())
 	{
 		auto& minds = Locator::creatureMindSystem::value();
@@ -1778,16 +1811,7 @@ void CreatureForceFriends() // 309 CREATURE_FORCE_FRIENDS
 	{
 		return;
 	}
-	for (const auto each : {target, creature})
-	{
-		if (!registry.AllOf<ecs::components::CreatureFriends>(each))
-		{
-			registry.Assign<ecs::components::CreatureFriends>(each);
-		}
-	}
-	auto& friendsOfTarget = registry.Get<ecs::components::CreatureFriends>(target).friends;
-	auto& friendsOfCreature = registry.Get<ecs::components::CreatureFriends>(creature).friends;
-	creature_activity::MakeFriends(friendsOfTarget, entt::to_integral(target), friendsOfCreature, entt::to_integral(creature));
+	SetFriends(target, creature, true);
 }
 
 void CreatureInteractingWith() // 318 CREATURE_INTERACTING_WITH
@@ -1994,7 +2018,7 @@ void CreatureFightQueueHits() // 396 CREATURE_FIGHT_QUEUE_HITS
 {
 	const auto creature = FightCreature("CREATURE_FIGHT_QUEUE_HITS", PopObject());
 	const auto hits =
-	    creature.has_value() ? static_cast<float>(Locator::creatureFightSystem::value().QueuedBlows(*creature)) : 0.0f;
+	    creature.has_value() ? static_cast<float>(Locator::creatureFightSystem::value().ScriptQueuedHits(*creature)) : 0.0f;
 	NoteFightRead(creature, "CREATURE_FIGHT_QUEUE_HITS", hits);
 	Pushf(hits);
 }

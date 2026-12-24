@@ -608,7 +608,6 @@ TEST(CreatureCave, FactsTellOfSkillsAndMiracles)
 	const auto facts = creature_cave::FactsOf(snapshot);
 	using Action = temple_scrolls::CreatureFacts::Action;
 	EXPECT_EQ(facts.actions, (std::vector<Action> {{2, true}, {3, false}, {4, true}, {5, false}, {6, true}}));
-	EXPECT_TRUE(facts.tykeActions.empty());
 	ASSERT_EQ(facts.miracles.size(), 2u);
 	EXPECT_EQ(facts.miracles[0].text, 903u);
 	EXPECT_EQ(facts.miracles[0].percent, 40);
@@ -625,11 +624,17 @@ TEST(CreatureCave, InCreatureIsleTheActionsScrollTellsOfBuildingAndOfTheTyke)
 	creature_cave::Snapshot snapshot;
 	snapshot.firstScrollSkill = creature_cave::ScrollRulesOf(edition::Edition::CreatureIsle).firstSkill;
 	snapshot.skills = {{"build", true}, {"field", true}, {"totem", false}, {"store", true}, {"fish", false}, {"dance", true}};
-	snapshot.tykeSkills = std::vector<creature_cave::Snapshot::Skill> {{"build", false}, {"field", true}};
 	const auto facts = creature_cave::FactsOf(snapshot);
 	EXPECT_EQ(facts.actions, (std::vector<Action> {{1, true}, {2, true}, {3, false}, {4, true}, {5, false}, {6, true}}));
-	// The tyke's six actions have the same numbers. A skill past the tyke's list is not known.
-	EXPECT_EQ(facts.tykeActions, (std::vector<Action> {{1, false}, {2, true}, {3, false}, {4, false}, {5, false}, {6, false}}));
+	// The facts of the tyke come from its own snapshot: six actions with the same numbers, and its own counts. A skill
+	// past the tyke's list is not known.
+	creature_cave::Snapshot tyke;
+	tyke.firstScrollSkill = snapshot.firstScrollSkill;
+	tyke.skills = {{"build", false}, {"field", true}};
+	tyke.tallies = {1, 2, 3, 4, 5, 6, 7};
+	const auto tykeFacts = creature_cave::FactsOf(tyke);
+	EXPECT_EQ(tykeFacts.actions, (std::vector<Action> {{1, false}, {2, true}, {3, false}, {4, false}, {5, false}, {6, false}}));
+	EXPECT_EQ(tykeFacts.tallies, tyke.tallies);
 	// The base game keeps its rule
 	EXPECT_EQ(creature_cave::ScrollRulesOf(edition::Edition::Base).firstSkill, 1u);
 }

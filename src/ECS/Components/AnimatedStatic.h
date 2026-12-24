@@ -15,6 +15,7 @@
 
 #include <entt/entity/entity.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 
 #include "Enums.h"
 #include "Scenery/AnimatedStaticRules.h"
@@ -47,6 +48,28 @@ struct AnimatedStaticPose
 	std::vector<glm::mat4> bones;
 	/// The models of the gate stones drawn on a plinth this frame, things of the drawn registry
 	std::vector<entt::entity> stones;
+	/// In Creature Isle, the arm of the ballista plays the pull-back clip in place of the shoot clip
+	bool armPullsBack {false};
+	/// In Creature Isle, the pivot and the arm of the ballista, things of the drawn registry
+	entt::entity pivot {entt::null};
+	entt::entity arm {entt::null};
+};
+
+/// In Creature Isle, the aim of the pivot and the arm of the ballista, in radians. The scripts set it through the turn
+/// and the lean of the ballista, and the ballista itself does not turn. The pivot and the arm turn by the yaw. The arm
+/// also tips by the pitch. Both start at 0.
+struct AimedArm
+{
+	float yaw {0.0f};
+	float pitch {0.0f};
+};
+
+/// In Creature Isle, the pivot or the arm of a ballista, a thing of the drawn registry. It takes the land's light of the
+/// point where the pivot stands.
+struct BallistaPart
+{
+	entt::entity ballista {entt::null};
+	glm::vec3 lightFrom {0.0f};
 };
 
 /// A gate stone drawn on a plinth: one of the models of the stones laid in it, placed each frame, found by the cursor as
