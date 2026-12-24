@@ -66,6 +66,9 @@ bool RemoveIntoHand(Registry& registry, entt::entity animal);
 [[nodiscard]] map_coords::MapCoords Position(const Registry& registry, entt::entity flock);
 /// A script moves a flock: its own place, and the goal its leader walks to (without setting it off)
 void MoveTo(Registry& registry, entt::entity flock, const map_coords::MapCoords& place);
+/// A script puts a flock at a position: only its own place changes. Its leader keeps its place and its goal, so the
+/// position of the flock that a script reads is still the position of its leader.
+void Place(Registry& registry, entt::entity flock, const map_coords::MapCoords& place);
 /// A member chosen at random: one of its first `count` (one fewer leaving out `exclude` when there are others), the
 /// draw counting from the start of the line and passing over `exclude`; none in an empty flock
 [[nodiscard]] entt::entity RandomMember(const Registry& registry, entt::entity flock, entt::entity exclude,

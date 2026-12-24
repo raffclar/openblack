@@ -66,6 +66,38 @@ TEST(DialogueControl, AnotherTasksCinemaBarsKeepItTaken)
 	EXPECT_EQ(help.taken, 0);
 }
 
+// In Creature Isle, a free dialogue goes to the task that asks, also while the cinema bars of another task are in.
+// The bars still make the dialogue controlled for a script that asks if the dialogue is ready.
+TEST(DialogueControl, InCreatureIsleTheCinemaBarsDoNotKeepAFreeDialogue)
+{
+	using openblack::ecs::systems::DialogueRulesOf;
+	using openblack::edition::Edition;
+	FakeHelp help;
+	DialogueControlSystem dialogue(DialogueRulesOf(Edition::CreatureIsle));
+	dialogue.SetHooks(help.Hooks());
+	EXPECT_TRUE(dialogue.IsControlled(9));
+	dialogue.Request(4, 9);
+	EXPECT_EQ(dialogue.GetOwner(), 4u);
+	EXPECT_EQ(help.taken, 1);
+
+	// A task that has the dialogue keeps it
+	dialogue.Request(5, 9);
+	EXPECT_EQ(dialogue.GetOwner(), 4u);
+	EXPECT_EQ(help.taken, 1);
+}
+
+TEST(DialogueControl, InTheBaseGameTheCinemaBarsKeepAFreeDialogue)
+{
+	using openblack::ecs::systems::DialogueRulesOf;
+	using openblack::edition::Edition;
+	FakeHelp help;
+	DialogueControlSystem dialogue(DialogueRulesOf(Edition::Base));
+	dialogue.SetHooks(help.Hooks());
+	dialogue.Request(4, 9);
+	EXPECT_EQ(dialogue.GetOwner(), 0u);
+	EXPECT_EQ(help.taken, 0);
+}
+
 TEST(DialogueControl, OnlyItsTaskGivesItBack)
 {
 	FakeHelp help;

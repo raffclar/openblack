@@ -118,6 +118,13 @@ public:
 	/// A save that the game does by itself into the slot: a new picture of the screen, and the slot's own name. Returns
 	/// whether it wrote every file of the world.
 	virtual bool InstantSave(uint32_t slot) = 0;
+	/// A script asks for an instant save of a slot, as a packet of the player of this computer does. In Creature Isle,
+	/// the save of the script goes this way.
+	virtual void AskSlotSave([[maybe_unused]] uint32_t slot) {}
+	/// After the turns of the frame: the asked saves go with the commands that this computer sends
+	virtual void SendAskedSlotSaves() {}
+	/// At the start of a turn, after the commands of the players: the game does the instant saves that were sent
+	virtual void DoSentSlotSaves() {}
 	/// The save as a game ends, into the slot of the save on exit, when the rules let it. When the player quits, the game
 	/// makes the screen black before it saves, so the picture of this save is black. When another game starts after this
 	/// one, the picture is the screen of the last frame.

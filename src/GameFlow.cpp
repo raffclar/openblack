@@ -251,38 +251,56 @@ void Game::FollowGameEnd()
 	}
 }
 
-const std::filesystem::path& Game::ChallengePath()
+void Game::ReadStartFiles()
 {
 	if (_challengePath.has_value())
 	{
-		return *_challengePath;
+		return;
 	}
 	auto& fileSystem = Locator::filesystem::value();
 	// Each edition has the challenge file in its own folder
 	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
-	_challengePath =
-	    fileSystem.GetPath<filesystem::Path::Scripts>() / edition::StartFilesOf(gameEdition).questFolder / "challenge.chl";
+	const auto files = edition::StartFilesOf(gameEdition);
+	_challengePath = fileSystem.GetPath<filesystem::Path::Scripts>() / files.questFolder / "challenge.chl";
 	if (!_launchSwitches.settingsFile.has_value())
 	{
-		return *_challengePath;
+		return;
 	}
-	// The game opens the settings file from its own folder. When the file does not open, the usual folder stays.
-	const std::filesystem::path settingsFile(*_launchSwitches.settingsFile);
+	// The game opens the settings file from its own folder. When the file does not open, the usual files stay. A "\" of the
+	// name divides the folders on each system.
+	const std::filesystem::path settingsFile(launch_switches::GamePath(*_launchSwitches.settingsFile));
 	if (!fileSystem.Exists(settingsFile))
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Settings file {} not found", player_profiles::PathForLog(settingsFile));
-		return *_challengePath;
+		return;
 	}
 	const auto bytes = fileSystem.ReadAll(settingsFile);
-	const auto folder =
-	    launch_switches::QuestFolderOf(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
-	if (folder.has_value())
+	const auto settings = launch_switches::SettingsOf(
+	    std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), files.settingsMapFile);
+	if (settings.questFolder.has_value())
 	{
-		_challengePath = std::filesystem::path(launch_switches::ChallengePath(*folder));
+		_challengePath = std::filesystem::path(launch_switches::ChallengePath(*settings.questFolder));
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Settings file {}: the challenge file is {}",
 		                   player_profiles::PathForLog(settingsFile), player_profiles::PathForLog(*_challengePath));
 	}
+	if (settings.mapFile.has_value())
+	{
+		_mapScriptFile = std::filesystem::path(launch_switches::GamePath(*settings.mapFile));
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Settings file {}: the map script is {}",
+		                   player_profiles::PathForLog(settingsFile), player_profiles::PathForLog(*_mapScriptFile));
+	}
+}
+
+const std::filesystem::path& Game::ChallengePath()
+{
+	ReadStartFiles();
 	return *_challengePath;
+}
+
+std::optional<std::filesystem::path> Game::MapScriptFile()
+{
+	ReadStartFiles();
+	return _mapScriptFile;
 }
 
 bool Game::LoadMap(const std::filesystem::path& path, loading::LoadingClock::Mode look, land_change::Kind change) noexcept
@@ -357,9 +375,9 @@ std::optional<std::filesystem::path> Game::ChallengeFile()
 	return ChallengePath();
 }
 
-std::optional<std::filesystem::path> Game::MapScriptLand() const
+std::optional<std::filesystem::path> Game::MapScriptLand()
 {
-	return ecs::systems::MapScriptLand();
+	return ecs::systems::MapScriptLand(MapScriptFile());
 }
 
 bool Game::StartNewGame(std::optional<new_game_choice::NewGameStart> start) noexcept

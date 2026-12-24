@@ -634,6 +634,7 @@ void CreatureSpawner::DrawMind(entt::entity entity) noexcept
 		case creature_mind::Step::Kind::Object:
 			break;
 		case creature_mind::Step::Kind::Cast:
+		case creature_mind::Step::Kind::CastBeforeWalk:
 			ImGui::Text("Casting for %.1f of %.1f s", static_cast<double>(idle.stepSeconds), static_cast<double>(step.seconds));
 			break;
 		case creature_mind::Step::Kind::Gesture:

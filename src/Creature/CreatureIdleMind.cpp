@@ -1075,6 +1075,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::Action:
 	case Step::Kind::Static:
 	case Step::Kind::Cast:
+	case Step::Kind::CastBeforeWalk:
 	case Step::Kind::Douse:
 	case Step::Kind::SwapMind:
 	case Step::Kind::Communicate:
@@ -1188,6 +1189,7 @@ bool creature_mind::LacksClipToStart(const Step& step, std::optional<size_t> com
 		}
 		[[fallthrough]];
 	case Step::Kind::Cast:
+	case Step::Kind::CastBeforeWalk:
 	case Step::Kind::CastPlan:
 		return !std::ranges::all_of(step.sequence, hasClip);
 	default:
@@ -1598,6 +1600,7 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 	case Step::Kind::Object:
 		return SubStateOfObject(step.order);
 	case Step::Kind::Cast:
+	case Step::Kind::CastBeforeWalk:
 		return step.cast.object.has_value() ? SubState::CastSpellAtObject : SubState::CastSpellAtPos;
 	case Step::Kind::Gesture:
 		return SubState::Gesture;
@@ -1803,6 +1806,7 @@ bool TriesToStartClip(const Step& step, const Senses& senses)
 	{
 	case Step::Kind::Action:
 	case Step::Kind::Cast:
+	case Step::Kind::CastBeforeWalk:
 	case Step::Kind::CastPlan:
 	case Step::Kind::SwapMind:
 		return true;
@@ -1833,7 +1837,8 @@ void RefusedStart(IdleMind& mind, const Step& step, const Senses& senses, const 
 		mind.startTries = 0;
 	}
 	++mind.startTries;
-	const bool always = step.kind == Step::Kind::Static || step.kind == Step::Kind::Cast;
+	const bool always =
+	    step.kind == Step::Kind::Static || step.kind == Step::Kind::Cast || step.kind == Step::Kind::CastBeforeWalk;
 	if (always || !senses.held.has_value())
 	{
 		static_cast<void>(gameRandom(2));
@@ -1886,10 +1891,10 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	// The creature's moves in a dance with villagers start and stop its poses and its dance themselves
 	const bool villageDance = step.kind == Step::Kind::Dance && step.dance.kind == DanceOrder::Kind::Dance;
 	// A cast holds the loop of its pose until its time is up
-	const bool sitting =
-	    ((step.kind == Step::Kind::Static || step.kind == Step::Kind::Cast || step.kind == Step::Kind::CastPlan) &&
-	     mind.stepStarted) ||
-	    villageDance;
+	const bool sitting = ((step.kind == Step::Kind::Static || step.kind == Step::Kind::Cast ||
+	                       step.kind == Step::Kind::CastBeforeWalk || step.kind == Step::Kind::CastPlan) &&
+	                      mind.stepStarted) ||
+	                     villageDance;
 	const bool dancing = step.kind == Step::Kind::PracticeDance || villageDance;
 	// A step pulls its face again every few seconds from its first try to start, also while it waits for the body
 	if ((mind.stepStarted || IsStep(mind.facePulled, mind)) && step.face != creature_face::Cue::None)
@@ -2055,6 +2060,7 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			commands.gesture = static_cast<uint32_t>(step.animation);
 			break;
 		case Step::Kind::Cast:
+		case Step::Kind::CastBeforeWalk:
 			commands.startSequence = step.sequence;
 			commands.keepsPace = true;
 			commands.mirrored = PickStaticSide(gameRandom, senses.realTime);
@@ -2505,6 +2511,7 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 		}
 		break;
 	case Step::Kind::Cast:
+	case Step::Kind::CastBeforeWalk:
 		if (!mind.castDone)
 		{
 			// The miracle is cast as the loop of the pose begins, and held for whole turns from the next. Until the

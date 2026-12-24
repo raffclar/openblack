@@ -256,6 +256,13 @@ void creature_activity::MakeFriends(std::vector<uint32_t>& friendsOfFirst, uint3
 	}
 }
 
+void creature_activity::EndFriends(std::vector<uint32_t>& friendsOfFirst, uint32_t first,
+                                   std::vector<uint32_t>& friendsOfSecond, uint32_t second)
+{
+	std::erase(friendsOfFirst, second);
+	std::erase(friendsOfSecond, first);
+}
+
 bool creature_activity::AreFriends(std::span<const uint32_t> friendsOfFirst, uint32_t first,
                                    std::span<const uint32_t> friendsOfSecond, uint32_t second)
 {

@@ -70,7 +70,9 @@ std::unique_ptr<ProviderInterface> HelpProvider(const GameSeamInterface* seam)
 	auto provider = std::make_unique<FunctionProvider>("help");
 	provider->Add(
 	    Query("advisors",
-	          "The good and the evil advisor: what each does, where it hovers, whether it is talking and its mouth's lip sync",
+	          "The good and the evil advisor: what each does, where it hovers, what it points at, whether it is talking and "
+	          "its mouth's lip "
+	          "sync",
 	          {}, ResultKind::List),
 	    Serve<Locator::advisorSystem>(
 	        "the advisors", [](const ecs::systems::AdvisorSystemInterface& advisors, const QueryContext& /*c*/) -> Json {
@@ -109,6 +111,8 @@ std::unique_ptr<ProviderInterface> HelpProvider(const GameSeamInterface* seam)
 			                         {"tags_left", spirit.TagsLeft()},
 			                         {"control_state", static_cast<int>(controller.State(dude))},
 			                         {"state", spirit.State()},
+			                         {"point_mode", controller.PointMode(dude)},
+			                         {"point_at", Point(controller.PointPosition(dude))},
 			                         {"hover", Point(spirit.Hover())},
 			                         {"position", Point(spirit.Position())},
 			                         {"alpha", spirit.Alpha()},
@@ -158,6 +162,8 @@ std::unique_ptr<ProviderInterface> HelpProvider(const GameSeamInterface* seam)
 			        result["last_click_turn"] = dialogue->GetLastClickTurn();
 			        result["drawn"] = dialogue->IsDrawn();
 			        result["box_shown"] = dialogue->GetDisplay().IsBoxShown();
+			        // A single line shows alone in the middle of the screen, after the box lost its earlier lines
+			        result["single_line"] = dialogue->GetDisplay().IsSingleLine();
 		        }
 		        return result;
 	        }));

@@ -19,12 +19,16 @@
 #include <InspectorQuery.h>
 
 #include "Common/GameHeading.h"
+#include "ECS/Components/ChallengePicture.h"
+#include "ECS/Components/ChallengeRecord.h"
 #include "ECS/Components/ComputerPlayer.h"
 #include "ECS/Components/Player.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/Registry.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "ScriptHeaders/IsleCountdownClock.h"
+#include "ScriptHeaders/ScriptTimers.h"
 
 using namespace openblack;
 using namespace openblack::inspector;
@@ -41,6 +45,17 @@ namespace openblack::inspector::game_providers
 Json Point(const glm::vec3& point)
 {
 	return {point.x, point.y, point.z};
+}
+
+Json Countdown(const script::timers::CountdownTimer& countdown)
+{
+	return {{"running", countdown.IsRunning()}, {"visible", countdown.IsVisible()}, {"turns_left", countdown.GetTurnsLeft()}};
+}
+
+Json IsleClock(const script::isle_clock::IsleCountdownClock& clock, uint32_t turnMs)
+{
+	return {{"running", clock.IsRunning()},        {"counts_up", clock.CountsUp()},      {"turns", clock.GetTurns()},
+	        {"seconds", clock.GetSeconds(turnMs)}, {"draw_place", clock.GetDrawPlace()}, {"shown", clock.IsShown()}};
 }
 
 Json Point(const glm::vec2& point)
@@ -180,6 +195,49 @@ const computer_mind::NodeNames& SharedNodeNames(const ecs::Registry& registry)
 Json Listed(const ecs::Registry& registry, entt::entity entity)
 {
 	return ToListItem(entity, Describe(registry, entity, Info()));
+}
+
+Json ChallengeLog(const ecs::Registry& registry)
+{
+	using ecs::components::ChallengePicture;
+	using ecs::components::ChallengeRecord;
+	std::vector<std::pair<entt::entity, const ChallengeRecord*>> records;
+	registry.Each<const ChallengeRecord>(
+	    [&records](entt::entity entity, const ChallengeRecord& record) { records.emplace_back(entity, &record); });
+	std::ranges::sort(records, {}, [](const auto& entry) { return entry.second->order; });
+	Json items = Json::array();
+	for (const auto& [entity, record] : records)
+	{
+		Json arguments = Json::array();
+		for (const auto& argument : record->arguments)
+		{
+			// Each argument keeps the type that the script gave it: a number as a float, all others as a whole number
+			const bool number = argument.type == lhvm::DataType::Float;
+			arguments.push_back({{"type", static_cast<uint32_t>(argument.type)},
+			                     {"value", number ? Json(argument.value.floatVal) : Json(argument.value.intVal)}});
+		}
+		Json item = {
+		    {"id", Id(entity)},
+		    {"challenge", record->challenge},
+		    {"order", record->order},
+		    {"title", record->title},
+		    {"success", record->success},
+		    {"alignment", record->alignment},
+		    {"reminder_script", record->reminderScript},
+		    {"arguments", std::move(arguments)},
+		    {"position", Optional(record->position)},
+		    {"focus", Optional(record->focus)},
+		    {"quest", record->quest},
+		    {"started_turn", record->startedTurn},
+		    {"done_turn", Optional(record->doneTurn)},
+		};
+		if (const auto* picture = registry.TryGet<const ChallengePicture>(entity))
+		{
+			item["picture"] = {{"taken", picture->taken}, {"waiting", Optional(picture->waiting)}};
+		}
+		items.push_back(std::move(item));
+	}
+	return items;
 }
 
 } // namespace openblack::inspector::game_providers

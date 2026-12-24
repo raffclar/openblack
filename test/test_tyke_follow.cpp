@@ -157,3 +157,22 @@ TEST(TykeFollow, TheMovedTykesComeFirstInTheOppositeOrderAfterASwap)
 	EXPECT_EQ(TykesAfterSwap<int>({}, kept), kept);
 	EXPECT_EQ(TykesAfterSwap<int>(moved, {}), (std::vector<int> {3, 2, 1}));
 }
+
+// In Creature Isle, a tyke with no activated desire goes back to the stage of a tyke
+TEST(TykeFollow, ATykeWithNoActivatedDesireGoesBackToItsStage)
+{
+	creature_desires::Desires desires;
+	EXPECT_FALSE(ReturnsToTykeStage(desires));
+	for (auto& desire : desires.desires)
+	{
+		desire.activated = false;
+	}
+	EXPECT_TRUE(ReturnsToTykeStage(desires));
+	// One activated desire is enough to stay
+	desires[Desire::Compassion].activated = true;
+	EXPECT_FALSE(ReturnsToTykeStage(desires));
+	// On the Gods' Playground every desire counts as activated
+	desires[Desire::Compassion].activated = false;
+	desires.everyDesireActivated = true;
+	EXPECT_FALSE(ReturnsToTykeStage(desires));
+}

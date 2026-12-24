@@ -13,10 +13,33 @@
 
 #include <functional>
 
+#include "Common/Edition.h"
 #include "ECS/Systems/SavedStateInterface.h"
 
 namespace openblack::ecs::systems
 {
+
+/// The rules of the dialogue that differ between the editions
+struct DialogueRules
+{
+	/// In the base game, a task does not get a free dialogue while the cinema bars of a task are in. In Creature Isle,
+	/// only a task that has the dialogue keeps it from another task. Thus a script can take the dialogue while the
+	/// bars that another script holds stay in.
+	bool barsKeepTheDialogue {true};
+};
+
+/// The rules of the dialogue of the edition
+[[nodiscard]] constexpr DialogueRules DialogueRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.barsKeepTheDialogue = true};
+	case edition::Edition::CreatureIsle:
+		return {.barsKeepTheDialogue = false};
+	}
+	return {};
+}
 
 /// Which script task has the dialogue: the advisors' talk and the help text. A task takes it for its cut scenes and
 /// help, and gives it back when done or when it stops. The help system hears of it through the hooks.
@@ -44,7 +67,8 @@ public:
 	/// Whether the dialogue is taken: by a task, or by the cinema bars a task has brought in (`wideScreenOwner`, 0 for
 	/// none)
 	[[nodiscard]] virtual bool IsControlled(uint32_t wideScreenOwner) const = 0;
-	/// A task asks for the dialogue: it gets it unless it is taken, and the help text is cleared
+	/// A task asks for the dialogue: it gets it unless it is taken, and the help text is cleared. The rules of the edition
+	/// tell whether the cinema bars of a task keep the dialogue taken.
 	virtual void Request(uint32_t task, uint32_t wideScreenOwner) = 0;
 	/// A task gives the dialogue back, if it has it; true when it did
 	virtual bool Release(uint32_t task, bool helpScript) = 0;

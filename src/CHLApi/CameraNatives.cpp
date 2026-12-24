@@ -311,6 +311,86 @@ void MoveCameraFocus() // 004 MOVE_CAMERA_FOCUS
 	}
 }
 
+namespace
+{
+/// In Creature Isle, a camera command moves the camera itself when the script's camera has another view on top. The
+/// command that sets the focus then puts the eye of the camera at the point, as the original Creature Isle does.
+/// With no script camera, the command puts the eye of the camera that the player has.
+void PlaceOfIsle(ScriptCameraModel::Point point, const glm::vec3& value)
+{
+	auto* camera = OrderedScriptCamera();
+	if (camera == nullptr)
+	{
+		Locator::camera::value().PlaceEye(value);
+		RemakeDrawList();
+		return;
+	}
+	if (script_camera::IsleCommandReachesScriptOrders(camera->InDualView(), camera->InCannonView()))
+	{
+		point == ScriptCameraModel::Point::Origin ? camera->SetOrigin(value) : camera->SetFocus(value);
+	}
+	else
+	{
+		camera->PlaceUnderView(ScriptCameraModel::Point::Origin, value);
+	}
+	RemakeDrawList();
+}
+
+void SendOfIsle(ScriptCameraModel::Point point, const glm::vec3& value, float seconds)
+{
+	if (PlayerInsideTemple())
+	{
+		ScriptMessage("Script moving camera in citadel");
+	}
+	auto* camera = OrderedScriptCamera();
+	// With no script camera, the command glides the eye or the focus of the camera that the player has
+	if (camera == nullptr)
+	{
+		auto& view = Locator::camera::value();
+		point == ScriptCameraModel::Point::Origin ? view.SendEye(value, seconds) : view.SendFocus(value, seconds);
+		return;
+	}
+	if (script_camera::IsleCommandReachesScriptOrders(camera->InDualView(), camera->InCannonView()))
+	{
+		point == ScriptCameraModel::Point::Origin ? camera->MoveOrigin(value, seconds) : camera->MoveFocus(value, seconds);
+	}
+	else
+	{
+		camera->SendUnderView(point, value, seconds);
+	}
+}
+} // namespace
+
+void SetCameraPositionOfIsle() // Creature Isle 001 SET_CAMERA_POSITION
+{
+	const auto position = PopVec();
+	PlaceOfIsle(ScriptCameraModel::Point::Origin, position);
+}
+
+void SetCameraFocusOfIsle() // Creature Isle 002 SET_CAMERA_FOCUS
+{
+	const auto position = PopVec();
+	if (PlayerInsideTemple())
+	{
+		ScriptMessage("Script moving camera in citadel");
+	}
+	PlaceOfIsle(ScriptCameraModel::Point::Focus, position);
+}
+
+void MoveCameraPositionOfIsle() // Creature Isle 003 MOVE_CAMERA_POSITION
+{
+	const auto time = Popf();
+	const auto position = PopVec();
+	SendOfIsle(ScriptCameraModel::Point::Origin, position, time);
+}
+
+void MoveCameraFocusOfIsle() // Creature Isle 004 MOVE_CAMERA_FOCUS
+{
+	const auto time = Popf();
+	const auto position = PopVec();
+	SendOfIsle(ScriptCameraModel::Point::Focus, position, time);
+}
+
 void GetCameraPosition() // 005 GET_CAMERA_POSITION
 {
 	const auto reported = ecs::ReportedPlayerCamera(PlayerNames::PLAYER_ONE);

@@ -89,6 +89,18 @@ std::optional<size_t> creature_tyke::TeleportStone(const RegionTeleport& telepor
 	return stoneAtMaster ? nearest : std::nullopt;
 }
 
+bool creature_tyke::ReturnsToTykeStage(const creature_desires::Desires& desires)
+{
+	for (size_t desire = 0; desire < creature_desires::k_DesireCount; ++desire)
+	{
+		if (desires.IsActivated(desire))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool creature_tyke::StopsForcedMove(bool bodyProblem, bool planForced, std::string_view action)
 {
 	return bodyProblem && planForced && action == k_StoppedMoveAction;

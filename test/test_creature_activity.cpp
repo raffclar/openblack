@@ -288,6 +288,21 @@ TEST(CreatureActivity, InCreatureIsleATykeWithNoScriptCannotAttackACreatureThatA
 	EXPECT_TRUE(creature_activity::TykeMayAttack(false, false, true));
 }
 
+// In Creature Isle, a tyke that stops following its master leaves the list of the master, and the master leaves its list
+TEST(CreatureActivity, TwoCreaturesStopBeingFriendsBothWays)
+{
+	std::vector<uint32_t> ofTyke {4, 9};
+	std::vector<uint32_t> ofMaster {5, 2};
+	creature_activity::EndFriends(ofTyke, 2, ofMaster, 9);
+	EXPECT_EQ(ofTyke, std::vector<uint32_t> {4});
+	EXPECT_EQ(ofMaster, std::vector<uint32_t> {5});
+	EXPECT_FALSE(creature_activity::AreFriends(ofTyke, 2, ofMaster, 9));
+	// The other friends stay, and two creatures that are not friends do not change
+	creature_activity::EndFriends(ofTyke, 2, ofMaster, 9);
+	EXPECT_EQ(ofTyke, std::vector<uint32_t> {4});
+	EXPECT_EQ(ofMaster, std::vector<uint32_t> {5});
+}
+
 TEST(CreatureActivity, TheKindAndTheFactsThatADesireReadsGiveTheSameAnswer)
 {
 	for (size_t d = 0; d < creature_desires::k_DesireCount; ++d)

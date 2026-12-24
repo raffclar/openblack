@@ -123,6 +123,9 @@ inline constexpr std::string_view k_StoppedMoveAction = "MoveToPos";
 /// The tyke stops the plan when the plan is forced and its action is the move to a point
 [[nodiscard]] bool StopsForcedMove(bool bodyProblem, bool planForced, std::string_view action);
 
+/// A tyke with no activated desire goes back to the stage of a tyke, at the start of its turn
+[[nodiscard]] bool ReturnsToTykeStage(const creature_desires::Desires& desires);
+
 /// A script that stops the tyke from following sets the tyke free. The master and the tyke cannot want to befriend for
 /// 600 seconds, and the tyke loses that desire.
 constexpr float k_FreedBefriendSeconds = 600.0f;

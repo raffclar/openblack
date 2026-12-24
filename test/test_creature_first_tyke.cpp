@@ -17,6 +17,7 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/CreatureMindSystem.h"
+#include "ECS/Systems/Implementations/CreatureMindSystemDetail.h"
 
 using namespace openblack;
 using namespace openblack::ecs;
@@ -60,6 +61,25 @@ TEST_F(CreatureFirstTyke, TheFirstTykeIsTheTykeOfTheFirstLink)
 	EXPECT_EQ(minds.FirstTyke(master), highNumber);
 	EXPECT_EQ(minds.FirstTyke(lowNumber), other);
 	EXPECT_FALSE(minds.FirstTyke(highNumber).has_value());
+}
+
+// In Creature Isle, a master and its tyke are never angry with each other, in either direction
+TEST_F(CreatureFirstTyke, AMasterAndItsTykeAreAPairBothWays)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto master = MakeCreature();
+	const auto tyke = MakeCreature();
+	const auto other = MakeCreature();
+	EXPECT_FALSE(mind_detail::AreMasterAndTyke(registry, master, tyke));
+	registry.Assign<TykeMaster>(tyke, TykeMaster {.master = master});
+	EXPECT_TRUE(mind_detail::AreMasterAndTyke(registry, master, tyke));
+	EXPECT_TRUE(mind_detail::AreMasterAndTyke(registry, tyke, master));
+	// The link of the tyke does not make it a pair with another creature
+	EXPECT_FALSE(mind_detail::AreMasterAndTyke(registry, tyke, other));
+	EXPECT_FALSE(mind_detail::AreMasterAndTyke(registry, other, master));
+	// A tyke that its master lets go is no longer in the pair
+	registry.Remove<TykeMaster>(tyke);
+	EXPECT_FALSE(mind_detail::AreMasterAndTyke(registry, master, tyke));
 }
 
 } // namespace

@@ -93,6 +93,12 @@ inline constexpr float k_OutOfWorld = 50000.0f;
 {
 	return !inDualView;
 }
+/// In Creature Isle, a camera command goes to the orders of the script's camera only while no other view is on top. Under
+/// the view of two things or of the cannon, the command moves the camera itself.
+[[nodiscard]] constexpr bool IsleCommandReachesScriptOrders(bool inDualView, bool inCannonView)
+{
+	return !inDualView && !inCannonView;
+}
 /// The camera is kept within a sphere of 3500 around the middle of the world, at (2560, 0, 2560)
 inline constexpr float k_WorldCentre = 2560.0f;
 inline constexpr float k_WorldRadiusSquared = 1.225e7f;
@@ -342,6 +348,17 @@ public:
 	/// The camera glides somewhere from where it is, arriving still after some seconds; at once in under a thousandth
 	void MoveOrigin(const glm::vec3& origin, float seconds);
 	void MoveFocus(const glm::vec3& focus, float seconds);
+	/// The eye or the point that the camera looks at
+	enum class Point : uint8_t
+	{
+		Origin,
+		Focus,
+	};
+	/// In Creature Isle, a camera command under the view of two things or of the cannon moves the camera itself. The
+	/// orders of the script stay, for example a track or a thing to follow. The view on top continues from the new
+	/// place.
+	void PlaceUnderView(Point point, const glm::vec3& value);
+	void SendUnderView(Point point, const glm::vec3& value, float seconds);
 	/// Whether both where it is and what it looks at have arrived where they were sent; on a track, whether the track's
 	/// time has run out
 	[[nodiscard]] bool Arrived() const;

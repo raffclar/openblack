@@ -349,6 +349,15 @@ void script_flocks::MoveTo(Registry& registry, entt::entity flock, const MapCoor
 	registry.Get<Flock>(flock).place = place;
 }
 
+void script_flocks::Place(Registry& registry, entt::entity flock, const MapCoords& place)
+{
+	if (!IsFlock(registry, flock))
+	{
+		return;
+	}
+	registry.Get<Flock>(flock).place = place;
+}
+
 entt::entity script_flocks::MemberToDetach(const Registry& registry, entt::entity flock,
                                            const std::function<uint32_t(uint32_t)>& random)
 {

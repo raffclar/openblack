@@ -57,9 +57,10 @@ std::optional<MagicType> MagicParam(const Json& params)
 	{
 		return std::nullopt;
 	}
-	if (magic->is_number_integer())
+	if (magic->is_number_integer() && Locator::infoConstants::has_value())
 	{
-		return static_cast<MagicType>(magic->get<int>());
+		// A number past the rows of the tables names no magic type, and the query refuses it
+		return magic::MagicTypeOfNumber(Locator::infoConstants::value(), magic->get<int64_t>());
 	}
 	if (magic->is_string() && Locator::infoConstants::has_value())
 	{
@@ -92,7 +93,7 @@ QueryResult CastMiracle(const QueryContext& context)
 	const auto type = MagicParam(params);
 	if (!type.has_value())
 	{
-		return QueryResult::Error("give magic as a magic type number or an info name");
+		return QueryResult::Error("give magic as a magic type number of the tables or an info name");
 	}
 	const auto target = params.contains("id") ? EntityParam(params) : std::nullopt;
 	if (params.contains("id") && !target.has_value())
@@ -221,7 +222,7 @@ std::unique_ptr<ProviderInterface> MagicProvider()
 		const auto type = MagicParam(params);
 		if (!type.has_value())
 		{
-			return QueryResult::Error("give magic as a magic type number or an info name");
+			return QueryResult::Error("give magic as a magic type number of the tables or an info name");
 		}
 		const auto flag = [&params](const char* name, bool fallback) {
 			const auto found = params.find(name);

@@ -70,6 +70,7 @@
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/GameKeysSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandDemoSystemInterface.h"
@@ -89,6 +90,7 @@
 #include "ECS/Systems/PlaygroundTripSystemInterface.h"
 #include "ECS/Systems/PuzzleTotemSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
+#include "ECS/Systems/ScriptControlSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TipBubbleSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
@@ -426,6 +428,15 @@ escape_key::Situation Game::EscapeSituation(uint16_t keyModifiers) const
 	    .sinceMenuClosed = std::nullopt,
 	    .gameOver = Locator::entitiesRegistry::value().Context().gameOver,
 	};
+	// In Creature Isle, a script's own camera, a camera on two things and the cannon view keep Escape from the menu
+	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	if (escape_key::ScriptCameraKeepsEscape(gameEdition) && Locator::camera::has_value())
+	{
+		auto& camera = Locator::camera::value();
+		situation.scriptCameraKeepsEscape = (Locator::scriptControlSystem::has_value() &&
+		                                     Locator::scriptControlSystem::value().GetScriptCamera(camera) != nullptr) ||
+		                                    dual_camera::Get(camera) != nullptr;
+	}
 	if (const auto& menuClosedAt = Locator::gameKeysSystem::value().GetMenuClosedAt(); menuClosedAt.has_value())
 	{
 		situation.sinceMenuClosed =

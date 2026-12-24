@@ -182,6 +182,27 @@ TEST(ScriptCreate, ABallAPileAScaffoldAndADeadTreeStartInThePhysicsOnTheLand)
 	}
 }
 
+TEST(ScriptCreate, AThingThatItsClassKeepsOutOfThePhysicsDoesNotStartInThePhysics)
+{
+	// The class of the thing decides first. A pile that its row keeps out of the physics stays in the map.
+	const ScriptRowKind fixed {.canBecomePhysicsObject = false};
+	for (const auto type :
+	     {ScriptType::Ball, ScriptType::Store, ScriptType::Scaffold, ScriptType::DeadTree, ScriptType::OneShotSpell})
+	{
+		EXPECT_FALSE(PhysicsStartOf(type, 0, fixed).has_value()) << static_cast<int>(type);
+	}
+	const auto rock = static_cast<uint32_t>(MobileStaticInfo::Rock);
+	EXPECT_FALSE(PhysicsStartOf(ScriptType::Rock, rock, {.rock = true, .canBecomePhysicsObject = false}).has_value());
+	const auto barrel = static_cast<uint32_t>(MobileObjectInfo::EgyptBarrel);
+	EXPECT_FALSE(PhysicsStartOf(ScriptType::MobileObject, barrel,
+	                            {.mobileObject = MobileObjectInfo::EgyptBarrel, .canBecomePhysicsObject = false})
+	                 .has_value());
+	// A pile that its row lets move starts in the physics on the land
+	const auto pile = PhysicsStartOf(ScriptType::Store, 1, {.canBecomePhysicsObject = true});
+	ASSERT_TRUE(pile.has_value());
+	EXPECT_TRUE(pile->settlesOnLand);
+}
+
 TEST(ScriptCreate, ThingsThatCanNotBecomeAPhysicsObjectOrOnlyStandOnTheLandDoNotStartInThePhysics)
 {
 	for (const auto type :

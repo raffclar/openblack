@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -461,4 +462,32 @@ TEST(InstantSaves, TheProfileKeepsTheAutosavesOfEachLand)
 	const auto read = profiles::Read(profiles::Write(kept));
 	ASSERT_EQ(read.profiles.size(), 1u);
 	EXPECT_EQ(read.profiles.front().landAutosaves, kept.profiles.front().landAutosaves);
+}
+
+TEST(InstantSaves, APacketOfASaveHoldsTheWholePartOfTheSlotIn16Bits)
+{
+	EXPECT_EQ(PacketSlotWord(20.0f), 20);
+	EXPECT_EQ(PacketSlotWord(19.9f), 19);
+	EXPECT_EQ(PacketSlotWord(-0.5f), 0);
+	EXPECT_EQ(PacketSlotWord(-1.0f), 0xFFFF);
+	EXPECT_EQ(PacketSlotWord(65556.0f), 20);
+	EXPECT_EQ(PacketSlotWord(std::numeric_limits<float>::quiet_NaN()), 0);
+	EXPECT_EQ(PacketSlotWord(3.0e9f), 0);
+}
+
+TEST(InstantSaves, ASaveThatAScriptAsksForWaitsForTheFrameToSendIt)
+{
+	AskedSlotSaves saves;
+	saves.Ask(20);
+	saves.Ask(3);
+	// A turn of the same frame does not save
+	EXPECT_TRUE(saves.TakeSent().empty());
+	saves.Send();
+	EXPECT_EQ(saves.TakeSent(), (std::vector<uint32_t> {20, 3}));
+	// Each request saves one time
+	EXPECT_TRUE(saves.TakeSent().empty());
+	saves.Ask(5);
+	saves.Clear();
+	saves.Send();
+	EXPECT_TRUE(saves.TakeSent().empty());
 }
