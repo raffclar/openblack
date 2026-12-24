@@ -48,9 +48,18 @@ class ByteRange(unittest.TestCase):
 
 class LocalClient(unittest.TestCase):
     def test_addresses(self):
-        for address in ("127.0.0.1", "192.168.1.20", "10.0.0.4", "::1", "fe80::1%eno1", "::ffff:192.168.1.20"):
+        for address in (
+            "127.0.0.1",
+            "192.168.1.20",
+            "10.0.0.4",
+            "::1",
+            "fe80::1%eno1",
+            "::ffff:192.168.1.20",
+            "100.65.20.72",
+            "fd7a:115c:a1e0::1",
+        ):
             self.assertTrue(looks.is_local_client(address), address)
-        for address in ("8.8.8.8", "2606:4700::1111", "::ffff:8.8.8.8", "no address"):
+        for address in ("8.8.8.8", "100.128.0.1", "2606:4700::1111", "::ffff:8.8.8.8", "no address"):
             self.assertFalse(looks.is_local_client(address), address)
 
 
