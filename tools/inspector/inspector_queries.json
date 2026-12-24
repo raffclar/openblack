@@ -3432,6 +3432,12 @@
   "query": "script.highlights"
  },
  {
+  "description": "The challenge log that the scripts' snapshots keep: for each challenge in the order it started, its title, how far it got, its alignment, its reminder script and arguments, the camera of its picture, whether it is a quest, and the turns it started and was done",
+  "kind": "list",
+  "parameters": [],
+  "query": "script.challenges"
+ },
+ {
   "description": "The land's scripts whose names or files hold a text (any case): name, file, type (script, help, challenge_help, temple_help, temple_special, multiplayer_help) and parameters",
   "kind": "list",
   "parameters": [

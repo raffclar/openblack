@@ -151,6 +151,14 @@ template <typename Read>
 
 [[nodiscard]] Json Listed(const ecs::Registry& registry, entt::entity entity);
 
+/// The challenge log: each record that the scripts keep of a challenge, in the order that the challenges started.
+/// Each item gives these values of the record:
+/// - the challenge, its title, how far it got and its alignment;
+/// - its reminder script and the arguments of that script;
+/// - the camera of its picture, and whether it is a quest;
+/// - the turn it started and the turn it was done.
+[[nodiscard]] Json ChallengeLog(const ecs::Registry& registry);
+
 // The providers, one for each area of the game's state
 
 /// The engine's services
