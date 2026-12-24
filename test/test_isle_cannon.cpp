@@ -9,12 +9,14 @@
 
 #include <cmath>
 
+#include <chrono>
 #include <numbers>
 
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
+#include "Camera/Camera.h"
 #include "Camera/CannonAim.h"
 #include "Camera/ScriptCameraModel.h"
 #include "ScriptHeaders/IsleLandingPos.h"
@@ -154,6 +156,42 @@ TEST(CannonAim, TheCannonViewTakesOverFromTheScriptCamera)
 	EXPECT_FLOAT_EQ(camera.GetCannonAim()->strength, 0.5f);
 	EXPECT_TRUE(camera.EndCannonView());
 	EXPECT_FALSE(camera.InCannonView());
+}
+
+TEST(IsleCameraCommands, ACommandReachesTheOrdersOfTheScriptOnlyWithNoViewOnTop)
+{
+	EXPECT_TRUE(script_camera::IsleCommandReachesScriptOrders(false, false));
+	EXPECT_FALSE(script_camera::IsleCommandReachesScriptOrders(true, false));
+	EXPECT_FALSE(script_camera::IsleCommandReachesScriptOrders(false, true));
+	EXPECT_FALSE(script_camera::IsleCommandReachesScriptOrders(true, true));
+}
+
+TEST(IsleCameraCommands, UnderTheCannonViewACommandMovesTheCameraAndTheViewStays)
+{
+	ScriptCameraModel camera({0.0f, 50.0f, 0.0f}, {0.0f, 40.0f, 20.0f}, FlatLand);
+	camera.StartCannonView(cannon_aim::k_ScriptLimits);
+	camera.PlaceUnderView(ScriptCameraModel::Point::Origin, {10.0f, 60.0f, 10.0f});
+	EXPECT_EQ(camera.GetOrigin(), glm::vec3(10.0f, 60.0f, 10.0f));
+	EXPECT_EQ(camera.GetOriginSpeed(), glm::vec3(0.0f));
+	EXPECT_EQ(camera.GetFocus(), glm::vec3(0.0f, 40.0f, 20.0f));
+	// A glide goes over its time, from where the camera is
+	camera.SendUnderView(ScriptCameraModel::Point::Focus, {30.0f, 40.0f, 20.0f}, 2.0f);
+	EXPECT_EQ(camera.GetTargetFocus(), glm::vec3(30.0f, 40.0f, 20.0f));
+	EXPECT_EQ(camera.GetFocus(), glm::vec3(0.0f, 40.0f, 20.0f));
+	EXPECT_TRUE(camera.InCannonView());
+}
+
+TEST(IsleCameraCommands, TheCameraStopsWhereItIsWhenItIsPlacedThere)
+{
+	ScriptCameraModel camera({0.0f, 50.0f, 0.0f}, {0.0f, 40.0f, 20.0f}, FlatLand);
+	camera.SendUnderView(ScriptCameraModel::Point::Origin, {100.0f, 50.0f, 0.0f}, 4.0f);
+	const Camera view;
+	static_cast<void>(camera.Update(std::chrono::milliseconds(500), view));
+	ASSERT_NE(camera.GetOriginSpeed(), glm::vec3(0.0f));
+	// The end of the view of two things in Creature Isle
+	camera.PlaceAt(camera.GetOrigin(), camera.GetFocus());
+	EXPECT_EQ(camera.GetOriginSpeed(), glm::vec3(0.0f));
+	EXPECT_EQ(camera.GetTargetOrigin(), camera.GetOrigin());
 }
 
 TEST(VelocityHeading, ASlowThingDoesNotTurnTheCamera)
