@@ -66,7 +66,8 @@ TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 	                                                            .questFolder = "CreatureIsles",
 	                                                            .startupCommand = true,
 	                                                            .startQuestion = false,
-	                                                            .shownVersion = 100}));
+	                                                            .shownVersion = 100,
+	                                                            .settingsMapFile = true}));
 }
 
 // Only the base game has the start-of-game question
@@ -81,6 +82,12 @@ TEST(Edition, OnlyCreatureIsleKeepsItsProfilesInASubFolder)
 {
 	EXPECT_TRUE(ProfileFolderOf(Edition::Base).empty());
 	EXPECT_EQ(ProfileFolderOf(Edition::CreatureIsle), "CreatureIsle");
+}
+
+TEST(Edition, OnlyCreatureIsleReadsTheMapScriptOfASettingsFile)
+{
+	EXPECT_FALSE(StartFilesOf(Edition::Base).settingsMapFile);
+	EXPECT_TRUE(StartFilesOf(Edition::CreatureIsle).settingsMapFile);
 }
 
 TEST(Edition, OnlyTheBaseGameHasTheStartQuestion)

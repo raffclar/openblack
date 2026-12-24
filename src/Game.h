@@ -365,6 +365,7 @@ public:
 	void StartCameraAtTemple() override;
 	bool AskStartQuestion(bool hasCreature) override;
 	[[nodiscard]] std::optional<std::filesystem::path> ChallengeFile() override;
+	[[nodiscard]] std::optional<std::filesystem::path> MapScriptFile() override;
 	void ShowLandMessage(const land_message::Message& message) override;
 	void ContinueAfterLoad() override;
 	/// The parts of the effects of a frame that the view of the player does
@@ -521,7 +522,7 @@ public:
 	bool StartNewGame(std::optional<new_game_choice::NewGameStart> start) noexcept;
 	/// The land script that a new game starts on: the first LOAD_FEATURE_SCRIPT of the map script in the Scripts folder,
 	/// as the game reads it. Gives nothing when the map script or its land script is not there.
-	[[nodiscard]] std::optional<std::filesystem::path> MapScriptLand() const;
+	[[nodiscard]] std::optional<std::filesystem::path> MapScriptLand();
 	/// Starts the game as a plain start of the program does: the save on exit of the profile loads, and the menu shows
 	/// over it. With no save on exit, a new game starts. Returns whether the save loaded.
 	bool ContinueFromExitSave() noexcept;
@@ -717,6 +718,8 @@ private:
 	/// The switches of the original game's command line
 	launch_switches::Switches _launchSwitches;
 	std::optional<std::filesystem::path> _challengePath;
+	/// The map script that the settings file names. None for the map script of the edition.
+	std::optional<std::filesystem::path> _mapScriptFile;
 	bool _startTestbed {false};
 	bool _startGodsRingMap {false};
 	bool _leaveSlotsEmpty {false};
@@ -953,8 +956,10 @@ private:
 	/// Loads the hand animations of Data/CTR/hh.hbn for the hand mesh
 	void LoadHandAnimation() override;
 	/// Acts on what the player chose in the game's menu: continuing restores the pause it had before it opened
-	/// The challenge file: in its usual folder, or in the folder that the settings file of the -SETTINGS: switch names.
-	/// The game reads the settings file one time, at the first call.
+	/// Finds the challenge file and the map script: the usual files of the edition, or the files that the settings file of
+	/// the -SETTINGS: switch names. The game reads the settings file one time, at the first call.
+	void ReadStartFiles();
+	/// The challenge file: in its usual folder, or in the folder that the settings file names
 	[[nodiscard]] const std::filesystem::path& ChallengePath();
 	void HandleInterfaceAction();
 	/// The main menu's tattoo editor: its button shows while it may, and the creature it shows is posed each frame
