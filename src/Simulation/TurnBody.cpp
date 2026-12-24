@@ -699,6 +699,11 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 	case Step::PlayerCommands:
 		// The world does the commands that the players sent
 		Locator::playerCommandSystem::value().RunSent(turn);
+		// The instant saves that the scripts asked for come with the commands of this computer
+		if (Locator::saveGameSystem::has_value())
+		{
+			Locator::saveGameSystem::value().DoSentSlotSaves();
+		}
 		break;
 	case Step::CreatureFirstBlends:
 		// The threads make the blends of the first poses while the next steps play

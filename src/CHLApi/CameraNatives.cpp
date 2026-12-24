@@ -315,12 +315,14 @@ namespace
 {
 /// In Creature Isle, a camera command moves the camera itself when the script's camera has another view on top. The
 /// command that sets the focus then puts the eye of the camera at the point, as the original Creature Isle does.
+/// With no script camera, the command puts the eye of the camera that the player has.
 void PlaceOfIsle(ScriptCameraModel::Point point, const glm::vec3& value)
 {
 	auto* camera = OrderedScriptCamera();
-	// TODO(creature-isle): without a script camera, the original Creature Isle moves the camera of the player
 	if (camera == nullptr)
 	{
+		Locator::camera::value().PlaceEye(value);
+		RemakeDrawList();
 		return;
 	}
 	if (script_camera::IsleCommandReachesScriptOrders(camera->InDualView(), camera->InCannonView()))
@@ -341,9 +343,11 @@ void SendOfIsle(ScriptCameraModel::Point point, const glm::vec3& value, float se
 		ScriptMessage("Script moving camera in citadel");
 	}
 	auto* camera = OrderedScriptCamera();
-	// TODO(creature-isle): without a script camera, the original Creature Isle glides the camera of the player
+	// With no script camera, the command glides the eye or the focus of the camera that the player has
 	if (camera == nullptr)
 	{
+		auto& view = Locator::camera::value();
+		point == ScriptCameraModel::Point::Origin ? view.SendEye(value, seconds) : view.SendFocus(value, seconds);
 		return;
 	}
 	if (script_camera::IsleCommandReachesScriptOrders(camera->InDualView(), camera->InCannonView()))
@@ -893,23 +897,6 @@ void ReleaseDualCamera() // 095 RELEASE_DUAL_CAMERA
 		camera->ReleaseDualView();
 	}
 	// With no script camera, the camera that the two-thing camera took over from continues when the last one lets go
-	else
-	{
-		dual_camera::Release(Locator::camera::value());
-	}
-}
-
-void ReleaseDualCameraOfIsle() // Creature Isle 090 RELEASE_DUAL_CAMERA
-{
-	// In Creature Isle, the camera stops where the view of two things left it, with no speed
-	if (auto* camera = OrderedScriptCamera(); camera != nullptr)
-	{
-		if (camera->ReleaseDualView())
-		{
-			camera->PlaceAt(camera->GetOrigin(), camera->GetFocus());
-		}
-	}
-	// With no script camera, the camera below flies back from the place where the view of two things left it
 	else
 	{
 		dual_camera::Release(Locator::camera::value());

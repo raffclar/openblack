@@ -309,6 +309,10 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 			SendDialogueClick();
 		}
 		Locator::playerCommandSystem::value().SendOpenBlock();
+		if (Locator::saveGameSystem::has_value())
+		{
+			Locator::saveGameSystem::value().SendAskedSlotSaves();
+		}
 		break;
 	case Step::FrameTime:
 		// The frame's game time: none while paused, quicker or slower with the game speed

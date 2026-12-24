@@ -633,11 +633,11 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetObjectObjectLeashedTo = 526;
 		    constexpr uint32_t k_StartCountdownTimer = 458;
 		    constexpr uint32_t k_SetCreatureQueueFightMove = 385;
+		    constexpr uint32_t k_SaveGameInSlot = 431;
 		    constexpr uint32_t k_SetCameraPosition = 1;
 		    constexpr uint32_t k_SetCameraFocus = 2;
 		    constexpr uint32_t k_MoveCameraPosition = 3;
 		    constexpr uint32_t k_MoveCameraFocus = 4;
-		    constexpr uint32_t k_ReleaseDualCamera = 90;
 		    constexpr uint32_t k_SetCreatureQueueFightSpell = 386;
 		    constexpr uint32_t k_SetCreatureQueueFightStep = 387;
 		    constexpr uint32_t k_SetFightCameraExit = 412;
@@ -779,6 +779,8 @@ void CHLApi::UseIsleFunctions()
 			    return StartCountdownTimerOfIsle;
 		    case k_SetCreatureQueueFightMove:
 			    return SetCreatureQueueFightMoveOfIsle;
+		    case k_SaveGameInSlot:
+			    return SaveGameInSlotOfIsle;
 		    case k_SetCameraPosition:
 			    return SetCameraPositionOfIsle;
 		    case k_SetCameraFocus:
@@ -787,8 +789,6 @@ void CHLApi::UseIsleFunctions()
 			    return MoveCameraPositionOfIsle;
 		    case k_MoveCameraFocus:
 			    return MoveCameraFocusOfIsle;
-		    case k_ReleaseDualCamera:
-			    return ReleaseDualCameraOfIsle;
 		    case k_SetCreatureQueueFightSpell:
 			    return SetCreatureQueueFightSpellOfIsle;
 		    case k_SetCreatureQueueFightStep:
