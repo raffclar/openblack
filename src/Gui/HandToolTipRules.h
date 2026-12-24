@@ -14,6 +14,7 @@
 #include <optional>
 #include <vector>
 
+#include "Common/Edition.h"
 #include "Gui/ToolTips.h"
 #include "Gui/WorldToolTipRules.h"
 
@@ -199,6 +200,21 @@ struct BuildingWords
 [[nodiscard]] constexpr bool OffersToolTips(bool frontEndPointerOn, bool interfaceActive)
 {
 	return interfaceActive && !frontEndPointerOn;
+}
+
+/// Whether a camera that a script holds removes the tooltip of the hand. In Creature Isle, a script's own camera, a
+/// camera on two things and the cannon view remove it at once, in each turn that they hold the view. In the base game,
+/// these cameras do not change the tooltip.
+[[nodiscard]] constexpr bool ScriptCameraRemovesToolTip(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
 }
 
 } // namespace openblack::gui::hand_tooltip
