@@ -256,6 +256,29 @@ TEST(ScriptFlocks, MovingAFlockMovesItsPlaceAndItsLeadersGoal)
 	EXPECT_EQ(registry.Get<components::WallHug>(leader).goalPlace.x, Metres(30, 40).x);
 }
 
+TEST(ScriptFlocks, PuttingAFlockMovesOnlyItsPlace)
+{
+	Registry registry;
+	const auto flock = script_flocks::Create(registry, Metres(0, 0));
+	const auto leader = Living(registry, 1, 1);
+	script_flocks::AddLiving(registry, flock, leader);
+	const auto goal = registry.Get<components::WallHug>(leader).goalPlace;
+	script_flocks::Place(registry, flock, Metres(30, 40));
+	EXPECT_EQ(registry.Get<components::Flock>(flock).place, Metres(30, 40));
+	// The leader keeps its goal, and the flock is still where its leader is
+	EXPECT_EQ(registry.Get<components::WallHug>(leader).goalPlace.x, goal.x);
+	EXPECT_EQ(registry.Get<components::WallHug>(leader).goalPlace.y, goal.y);
+	EXPECT_EQ(script_flocks::Position(registry, flock).x, Metres(1, 1).x);
+}
+
+TEST(ScriptFlocks, PuttingAThingThatIsNotAFlockDoesNothing)
+{
+	Registry registry;
+	const auto living = Living(registry, 1, 1);
+	script_flocks::Place(registry, living, Metres(30, 40));
+	EXPECT_FALSE(registry.AllOf<components::Flock>(living));
+}
+
 TEST(ScriptFlocks, ARandomMemberPassesOverTheOneLeftOut)
 {
 	Registry registry;

@@ -126,6 +126,8 @@ namespace openblack::ecs::systems::mind_detail
 [[nodiscard]] bool IsDead(const ecs::Registry& registry, entt::entity creature, const creature_mind_tables::Tables& tables);
 /// Whether a script made two creatures friends
 [[nodiscard]] bool AreFriends(const ecs::Registry& registry, entt::entity first, entt::entity second);
+/// In Creature Isle, whether one creature is a tyke of the other, in either direction
+[[nodiscard]] bool AreMasterAndTyke(const ecs::Registry& registry, entt::entity first, entt::entity second);
 /// Whether a creature can be angry with a different creature. The other creature must not be dead or a friend. Its
 /// species must let creatures attack it.
 [[nodiscard]] bool MayBeAngryWith(const ecs::Registry& registry, entt::entity other, entt::entity creature,

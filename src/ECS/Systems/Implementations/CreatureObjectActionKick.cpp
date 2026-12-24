@@ -324,6 +324,22 @@ bool CreatureObjectActionSystem::CanKick(entt::entity creature, entt::entity tar
 	    weight);
 }
 
+bool CreatureObjectActionSystem::IsToyBall(entt::entity thing) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(thing))
+	{
+		return false;
+	}
+	if (registry.AllOf<Ball>(thing))
+	{
+		return true;
+	}
+	const auto* still = registry.TryGet<const MobileStatic>(thing);
+	const auto* row = still != nullptr ? GMobileStaticInfo::FindRow(still->type) : nullptr;
+	return row != nullptr && creature_object_actions::IsToyBallStatic(_rules.toyBall, row->meshId, row->mobileType);
+}
+
 namespace
 {
 /// The body action that plays now, as the spheres of the body know it

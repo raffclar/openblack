@@ -153,8 +153,8 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 	}
 
 	// It grows while it stands still, never past its full size: made bigger by other means, it is brought back to its
-	// full size the first turn it grows
-	if (!turn.moving && turn.phase >= k_GrowingPhase)
+	// full size the first turn it grows. In Creature Isle, it does not grow while a script holds it at a scale.
+	if (!turn.moving && turn.phase >= k_GrowingPhase && !turn.sizeHeld)
 	{
 		const auto growth = Growth(needs, species, turn.fastGrowth);
 		shape.size = std::clamp(shape.size + growth, 0.0f, k_MaxGrownSize);

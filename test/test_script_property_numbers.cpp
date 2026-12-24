@@ -24,6 +24,7 @@
 #include "CHLApi.h"
 #include "Creature/CreatureSpells.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
@@ -258,7 +259,9 @@ protected:
 	}
 };
 
+constexpr int32_t k_IsleScale = 8;
 constexpr int32_t k_IsleActualHeight = 20;
+constexpr int32_t k_IsleHeight = 21;
 constexpr int32_t k_IsleXPosition = 25;
 constexpr int32_t k_IsleYPosition = 26;
 constexpr int32_t k_IsleZPosition = 27;
@@ -288,6 +291,29 @@ TEST_F(IslePropertyNatives, AStartedSizeSpellKeepsTheActualHeight)
 	SetProperty(k_IsleActualHeight, ape, 1.0f);
 	EXPECT_FLOAT_EQ(registry.Get<ecs::components::Creature>(ape).size, 1.8f);
 	EXPECT_FLOAT_EQ(spells.spells[creature_spells::Spell::Big].before, 1.0f);
+}
+
+// In Creature Isle, a script that sets the scale of a creature holds the creature at that scale. The body shows the
+// scale, the own size stays, and a height does not change the creature.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, AScaleHoldsTheCreatureAtThatScale)
+{
+	const auto ape = MakeCreature(1.0f);
+	auto& registry = Locator::entitiesRegistry::value();
+	SetProperty(k_IsleScale, ape, 0.6f);
+	const auto& body = registry.Get<ecs::components::Creature>(ape);
+	ASSERT_TRUE(registry.AllOf<ecs::components::CreatureHeldScale>(ape));
+	EXPECT_FLOAT_EQ(registry.Get<ecs::components::CreatureHeldScale>(ape).scale, 0.6f);
+	EXPECT_FLOAT_EQ(body.size, 1.0f);
+	EXPECT_FLOAT_EQ(ecs::components::ShownSize(body), 0.6f);
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleScale, ape), 0.6f);
+	SetProperty(k_IsleHeight, ape, 30.0f);
+	EXPECT_FLOAT_EQ(body.size, 1.0f);
+	EXPECT_FLOAT_EQ(ecs::components::ShownSize(body), 0.6f);
+	// A scale of 0 holds nothing, and the creature takes it as a height
+	SetProperty(k_IsleScale, ape, 0.0f);
+	EXPECT_FALSE(registry.AllOf<ecs::components::CreatureHeldScale>(ape));
+	EXPECT_FLOAT_EQ(body.size, 0.0f);
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
@@ -341,6 +367,8 @@ TEST(ScriptPropertyNumbers, OnlyCreatureIsleEndsTheFlightOfAThingThatGetsAHeight
 	EXPECT_TRUE(property_numbers::k_IsleTable.yPositionEndsFlight);
 	EXPECT_FALSE(property_numbers::k_BaseTable.flyingSetLands);
 	EXPECT_TRUE(property_numbers::k_IsleTable.flyingSetLands);
+	EXPECT_FALSE(property_numbers::k_BaseTable.scaleHoldsCreature);
+	EXPECT_TRUE(property_numbers::k_IsleTable.scaleHoldsCreature);
 }
 
 // The intro of Creature Isle throws a missionary from the ark, then gives him the height 0 before it moves him

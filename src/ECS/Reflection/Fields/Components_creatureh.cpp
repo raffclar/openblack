@@ -15,6 +15,7 @@
 
 #include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureHandGlows.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureHelp.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
@@ -34,5 +35,6 @@ void openblack::ecs::reflection::RegisterFields_Components_creatureh(entt::meta_
 	    .Field<&components::CreatureHandGlows::turnPace>("turnPace")
 	    .Field<&components::CreatureHandGlows::placed>("placed")
 	    .Field<&components::CreatureHandGlows::motion>("motion");
+	Reflect<components::CreatureHeldScale>(context).Field<&components::CreatureHeldScale::scale>("scale");
 	Reflect<components::CreatureHelpMemory>(context).Field<&components::CreatureHelpMemory::memory>("memory");
 }

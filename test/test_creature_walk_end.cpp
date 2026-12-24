@@ -392,3 +392,52 @@ TEST(CreatureNoRoute, TheStepsThatWalkToAPointFail)
 	EXPECT_FALSE(FailsWithNoRoute({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::TurnToFace}}));
 	EXPECT_FALSE(FailsWithNoRoute({.kind = Step::Kind::Wait}));
 }
+
+// In Creature Isle, a creature that a script controls ignores a search that finds no route on a walk to a point
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureNoRoute, InCreatureIsleAScriptedWalkToAPointIgnoresNoRoute)
+{
+	using creature_mind::IgnoresNoRoute;
+	const bool base = creature_mind::ScriptedWalkIgnoresNoRoute(edition::Edition::Base);
+	const bool isle = creature_mind::ScriptedWalkIgnoresNoRoute(edition::Edition::CreatureIsle);
+	const Step toPoint {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToPoint}};
+	const Step nearby {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::Nearby}};
+	EXPECT_FALSE(IgnoresNoRoute(toPoint, true, base));
+	EXPECT_TRUE(IgnoresNoRoute(toPoint, true, isle));
+	EXPECT_TRUE(IgnoresNoRoute(nearby, true, isle));
+	// With no script control, or on another walk, the creature gives up as in the base game
+	EXPECT_FALSE(IgnoresNoRoute(toPoint, false, isle));
+	EXPECT_FALSE(IgnoresNoRoute({.kind = Step::Kind::FollowHand}, true, isle));
+	EXPECT_FALSE(IgnoresNoRoute({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToObject}}, true, isle));
+}
+
+// In Creature Isle, a creature that a script controls ends a walk to a point that cannot start as done
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureNoRoute, InCreatureIsleAScriptedWalkToAPointIgnoresAFailedStart)
+{
+	using creature_mind::IgnoresFailedStart;
+	const bool base = creature_mind::ScriptedWalkIgnoresFailedStart(edition::Edition::Base);
+	const bool isle = creature_mind::ScriptedWalkIgnoresFailedStart(edition::Edition::CreatureIsle);
+	const Step toPoint {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToPoint}};
+	EXPECT_FALSE(IgnoresFailedStart(toPoint, true, base));
+	EXPECT_TRUE(IgnoresFailedStart(toPoint, true, isle));
+	// With no script control, or on another walk, the creature gives up as in the base game
+	EXPECT_FALSE(IgnoresFailedStart(toPoint, false, isle));
+	EXPECT_FALSE(IgnoresFailedStart({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToObject}}, true, isle));
+}
+
+// In Creature Isle, the act on a thing in the hand sets the mark that the creature fainted, and the mark holds back a
+// forced plan unless a script controls the creature
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureHeldAct, InCreatureIsleTheMarkHoldsBackAForcedPlan)
+{
+	using creature_mind::ForcedPlanWaits;
+	const bool base = creature_mind::HeldActSetsFaintMark(edition::Edition::Base);
+	const bool isle = creature_mind::HeldActSetsFaintMark(edition::Edition::CreatureIsle);
+	EXPECT_FALSE(base);
+	EXPECT_TRUE(isle);
+	EXPECT_FALSE(ForcedPlanWaits(base, true, false));
+	EXPECT_TRUE(ForcedPlanWaits(isle, true, false));
+	EXPECT_FALSE(ForcedPlanWaits(isle, true, true));
+	EXPECT_FALSE(ForcedPlanWaits(isle, false, false));
+}

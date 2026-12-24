@@ -780,6 +780,22 @@ struct CastInfo
 
 /// Whether an action can be carried out now, in this situation, before any thing is chosen
 [[nodiscard]] bool Possible(const Executor& executor, const Situation& situation);
+/// Whether an action that makes no steps also fails, as a stop with no success. In Creature Isle, an eat from a food
+/// pile fails when the creature already holds something that it can eat. The base game makes no steps and fails
+/// nothing.
+[[nodiscard]] bool FailsWithNoSteps(const Executor* executor, const Situation& situation, bool heldFoodFailsEatFromPile);
+/// The base game does not fail an eat from a food pile with food in the hand. Creature Isle does.
+[[nodiscard]] constexpr bool HeldFoodFailsEatFromPile(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
 /// Whether the agenda of an action can be made in this situation. The planner chooses only possible actions. A script
 /// can force an action that is not possible. Then the creature does the action when the situation gives what the agenda
 /// needs. For example, a creature with no temple sleeps at home, at the place where it was made.

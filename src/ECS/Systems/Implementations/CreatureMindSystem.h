@@ -72,7 +72,9 @@ public:
 	                            creature_self_fast::Rule selfFast = {},
 	                            creature_spell_casting::FightGestureRule fightGestures = {},
 	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None,
-	                            bool sleepWalksToClearPlace = true)
+	                            bool sleepWalksToClearPlace = true, bool scriptedWalkIgnoresNoRoute = false,
+	                            bool heldFoodFailsEatFromPile = false, bool scriptedWalkIgnoresFailedStart = false,
+	                            bool heldActSetsFaintMark = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -83,6 +85,10 @@ public:
 	    , _fightGestures(fightGestures)
 	    , _startFire(startFire)
 	    , _sleepWalksToClearPlace(sleepWalksToClearPlace)
+	    , _scriptedWalkIgnoresNoRoute(scriptedWalkIgnoresNoRoute)
+	    , _heldFoodFailsEatFromPile(heldFoodFailsEatFromPile)
+	    , _scriptedWalkIgnoresFailedStart(scriptedWalkIgnoresFailedStart)
+	    , _heldActSetsFaintMark(heldActSetsFaintMark)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -162,6 +168,7 @@ public:
 	void StopAndGiveUpAction(entt::entity creature) override;
 	void FailAction(entt::entity creature) override;
 	bool ForceDesireOn(entt::entity creature, creature_desires::Desire desire, entt::entity thing) override;
+	[[nodiscard]] bool FaintMarkStopsReactions(entt::entity creature) const override;
 	void ForceCatch(entt::entity creature, entt::entity object) override;
 	bool TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, PlayerNames giver) override;
 	[[nodiscard]] bool IsTakingFromHand(entt::entity creature) const override;
@@ -286,6 +293,13 @@ private:
 	void TakeOrder(entt::entity partner, entt::entity asker, const creature_mind::Step& ordered);
 	static void SetDemobilised(entt::entity partner, bool demobilised);
 	void EndJointAction(entt::entity creature);
+	/// The plan with no steps that the creature keeps also fails (see creature_plan_actions::FailsWithNoSteps): the plan
+	/// stops with no success, and the partner of a joint action stops
+	void FailPlanWithNoSteps(entt::entity creature);
+	/// With the rule of the game, the act on a thing in the hand sets or clears the mark that the creature fainted
+	void MarkHeldAct(entt::entity creature, bool marked);
+	/// Whether a forced plan of the creature does nothing (see creature_mind::ForcedPlanWaits)
+	[[nodiscard]] bool ForcedPlanWaits(entt::entity creature) const;
 	/// The joint action of the creature stops when it or its partner stops what it does for it
 	void KeepJointAction(entt::entity creature);
 	/// When the game removed the partner of the creature's joint action, the mind of the creature forgets the partner.
@@ -801,6 +815,14 @@ private:
 	creature_mind::StartFireAgenda _startFire;
 	/// A creature that sleeps on the spot walks to the clear place first
 	bool _sleepWalksToClearPlace;
+	/// A creature that a script controls ignores a search that finds no route on a walk to a point
+	bool _scriptedWalkIgnoresNoRoute;
+	/// An eat from a food pile with food in the hand fails, as a stop with no success
+	bool _heldFoodFailsEatFromPile;
+	/// A creature that a script controls ignores a walk to a point that cannot start
+	bool _scriptedWalkIgnoresFailedStart;
+	/// The act on a thing in the hand sets the mark that the creature fainted (see creature_mind::HeldActSetsFaintMark)
+	bool _heldActSetsFaintMark;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

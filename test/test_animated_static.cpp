@@ -12,10 +12,12 @@
 #include <array>
 #include <memory>
 
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat3x3.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/PortableRotations.h"
 #include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Registry.h"
@@ -107,6 +109,18 @@ TEST(AnimatedStaticRules, TheArmOfTheBallistaAlwaysPlaysOnToItsRest)
 	EXPECT_EQ(StepBallistaClip(rest, 40, rest), rest);
 }
 
+TEST(AnimatedStaticRules, TheAimYawIsAWholeTurnLessTheTurnAndGivesTheTurnBack)
+{
+	// A turn of a quarter keeps three quarters as the yaw of the aim
+	EXPECT_FLOAT_EQ(AimYawFromTurn(1.5707964f), k_AimWholeTurn - 1.5707964f);
+	EXPECT_FLOAT_EQ(AimYawFromTurn(0.0f), k_AimWholeTurn);
+	// The script reads the turn that it set
+	for (const float turn : {0.0f, 0.25f, 1.0f, 3.0f, -2.0f})
+	{
+		EXPECT_FLOAT_EQ(TurnFromAimYaw(AimYawFromTurn(turn)), turn);
+	}
+}
+
 TEST(AnimatedStaticRules, ThePivotAndTheArmStandUpTheTowerInItsAxes)
 {
 	const glm::vec3 tower {100.0f, 5.0f, 200.0f};
@@ -123,6 +137,33 @@ TEST(AnimatedStaticRules, ThePivotAndTheArmStandUpTheTowerInItsAxes)
 	EXPECT_FLOAT_EQ(quarter.arm.x, 100.0f + 0.061f);
 	EXPECT_FLOAT_EQ(quarter.arm.z, 200.0f - 0.085f);
 	EXPECT_FLOAT_EQ(quarter.pivot.y, 5.0f + 10.122f);
+}
+
+TEST(AnimatedStaticRules, TheAimTurnsThePivotAndTheArmAndTipsOnlyTheArm)
+{
+	const auto quarter = glm::half_pi<float>();
+	// With no aim, both parts keep the axes of the tower
+	const auto still = BallistaAxesOf(glm::mat3(1.0f), 0.0f, 0.0f);
+	EXPECT_EQ(still.pivot, glm::mat3(1.0f));
+	EXPECT_EQ(still.arm, glm::mat3(1.0f));
+	// A yaw of a quarter turns the front axis to -x and the side axis to z, as a turn of a quarter of the tower does
+	const auto turned = BallistaAxesOf(glm::mat3(1.0f), quarter, 0.0f);
+	EXPECT_NEAR(turned.pivot[2].x, -1.0f, 1e-6f);
+	EXPECT_NEAR(turned.pivot[2].z, 0.0f, 1e-6f);
+	EXPECT_NEAR(turned.pivot[0].z, 1.0f, 1e-6f);
+	EXPECT_EQ(turned.arm, turned.pivot);
+	// The yaw of the aim adds to the turn of the tower
+	const glm::mat3 tower = glm::mat3(portable_math::EulerAngleY(-quarter));
+	const auto added = BallistaAxesOf(tower, quarter, 0.0f);
+	EXPECT_NEAR(added.pivot[2].z, -1.0f, 1e-6f);
+	// A pitch of a quarter tips the up axis of the arm to the back and its front axis up. The pivot does not tip.
+	const auto tipped = BallistaAxesOf(glm::mat3(1.0f), 0.0f, quarter);
+	EXPECT_EQ(tipped.pivot, glm::mat3(1.0f));
+	EXPECT_EQ(tipped.arm[0], glm::vec3(1.0f, 0.0f, 0.0f));
+	EXPECT_NEAR(tipped.arm[1].y, 0.0f, 1e-6f);
+	EXPECT_NEAR(tipped.arm[1].z, -1.0f, 1e-6f);
+	EXPECT_NEAR(tipped.arm[2].y, 1.0f, 1e-6f);
+	EXPECT_NEAR(tipped.arm[2].z, 0.0f, 1e-6f);
 }
 
 TEST(AnimatedStaticRules, TheCarvedStonesAreGateStonesAndTheRockIsNot)

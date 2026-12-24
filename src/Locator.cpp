@@ -896,17 +896,24 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// Creature Isle has its own agenda for the help to build a house, its own rule for the actions that plan a building,
 	// its own rule for the fight miracles that the hand waits for, and its own agenda for the action that starts a fire
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	// In Creature Isle, a walk to a point of a creature that a script controls ignores a search that finds no route and
+	// a start that fails. An eat from a food pile with food in the hand fails. The act on a thing in the hand sets the
+	// mark that the creature fainted.
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
 	    creature_mind::FoodMiracleFeedsCreatures(mindEdition), creature_meals::HandfulExtraFood(mindEdition),
 	    creature_self_fast::RuleOf(mindEdition), creature_spell_casting::FightGestureRuleOf(mindEdition),
-	    creature_mind::StartFireAgendaOf(mindEdition), creature_emote::SleepWalksToClearPlace(mindEdition));
+	    creature_mind::StartFireAgendaOf(mindEdition), creature_emote::SleepWalksToClearPlace(mindEdition),
+	    creature_mind::ScriptedWalkIgnoresNoRoute(mindEdition), creature_plan_actions::HeldFoodFailsEatFromPile(mindEdition),
+	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
-	Locator::creatureObjectActionSystem::emplace<CreatureObjectActionSystem>();
+	// In Creature Isle, a kick needs the thing low and a toy ball near, and the creature knows a toy ball by its kind
+	Locator::creatureObjectActionSystem::emplace<CreatureObjectActionSystem>(
+	    creature_object_actions::EditionRulesOf(mindEdition));
 	Locator::creatureHandSystem::emplace<CreatureHandSystem>();
 	Locator::footprintSystem::emplace<FootprintSystem>();
 	Locator::footpathSystem::emplace<FootpathSystem>();
@@ -1036,8 +1043,11 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	                                                       fire::CoolFireRuleOf(fireEdition));
 	Locator::explosionSystem::emplace<ecs::systems::ExplosionSystem>();
 	Locator::rewardSystem::emplace<ecs::systems::RewardSystem>();
-	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>(ecs::script_objects::PlacesOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// In Creature Isle, the table of the script objects is larger, and a creature that a script lets go of takes notice
+	// of reactions again
+	const auto scriptEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>(
+	    ecs::script_objects::PlacesOf(scriptEdition), ecs::script_objects::ReleaseRestoresNotice(scriptEdition));
 	Locator::buildingDamageSystem::emplace<ecs::systems::BuildingDamageSystem>();
 	Locator::scriptHighlightSystem::emplace<ecs::systems::ScriptHighlightSystem>();
 	// The land loads and plays its turns for the game and for the dedicated server both

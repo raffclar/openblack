@@ -152,6 +152,8 @@ struct Turn
 	/// The rule of the edition: when the plan makes the body use its energy more slowly, the body uses no energy
 	bool restUsesNoEnergy {false};
 	bool fastGrowth {false};
+	/// In Creature Isle, a script holds the creature at a scale, and the body does not grow (see CreatureHeldScale)
+	bool sizeHeld {false};
 	/// How far it has grown up, which stages of the body follow
 	uint32_t phase {13};
 	/// What it carries, as heavy as itself at 1, while it carries something

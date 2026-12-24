@@ -15,6 +15,8 @@
 #include <optional>
 #include <string_view>
 
+#include "Common/Edition.h"
+
 /// What the Escape key does in play, once a full-screen video and the game's open dialogs have had their turn. Free of
 /// game state so that the game and the tests share it.
 namespace openblack::escape_key
@@ -45,7 +47,24 @@ struct Situation
 	std::optional<std::chrono::milliseconds> sinceMenuClosed;
 	/// The game is over: the temple of the player is in its destruction
 	bool gameOver {false};
+	/// In Creature Isle, a script holds the camera: its own camera, a camera on two things or the cannon view. Escape
+	/// then does not open the menu, and the scripts can read the key.
+	bool scriptCameraKeepsEscape {false};
 };
+
+/// Whether a camera that a script holds keeps Escape from the menu. In Creature Isle it does. In the base game, only the
+/// cinema bars of a script keep Escape from the menu.
+[[nodiscard]] constexpr bool ScriptCameraKeepsEscape(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
 
 enum class Outcome : uint8_t
 {
@@ -90,7 +109,8 @@ struct MainMenuChange
 /// Whether the menu may open, given how long ago it last closed
 [[nodiscard]] bool MenuMayOpen(std::optional<std::chrono::milliseconds> sinceMenuClosed) noexcept;
 
-/// What Escape does. While a script has the cinema bars in, nothing: there is no skipping a script's cut scene. Once the
+/// What Escape does. While a script has the cinema bars in, nothing: there is no skipping a script's cut scene. In
+/// Creature Isle, Escape also does nothing while a script holds the camera. Once the
 /// game is over, Escape asks about a new game, with Shift, Ctrl or Alt too, and does nothing else.
 [[nodiscard]] Response Respond(const Situation& situation) noexcept;
 
