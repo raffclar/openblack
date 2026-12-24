@@ -59,15 +59,24 @@ constexpr uint32_t k_IsleSpeciesRows = 19;
 /// original Creature Isle sets the values of a new creature for an older file.
 constexpr uint32_t k_IsleLinkVersion = 40;
 
-/// The newest version and the species rows that a reader accepts
+/// The newest version and the species rows that a reader accepts, and the version that the game writes
 struct MindLimits
 {
 	uint32_t newestVersion {k_CurrentVersion};
 	uint32_t speciesRows {k_SpeciesRows};
+	uint32_t writtenVersion {k_CurrentVersion};
+	/// The base game gives the creature the fight health of the file. Creature Isle reads the value and does not use it.
+	bool takesFightHealth {true};
 };
-/// The base game reads files up to version 33. Creature Isle reads files up to version 50.
-constexpr MindLimits k_BaseLimits {.newestVersion = k_CurrentVersion, .speciesRows = k_SpeciesRows};
-constexpr MindLimits k_IsleLimits {.newestVersion = k_IsleVersion, .speciesRows = k_IsleSpeciesRows};
+/// The base game reads files up to version 50, so that a player can bring a creature from Creature Isle (deviation 329).
+/// It refuses the two species of Creature Isle, and it writes version 33. Creature Isle reads files up to version 50 with
+/// 19 species rows, and it writes version 50.
+constexpr MindLimits k_BaseLimits {
+    .newestVersion = k_IsleVersion, .speciesRows = k_SpeciesRows, .writtenVersion = k_CurrentVersion};
+constexpr MindLimits k_IsleLimits {.newestVersion = k_IsleVersion,
+                                   .speciesRows = k_IsleSpeciesRows,
+                                   .writtenVersion = k_IsleVersion,
+                                   .takesFightHealth = false};
 
 /// The game's light encryption of the names in the header: each byte has the next number of the C library's random
 /// sequence, seeded afresh for every name, added to it

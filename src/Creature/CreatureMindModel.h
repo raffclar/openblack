@@ -167,7 +167,8 @@ void DrawAsSourcesAreRead(const creaturemind::MindFileData& file,
 /// A mind written as a file of the current version, over the file it was loaded from when there was one, so that
 /// what the mind doesn't use is kept. For each desire, the activity tree goes first and the act-on tree second, each
 /// with the kind number and desire that a file gave it. A file of an older version gets, for the fields that it does
-/// not have, the values of a new creature.
+/// not have, the values of a new creature. A file of Creature Isle keeps its version, its later fields and the opinions
+/// that have no row in the table of actions.
 [[nodiscard]] creaturemind::MindFileData ToFile(const creature_desires::Desires& desires, const Learnt& learnt,
                                                 uint32_t developmentPhase, float attitudeToPlayer, uint32_t turnsLookedAt,
                                                 uint32_t speciesRow);
