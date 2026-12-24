@@ -35,9 +35,12 @@
 #include <Graphics/Moon.h>
 #include <Inspector.h>
 #include <Inspector/ComponentReflection.h>
+#include <Inspector/GameProviderShared.h>
 #include <Inspector/RegistryProviders.h>
 #include <Inspector/RunControl.h>
 #include <Inspector/WorldProviders.h>
+#include <ScriptHeaders/IsleCountdownClock.h>
+#include <ScriptHeaders/ScriptTimers.h>
 #include <entt/meta/context.hpp>
 #include <gtest/gtest.h>
 
@@ -1142,4 +1145,36 @@ TEST(InspectorRunControl, AHeldRunStaysHeldUntilAStepOrAResume)
 
 	Ask(inspector, R"({"query": "game.resume"})");
 	EXPECT_FALSE(game->HoldsFrame());
+}
+
+// The trial clock of Creature Isle is not the countdown timer of the scripts. The answer gives the two clocks apart, so
+// that the clock that runs on the screen shows as a clock that runs.
+TEST(InspectorScriptClocks, TheIsleClockRunsWhileTheCountdownTimerDoesNot)
+{
+	const script::timers::CountdownTimer countdown;
+	script::isle_clock::IsleCountdownClock clock;
+	clock.Start(false, 3.0f, script::timers::k_MillisecondsPerTurn);
+	clock.SetDrawPlace(6);
+	clock.ProcessTurn();
+
+	const auto timer = game_providers::Countdown(countdown);
+	EXPECT_FALSE(timer["running"].get<bool>());
+	EXPECT_FALSE(timer["visible"].get<bool>());
+
+	const auto isle = game_providers::IsleClock(clock, script::timers::k_MillisecondsPerTurn);
+	EXPECT_TRUE(isle["running"].get<bool>());
+	EXPECT_FALSE(isle["counts_up"].get<bool>());
+	EXPECT_EQ(isle["turns"].get<int32_t>(), clock.GetTurns());
+	EXPECT_FLOAT_EQ(isle["seconds"].get<float>(), clock.GetSeconds(script::timers::k_MillisecondsPerTurn));
+	EXPECT_EQ(isle["draw_place"].get<int32_t>(), 6);
+	EXPECT_TRUE(isle["shown"].get<bool>());
+}
+
+TEST(InspectorScriptClocks, AnUnusedIsleClockDoesNotRunOrShow)
+{
+	const script::isle_clock::IsleCountdownClock clock;
+	const auto isle = game_providers::IsleClock(clock, script::timers::k_MillisecondsPerTurn);
+	EXPECT_FALSE(isle["running"].get<bool>());
+	EXPECT_FALSE(isle["shown"].get<bool>());
+	EXPECT_EQ(isle["turns"].get<int32_t>(), 0);
 }
