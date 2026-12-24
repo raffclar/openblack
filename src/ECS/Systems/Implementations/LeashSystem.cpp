@@ -220,6 +220,18 @@ std::optional<glm::vec3> HandPoint(PlayerNames player)
 	return hand;
 }
 
+/// The point on the land below a point, as a map position with no altitude keeps it. In Creature Isle, a leash in the
+/// hand holds the creature round this point, so the height of the hand above the land has no effect.
+glm::vec3 LandPointBelow(const glm::vec3& point)
+{
+	const auto place = map_coords::FromMetres(glm::xz(point));
+	if (!Locator::terrainSystem::has_value())
+	{
+		return {map_coords::ToMetres(place.x), 0.0f, map_coords::ToMetres(place.z)};
+	}
+	return map_coords::ToWorld(Locator::terrainSystem::value(), place);
+}
+
 /// The player whose hand this computer moves
 PlayerNames OwnPlayer()
 {
@@ -2528,11 +2540,13 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 			if (worn.tiedTo.has_value())
 			{
 				leashes.confinementCentre =
-				    object_measures::PositionOf(registry, *worn.tiedTo).value_or(leashes.confinementCentre);
+				    _walkBack.distanceWithHeight
+				        ? ecs::thing_map_place::PointOf(registry, *worn.tiedTo)
+				        : object_measures::PositionOf(registry, *worn.tiedTo).value_or(leashes.confinementCentre);
 			}
 			else if (hand.has_value())
 			{
-				leashes.confinementCentre = *hand;
+				leashes.confinementCentre = _walkBack.distanceWithHeight ? LandPointBelow(*hand) : *hand;
 			}
 			leashes.confinementRadius = worn.maxLength;
 
