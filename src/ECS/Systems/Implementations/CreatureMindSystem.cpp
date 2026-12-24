@@ -1095,6 +1095,8 @@ void CreatureMindSystem::ForceCatch(entt::entity creature, entt::entity object)
 
 bool CreatureMindSystem::TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, PlayerNames giver)
 {
+	// In Creature Isle, each take of a thing from the hand first clears the mark that the creature fainted
+	MarkHeldAct(creature, false);
 	auto& registry = Locator::entitiesRegistry::value();
 	auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr;
 	const auto* tables = GetTables();
@@ -1185,9 +1187,12 @@ void CreatureMindSystem::UseGift(entt::entity creature, entt::entity object)
 	{
 		return;
 	}
+	// In Creature Isle, each end of the act on the thing in the hand sets the mark that the creature fainted. The
+	// mark stays also when the forced plan did not start.
 	// Grown up enough, it casts a one-shot globe that it was given
 	if (registry.AllOf<OneOffSpellSeed>(object) && CastGivenGlobe(creature, *mind, object))
 	{
+		MarkHeldAct(creature, true);
 		return;
 	}
 	// It comes across what it was given, then weighs it as a thing to act on for each desire it could serve; held, it
@@ -1195,6 +1200,7 @@ void CreatureMindSystem::UseGift(entt::entity creature, entt::entity object)
 	ComeAcross(creature, *mind, object);
 	if (ContinueKeptPlanWith(creature, *mind, object))
 	{
+		MarkHeldAct(creature, true);
 		return;
 	}
 	const auto& desires = *mind->desires;
@@ -1256,6 +1262,7 @@ void CreatureMindSystem::UseGift(entt::entity creature, entt::entity object)
 		ForcePlanOn(creature, object, true);
 		break;
 	}
+	MarkHeldAct(creature, true);
 }
 
 namespace

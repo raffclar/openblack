@@ -167,7 +167,8 @@ void DrawAsSourcesAreRead(const creaturemind::MindFileData& file,
 /// A mind written as a file of the current version, over the file it was loaded from when there was one, so that
 /// what the mind doesn't use is kept. For each desire, the activity tree goes first and the act-on tree second, each
 /// with the kind number and desire that a file gave it. A file of an older version gets, for the fields that it does
-/// not have, the values of a new creature.
+/// not have, the values of a new creature. A file of Creature Isle keeps its version, its later fields and the opinions
+/// that have no row in the table of actions.
 [[nodiscard]] creaturemind::MindFileData ToFile(const creature_desires::Desires& desires, const Learnt& learnt,
                                                 uint32_t developmentPhase, float attitudeToPlayer, uint32_t turnsLookedAt,
                                                 uint32_t speciesRow);
@@ -196,6 +197,8 @@ struct IsleMindValues
 	bool dumb {false};
 	/// Whether the creature uses only its right hand
 	bool rightHandOnly {false};
+	/// The game turn when the creature last cast the Fast miracle on itself before a long walk, 0 for never
+	uint32_t selfFastTurn {0};
 	/// The life of the creature, 0 to 1
 	float life {1.0f};
 };
@@ -203,7 +206,6 @@ struct IsleMindValues
 /// Makes the file a Creature Isle file of version 50, as the original Creature Isle writes it. The fields that
 /// openblack does not keep in the creature stay as the file had them, or get the value of a new creature:
 /// - the tattoo bits byte is 0;
-/// - the game turn when the creature last cast the Fast miracle on itself is 0;
 /// - the new learning row is 0.
 void ToIsleFile(creaturemind::MindFileData& file, const IsleMindValues& values);
 

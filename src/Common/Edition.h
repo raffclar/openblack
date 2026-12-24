@@ -65,6 +65,9 @@ struct StartFiles
 	/// last patch. The original Creature Isle shows "V1.00" when the install has no version record, and its installer
 	/// writes none.
 	uint32_t shownVersion {120};
+	/// A settings file can name the map script with MAPFILE. Only the reader of Creature Isle knows this word. The base
+	/// game always reads its own map script.
+	bool settingsMapFile {false};
 
 	bool operator==(const StartFiles&) const = default;
 };

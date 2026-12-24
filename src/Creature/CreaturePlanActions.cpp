@@ -1327,7 +1327,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		// At a clear place near it; without one it sleeps at home, as the action to sleep at home does
 		if (situation.clearArea.has_value())
 		{
-			return creature_emote::SleepAtClearPlace(*situation.clearArea, situation.radius, random);
+			return creature_emote::SleepAtClearPlace(*situation.clearArea, situation.radius, random,
+			                                         situation.sleepWalksToClearPlace);
 		}
 		if (situation.home.has_value())
 		{
@@ -1870,4 +1871,10 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 bool creature_plan_actions::CanPooBy(bool alive, bool fieldOrFishFarm, float height)
 {
 	return !alive && !fieldOrFishFarm && height > k_PooedOnTallerThan;
+}
+
+bool creature_plan_actions::FailsWithNoSteps(const Executor* executor, const Situation& situation,
+                                             bool heldFoodFailsEatFromPile)
+{
+	return heldFoodFailsEatFromPile && executor != nullptr && executor->build == Build::EatFromPile && situation.holdingEatable;
 }

@@ -261,11 +261,21 @@ struct AgendaArea
 	bool scriptControlled {false};
 	/// The plan takes the creature to a teleport stone
 	bool toTeleport {false};
+	/// In Creature Isle, the home of a tyke on the ground, and its largest distance from that home
+	struct TykeHome
+	{
+		glm::vec2 home {0.0f};
+		float largest {0.0f};
+	};
+	/// Only a tyke has a home for this rule
+	std::optional<TykeHome> tykeHome;
 };
 /// A new agenda cannot walk to a point that is further than the radius from the centre of the area that holds the
 /// creature. The area does not refuse a walk in these conditions:
 /// - the area does not hold the creature
 /// - the creature walks back into the area, a script controls it, or its plan takes it to a teleport stone
+/// In Creature Isle, the area that holds a tyke also refuses a walk to a point further from the home of the tyke than its
+/// largest distance from home. This part of the rule also refuses a walk to a teleport stone.
 /// When the area refuses a walk, the creature gives up the plan, and its action fails. While the area holds the
 /// creature, the creature does not want that action. It forgets the failure when a leash comes off it.
 [[nodiscard]] bool RefusesWalk(const AgendaArea& area, glm::vec2 destination);

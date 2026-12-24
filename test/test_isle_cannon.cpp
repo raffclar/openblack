@@ -9,12 +9,14 @@
 
 #include <cmath>
 
+#include <chrono>
 #include <numbers>
 
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
+#include "Camera/Camera.h"
 #include "Camera/CannonAim.h"
 #include "Camera/ScriptCameraModel.h"
 #include "ScriptHeaders/IsleLandingPos.h"
@@ -154,6 +156,82 @@ TEST(CannonAim, TheCannonViewTakesOverFromTheScriptCamera)
 	EXPECT_FLOAT_EQ(camera.GetCannonAim()->strength, 0.5f);
 	EXPECT_TRUE(camera.EndCannonView());
 	EXPECT_FALSE(camera.InCannonView());
+}
+
+TEST(IsleCameraCommands, ACommandReachesTheOrdersOfTheScriptOnlyWithNoViewOnTop)
+{
+	EXPECT_TRUE(script_camera::IsleCommandReachesScriptOrders(false, false));
+	EXPECT_FALSE(script_camera::IsleCommandReachesScriptOrders(true, false));
+	EXPECT_FALSE(script_camera::IsleCommandReachesScriptOrders(false, true));
+	EXPECT_FALSE(script_camera::IsleCommandReachesScriptOrders(true, true));
+}
+
+TEST(IsleCameraCommands, UnderTheCannonViewACommandMovesTheCameraAndTheViewStays)
+{
+	ScriptCameraModel camera({0.0f, 50.0f, 0.0f}, {0.0f, 40.0f, 20.0f}, FlatLand);
+	camera.StartCannonView(cannon_aim::k_ScriptLimits);
+	camera.PlaceUnderView(ScriptCameraModel::Point::Origin, {10.0f, 60.0f, 10.0f});
+	EXPECT_EQ(camera.GetOrigin(), glm::vec3(10.0f, 60.0f, 10.0f));
+	EXPECT_EQ(camera.GetOriginSpeed(), glm::vec3(0.0f));
+	EXPECT_EQ(camera.GetFocus(), glm::vec3(0.0f, 40.0f, 20.0f));
+	// A glide goes over its time, from where the camera is
+	camera.SendUnderView(ScriptCameraModel::Point::Focus, {30.0f, 40.0f, 20.0f}, 2.0f);
+	EXPECT_EQ(camera.GetTargetFocus(), glm::vec3(30.0f, 40.0f, 20.0f));
+	EXPECT_EQ(camera.GetFocus(), glm::vec3(0.0f, 40.0f, 20.0f));
+	EXPECT_TRUE(camera.InCannonView());
+}
+
+TEST(IsleCameraCommands, WithNoScriptCameraAPlaceMovesOnlyTheEyeOfTheCamera)
+{
+	Camera camera({100.0f, 0.0f, 100.0f});
+	const auto focus = camera.GetFocus();
+	camera.PlaceEye({40.0f, 80.0f, 60.0f});
+	EXPECT_EQ(camera.GetOrigin(), glm::vec3(40.0f, 80.0f, 60.0f));
+	EXPECT_EQ(camera.GetOrigin(Camera::Interpolation::Target), glm::vec3(40.0f, 80.0f, 60.0f));
+	EXPECT_EQ(camera.GetOriginVelocity(), glm::vec3(0.0f));
+	EXPECT_EQ(camera.GetFocus(), focus);
+}
+
+TEST(IsleCameraCommands, WithNoScriptCameraAGlideMovesTheEyeOverItsTime)
+{
+	using namespace std::chrono_literals;
+	Camera camera({100.0f, 0.0f, 100.0f});
+	const auto start = camera.GetOrigin();
+	const auto focus = camera.GetFocus();
+	const glm::vec3 point {300.0f, 50.0f, 100.0f};
+	camera.SendEye(point, 2.0f);
+	EXPECT_EQ(camera.GetOrigin(), start);
+	EXPECT_EQ(camera.GetOrigin(Camera::Interpolation::Target), point);
+	EXPECT_EQ(camera.GetInterpolatorDuration(), 2s);
+	camera.AddInterpolatorTime(1s);
+	EXPECT_GT(camera.GetOrigin().x, start.x);
+	EXPECT_LT(camera.GetOrigin().x, point.x);
+	camera.AddInterpolatorTime(1s);
+	EXPECT_NEAR(glm::distance(camera.GetOrigin(), point), 0.0f, 1.0e-3f);
+	EXPECT_EQ(camera.GetFocus(), focus);
+}
+
+TEST(IsleCameraCommands, WithNoScriptCameraAVeryShortGlidePutsThePointAtOnce)
+{
+	Camera camera({100.0f, 0.0f, 100.0f});
+	const auto origin = camera.GetOrigin();
+	camera.SendEye({300.0f, 50.0f, 100.0f}, 0.0005f);
+	EXPECT_EQ(camera.GetOrigin(), glm::vec3(300.0f, 50.0f, 100.0f));
+	camera.SendFocus({10.0f, 5.0f, 10.0f}, 0.0f);
+	EXPECT_EQ(camera.GetFocus(), glm::vec3(10.0f, 5.0f, 10.0f));
+	EXPECT_EQ(camera.GetOrigin(), glm::vec3(300.0f, 50.0f, 100.0f));
+	EXPECT_NE(camera.GetOrigin(), origin);
+}
+
+TEST(IsleCameraCommands, WithNoScriptCameraAGlideOfTheFocusLeavesTheEye)
+{
+	using namespace std::chrono_literals;
+	Camera camera({100.0f, 0.0f, 100.0f});
+	const auto origin = camera.GetOrigin();
+	camera.SendFocus({200.0f, 0.0f, 100.0f}, 3.0f);
+	EXPECT_EQ(camera.GetFocus(Camera::Interpolation::Target), glm::vec3(200.0f, 0.0f, 100.0f));
+	EXPECT_EQ(camera.GetFocusInterpolatorDuration(), 3s);
+	EXPECT_EQ(camera.GetOrigin(), origin);
 }
 
 TEST(VelocityHeading, ASlowThingDoesNotTurnTheCamera)

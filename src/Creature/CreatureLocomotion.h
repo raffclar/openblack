@@ -61,6 +61,12 @@ struct Speeds
 /// limits for this. In Creature Isle, a creature under the Fast spell uses 2 for this factor at each size.
 [[nodiscard]] Speeds SpeedsFor(float size, bool fast = false);
 
+/// The radius that a creature keeps from things on its walks. The radius of its drawn body (shownRadius) scales by its own
+/// size over the size that it shows. The game divides the two sizes first, so out of the pen the two radii are the same. In
+/// Creature Isle, the scale that a script holds the creature at (heldScale) comes in place of its own size.
+[[nodiscard]] float WalkRadius(float ownSize, float shownSize, float shownRadius,
+                               std::optional<float> heldScale = std::nullopt);
+
 /// The speed a creature heads for when asked for a fraction of its top speed
 [[nodiscard]] float TargetSpeed(float fraction, float runSpeed);
 /// The fraction of its top speed for a walk at the speed that it got last. A creature with no speed yet walks.

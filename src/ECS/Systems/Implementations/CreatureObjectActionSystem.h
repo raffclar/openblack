@@ -40,6 +40,11 @@ enum class ReachKeep : uint8_t
 class CreatureObjectActionSystem final: public CreatureObjectActionSystemInterface
 {
 public:
+	explicit CreatureObjectActionSystem(creature_object_actions::EditionRules rules = {})
+	    : _rules(rules)
+	{
+	}
+
 	void ProcessTurn() override;
 	void BeginTurn() override;
 	void CreatureTurn(entt::entity entity) override;
@@ -102,9 +107,12 @@ public:
 	[[nodiscard]] bool CanDestroy(entt::entity target) const override;
 	[[nodiscard]] bool CanStompOn(entt::entity creature, entt::entity target) const override;
 	[[nodiscard]] bool CanKick(entt::entity creature, entt::entity target) const override;
+	[[nodiscard]] bool IsToyBall(entt::entity thing) const override;
 	[[nodiscard]] std::optional<float> PickUpStraightReach(entt::entity creature) const override;
 
 private:
+	/// The rules of the game that the edition selected
+	creature_object_actions::EditionRules _rules;
 	/// What a creature held and no longer holds falls, or it swallows what it ate. With no creature: the things that
 	/// creatures that are gone held.
 	void LetGoHeldThings(std::optional<entt::entity> creature);

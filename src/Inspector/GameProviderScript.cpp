@@ -274,6 +274,13 @@ std::unique_ptr<ProviderInterface> ScriptProvider(ScriptTargetInterface& scripts
 		        });
 		        return items;
 	        }));
+	provider->Add(
+	    Query("challenges",
+	          "The challenge log that the scripts' snapshots keep: for each challenge in the order it started, its "
+	          "title, how far it got, its alignment, its reminder script and arguments, the camera of its picture, "
+	          "whether it is a quest, and the turns it started and was done",
+	          {}, ResultKind::List),
+	    ServeRegistry([](const ecs::Registry& registry, const QueryContext& /*c*/) { return ChallengeLog(registry); }));
 	AddScriptControls(*provider, scripts);
 	return provider;
 }

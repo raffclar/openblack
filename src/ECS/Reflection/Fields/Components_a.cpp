@@ -126,6 +126,8 @@ void openblack::ecs::reflection::RegisterFields_Components_a(entt::meta_ctx& con
 	    .Field<&components::AnimatedStaticPose::armPullsBack>("armPullsBack")
 	    .Field<&components::AnimatedStaticPose::pivot>("pivot")
 	    .Field<&components::AnimatedStaticPose::arm>("arm");
+	Reflect<components::AimedArm>(context).Field<&components::AimedArm::yaw>("yaw").Field<&components::AimedArm::pitch>(
+	    "pitch");
 	Reflect<components::BallistaPart>(context)
 	    .Field<&components::BallistaPart::ballista>("ballista")
 	    .Field<&components::BallistaPart::lightFrom>("lightFrom");

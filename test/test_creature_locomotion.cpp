@@ -34,6 +34,17 @@ float Degrees(float degrees)
 }
 } // namespace
 
+// The radius on its walks scales the radius of its drawn body by its own size over its shown size. In Creature Isle, the
+// scale that a script holds the creature at comes in place of its own size.
+TEST(CreatureLocomotion, TheWalkRadiusFollowsTheHeldScale)
+{
+	EXPECT_FLOAT_EQ(WalkRadius(1.0f, 1.0f, 6.0f), 6.0f);
+	EXPECT_FLOAT_EQ(WalkRadius(1.0f, 0.5f, 3.0f), 6.0f);
+	EXPECT_FLOAT_EQ(WalkRadius(1.0f, 0.0f, 3.0f), 3.0f);
+	EXPECT_FLOAT_EQ(WalkRadius(1.0f, 1.0f, 6.0f, 2.0f), 12.0f);
+	EXPECT_FLOAT_EQ(WalkRadius(1.0f, 0.0f, 3.0f, 2.0f), 3.0f);
+}
+
 TEST(CreatureLocomotion, SpeedsGrowWithSize)
 {
 	const auto one = SpeedsFor(1.0f);

@@ -64,6 +64,7 @@
 #include "ScriptFlocks.h"
 #include "Systems/RenderingSystemInterface.h"
 #include "TownCensus.h"
+#include "TykeRelease.h"
 
 namespace openblack::ecs
 {
@@ -86,6 +87,8 @@ Registry::Registry()
 	_registry.storage<components::InScript>();
 	_registry.on_destroy<components::Animal>().connect<&Registry::LivingGone>(*this);
 	_registry.on_destroy<components::FlockMember>().connect<&Registry::LivingGone>(*this);
+	// In Creature Isle, the tykes of a creature that goes lose their master
+	_registry.on_destroy<components::Creature>().connect<&Registry::CreatureGone>(*this);
 	// The lists of the towns and their members are made again after a change to the things that they list
 	ConnectTownMember<components::Villager>();
 	ConnectTownMember<components::Abode>();
@@ -145,6 +148,11 @@ Registry::Registry(Drawn drawn)
 void Registry::LivingGone(entt::registry& /*registry*/, entt::entity living)
 {
 	script_flocks::RemoveAtDeath(*this, living);
+}
+
+void Registry::CreatureGone(entt::registry& /*registry*/, entt::entity creature)
+{
+	tyke_release::ReleaseTykesOf(*this, creature);
 }
 
 void Registry::TownMembersChanged() noexcept

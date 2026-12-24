@@ -81,6 +81,13 @@ public:
 	/// Puts the camera here, still, and has what moves it forget where it was going, so that it stays here until the
 	/// player or a script moves it. When the kept view has this eye and focus, nothing changes.
 	Camera& Place(const glm::vec3& origin, const glm::vec3& focus);
+	/// Puts the eye here at once, still. The focus and its movement do not change.
+	Camera& PlaceEye(const glm::vec3& origin);
+	/// The eye glides to a point over a number of seconds. It starts from where it is, as fast as it moves, and arrives
+	/// still. The focus does not change. In under a thousandth of a second, the eye goes to the point at once.
+	Camera& SendEye(const glm::vec3& origin, float seconds);
+	/// The focus glides to a point as the eye does in SendEye. The eye does not change.
+	Camera& SendFocus(const glm::vec3& focus, float seconds);
 	/// The eye and what it looks at jump up by these as the camera shakes, as it is drawn
 	Camera& SetShake(const glm::vec3& eye, const glm::vec3& focus);
 

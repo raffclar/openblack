@@ -76,6 +76,15 @@ bool magic::HasMagicType(const InfoConstants& info, MagicType type)
 	return static_cast<size_t>(type) < MagicTypeCount(info);
 }
 
+std::optional<MagicType> magic::MagicTypeOfNumber(const InfoConstants& info, int64_t number)
+{
+	if (number < 0 || static_cast<uint64_t>(number) >= MagicTypeCount(info))
+	{
+		return std::nullopt;
+	}
+	return static_cast<MagicType>(number);
+}
+
 bool magic::HasSpellSeed(const InfoConstants& info, SpellSeedType seed)
 {
 	return seed != SpellSeedType::None && static_cast<size_t>(seed) < SpellSeedCount(info);

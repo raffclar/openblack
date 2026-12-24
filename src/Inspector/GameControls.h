@@ -18,6 +18,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+
+#include <LHVMTypes.h>
 
 #include "Camera/Camera.h"
 #include "CameraControl.h"
@@ -104,6 +107,9 @@ private:
 	InputTargetInterface& _input;
 	InputSender _send;
 };
+
+/// A value of the inspector as the script machine puts it on the stack: a truth goes as the integer 1 or 0
+[[nodiscard]] std::pair<lhvm::VMValue, lhvm::DataType> ToVm(const ScriptValue& value);
 
 /// The land's scripts through the game's script machine
 class GameScripts final: public ScriptTargetInterface

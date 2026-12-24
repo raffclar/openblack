@@ -65,9 +65,11 @@
 #include "ECS/ChallengeRecords.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureFightPower.h"
+#include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
@@ -641,6 +643,14 @@ bool CanLean(entt::entity object)
 {
 	return ecs::placed_turn::CanLean(Locator::entitiesRegistry::value(), object);
 }
+
+/// Whether the thing is an animated static with an arm that has an aim of its own. The row of the thing decides it, so a
+/// ballista from an old save also aims its arm.
+bool HasAimedArm(entt::entity object)
+{
+	const auto* animated = Locator::entitiesRegistry::value().TryGet<const ecs::components::AnimatedStatic>(object);
+	return animated != nullptr && animated_static::IsBallista(static_cast<size_t>(animated->type));
+}
 } // namespace
 
 namespace
@@ -757,6 +767,36 @@ float GetActualHeight(entt::entity creature)
 	return spells != nullptr ? creature_spells::ActualSize(spells->spells, body.size) : body.size;
 }
 
+/// The creature grows or shrinks to the height at once, and shows that size with no limit. Its body is drawn at the new
+/// size only from the start of its next turn.
+void SetCreatureHeight(ecs::components::Creature& creature, float height)
+{
+	creature.size = script::property_rules::CreatureSizeForHeight(height);
+	creature.shownSize = creature.size;
+}
+
+/// In Creature Isle, a script holds a creature at a scale above 0 (see CreatureHeldScale). The body shows the scale at
+/// once, and the own size of the creature stays. A scale of 0 or less holds nothing, and the creature takes it as a
+/// height.
+void HoldCreatureAtScale(entt::entity entity, ecs::components::Creature& creature, float scale)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Remove<ecs::components::CreatureHeldScale>(entity);
+	ecs::components::ShowAtSize(creature, scale);
+	if (auto* transform = registry.TryGet<Transform>(entity); transform != nullptr)
+	{
+		transform->scale =
+		    glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature.species, ecs::components::ShownSize(creature)));
+	}
+	registry.SetDirty();
+	if (scale > 0.0f)
+	{
+		registry.Assign<ecs::components::CreatureHeldScale>(entity, scale);
+		return;
+	}
+	SetCreatureHeight(creature, scale);
+}
+
 /// In Creature Isle, a script gives a creature its actual height as a size. While a size spell has started, the spell
 /// keeps the new size to put back as it ends, and the size now stays.
 void SetActualHeight(entt::entity creature, float size)
@@ -846,6 +886,12 @@ void GetProperty() // 021 GET_PROPERTY
 		Pushb(IsDrowning(object));
 		return;
 	case script::ObjectPropertyType::Scale:
+		// In Creature Isle, a creature that a script holds at a scale answers that scale
+		if (const auto* held = registry.TryGet<const ecs::components::CreatureHeldScale>(object); held != nullptr)
+		{
+			Pushf(held->scale);
+			return;
+		}
 		// A creature answers the size its body is shown at
 		if (const auto* creature = registry.TryGet<const ecs::components::Creature>(object); creature != nullptr)
 		{
@@ -1006,6 +1052,15 @@ void GetProperty() // 021 GET_PROPERTY
 		{
 			SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not an object");
 			CannotGetProperty(prop);
+			return;
+		}
+		// In Creature Isle, the ballista gives the aim of its arm: the turn from the yaw, and the lean from the pitch
+		if (prop != script::ObjectPropertyType::ZAngle && HasAimedArm(object))
+		{
+			const auto* kept = registry.TryGet<const ecs::components::AimedArm>(object);
+			const auto aim = kept != nullptr ? *kept : ecs::components::AimedArm {};
+			Pushf(script::property_rules::AngleToScript(
+			    prop == script::ObjectPropertyType::Angle ? animated_static::TurnFromAimYaw(aim.yaw) : aim.pitch));
 			return;
 		}
 		if (prop != script::ObjectPropertyType::Angle)
@@ -1376,6 +1431,23 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 			return;
 		}
 		const float radians = script::property_rules::AngleFromScript(value);
+		// In Creature Isle, the turn and the lean of the ballista aim its pivot and arm. The ballista itself stays as it
+		// is.
+		if (prop != script::ObjectPropertyType::ZAngle && HasAimedArm(object))
+		{
+			const auto* kept = registry.TryGet<const ecs::components::AimedArm>(object);
+			auto aim = kept != nullptr ? *kept : ecs::components::AimedArm {};
+			if (prop == script::ObjectPropertyType::Angle)
+			{
+				aim.yaw = animated_static::AimYawFromTurn(radians);
+			}
+			else
+			{
+				aim.pitch = radians;
+			}
+			registry.AssignOrReplace<ecs::components::AimedArm>(object, aim);
+			return;
+		}
 		// Only its turn is its own: a lean asked for changes nothing
 		if (!CanLean(object) && prop != script::ObjectPropertyType::Angle)
 		{
@@ -1464,10 +1536,11 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		}
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
-			// It grows or shrinks to that height at once, and shows that size with no limit. Its body is drawn at the new
-			// size only from the start of its next turn.
-			creature->size = script::property_rules::CreatureSizeForHeight(value);
-			creature->shownSize = creature->size;
+			// In Creature Isle, a creature that a script holds at a scale keeps its height
+			if (!registry.AllOf<ecs::components::CreatureHeldScale>(object))
+			{
+				SetCreatureHeight(*creature, value);
+			}
 			return;
 		}
 		// The rings of a glow rise to the height
@@ -1534,6 +1607,13 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		CannotSetProperty(prop);
 		return;
 	case script::ObjectPropertyType::Scale:
+		// In Creature Isle, the script holds the creature at the scale. Its body shows the scale, and its own size stays.
+		if (auto* creature = registry.TryGet<ecs::components::Creature>(object);
+		    creature != nullptr && PropertyNumbers().scaleHoldsCreature)
+		{
+			HoldCreatureAtScale(object, *creature, value);
+			return;
+		}
 		// A creature grows or shrinks to that size at once, its body shown at it (within the sizes a creature can be
 		// drawn at), also in its pen until the start of its next turn
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
@@ -1736,6 +1816,14 @@ void SetPosition() // 024 SET_POSITION
 		}
 		if (inHand || flying)
 		{
+			return;
+		}
+		// A flock is not in the map. Only its own place goes to the point, with the height of the point above the land.
+		// Its leader does not move.
+		if (registry.Valid(object) && ecs::script_flocks::IsFlock(registry, object))
+		{
+			ecs::script_flocks::Place(registry, object, map_coords::FromWorld(Locator::terrainSystem::value(), position));
+			registry.SetDirty();
 			return;
 		}
 		// A marker is not in the map. It goes to the map position of the point and keeps the height of the point above

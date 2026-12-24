@@ -402,6 +402,8 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "navigation_off";
 	case Kind::NavigationOn:
 		return "navigation_on";
+	case Kind::CastBeforeWalk:
+		return "cast_before_walk";
 	case Kind::Empty:
 		return "empty";
 	}

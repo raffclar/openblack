@@ -88,12 +88,14 @@
 #include "ECS/Systems/CameraZoneSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
+#include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
@@ -114,6 +116,7 @@
 #include "ECS/WorldObjects.h"
 #include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "Fire/FireModel.h"
 #include "Gui/ScriptFade.h"
 #include "Gui/ScriptTexts.h"
 #include "Help/Spirits.h"
@@ -308,6 +311,86 @@ void MoveCameraFocus() // 004 MOVE_CAMERA_FOCUS
 	}
 }
 
+namespace
+{
+/// In Creature Isle, a camera command moves the camera itself when the script's camera has another view on top. The
+/// command that sets the focus then puts the eye of the camera at the point, as the original Creature Isle does.
+/// With no script camera, the command puts the eye of the camera that the player has.
+void PlaceOfIsle(ScriptCameraModel::Point point, const glm::vec3& value)
+{
+	auto* camera = OrderedScriptCamera();
+	if (camera == nullptr)
+	{
+		Locator::camera::value().PlaceEye(value);
+		RemakeDrawList();
+		return;
+	}
+	if (script_camera::IsleCommandReachesScriptOrders(camera->InDualView(), camera->InCannonView()))
+	{
+		point == ScriptCameraModel::Point::Origin ? camera->SetOrigin(value) : camera->SetFocus(value);
+	}
+	else
+	{
+		camera->PlaceUnderView(ScriptCameraModel::Point::Origin, value);
+	}
+	RemakeDrawList();
+}
+
+void SendOfIsle(ScriptCameraModel::Point point, const glm::vec3& value, float seconds)
+{
+	if (PlayerInsideTemple())
+	{
+		ScriptMessage("Script moving camera in citadel");
+	}
+	auto* camera = OrderedScriptCamera();
+	// With no script camera, the command glides the eye or the focus of the camera that the player has
+	if (camera == nullptr)
+	{
+		auto& view = Locator::camera::value();
+		point == ScriptCameraModel::Point::Origin ? view.SendEye(value, seconds) : view.SendFocus(value, seconds);
+		return;
+	}
+	if (script_camera::IsleCommandReachesScriptOrders(camera->InDualView(), camera->InCannonView()))
+	{
+		point == ScriptCameraModel::Point::Origin ? camera->MoveOrigin(value, seconds) : camera->MoveFocus(value, seconds);
+	}
+	else
+	{
+		camera->SendUnderView(point, value, seconds);
+	}
+}
+} // namespace
+
+void SetCameraPositionOfIsle() // Creature Isle 001 SET_CAMERA_POSITION
+{
+	const auto position = PopVec();
+	PlaceOfIsle(ScriptCameraModel::Point::Origin, position);
+}
+
+void SetCameraFocusOfIsle() // Creature Isle 002 SET_CAMERA_FOCUS
+{
+	const auto position = PopVec();
+	if (PlayerInsideTemple())
+	{
+		ScriptMessage("Script moving camera in citadel");
+	}
+	PlaceOfIsle(ScriptCameraModel::Point::Focus, position);
+}
+
+void MoveCameraPositionOfIsle() // Creature Isle 003 MOVE_CAMERA_POSITION
+{
+	const auto time = Popf();
+	const auto position = PopVec();
+	SendOfIsle(ScriptCameraModel::Point::Origin, position, time);
+}
+
+void MoveCameraFocusOfIsle() // Creature Isle 004 MOVE_CAMERA_FOCUS
+{
+	const auto time = Popf();
+	const auto position = PopVec();
+	SendOfIsle(ScriptCameraModel::Point::Focus, position, time);
+}
+
 void GetCameraPosition() // 005 GET_CAMERA_POSITION
 {
 	const auto reported = ecs::ReportedPlayerCamera(PlayerNames::PLAYER_ONE);
@@ -419,12 +502,27 @@ void SetWidescreenOfIsle() // Creature Isle 029 SET_WIDESCREEN
 	{
 		return;
 	}
-	// In Creature Isle, the bars that come in also bring each miracle on each creature to its end
+	// In Creature Isle, the bars that come in make each creature ready to act in the scene. The queue of its fight moves
+	// clears, each miracle on it comes to its end, and it gets the temperature of the air, which puts out a fire on it.
 	auto& registry = Locator::entitiesRegistry::value();
-	registry.Each<const ecs::components::Creature, ecs::components::CreatureSpells>(
-	    [](entt::entity /*unused*/, const ecs::components::Creature& /*unused*/, ecs::components::CreatureSpells& spells) {
-		    static_cast<void>(creature_spells::TryFinishAll(spells.spells));
-	    });
+	std::vector<entt::entity> creatures;
+	registry.Each<const ecs::components::Creature>(
+	    [&creatures](entt::entity creature, const ecs::components::Creature& /*unused*/) { creatures.push_back(creature); });
+	for (const auto creature : creatures)
+	{
+		if (Locator::creatureFightSystem::has_value())
+		{
+			Locator::creatureFightSystem::value().ClearQueue(creature);
+		}
+		if (auto* spells = registry.TryGet<ecs::components::CreatureSpells>(creature))
+		{
+			static_cast<void>(creature_spells::TryFinishAll(spells->spells));
+		}
+		if (Locator::fireSystem::has_value())
+		{
+			Locator::fireSystem::value().SetTemperature(creature, fire::k_AmbientTemperature, entt::null);
+		}
+	}
 }
 
 void InWidescreen() // Creature Isle 490 IN_WIDESCREEN

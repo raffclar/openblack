@@ -83,6 +83,9 @@ struct MagicInfoSlot
 [[nodiscard]] size_t SpellSeedCount(const InfoConstants& info);
 /// Whether the tables have a row for the magic type. The magic type none has a row.
 [[nodiscard]] bool HasMagicType(const InfoConstants& info, MagicType type);
+/// The magic type that a number names, when the tables have a row for it. A negative number or a number past the
+/// last row names no magic type.
+[[nodiscard]] std::optional<MagicType> MagicTypeOfNumber(const InfoConstants& info, int64_t number);
 /// Whether the tables have a row for the spell seed
 [[nodiscard]] bool HasSpellSeed(const InfoConstants& info, SpellSeedType seed);
 /// A row of the table of the miracles that a creature can know about, by magic type. Null when the tables have no row.

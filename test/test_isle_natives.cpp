@@ -167,6 +167,13 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[61].name, "PLAYED");
 	EXPECT_EQ(table[61].rule, Rule::Changed);
 	EXPECT_EQ(script::isle_natives::BaseNumberOf(table, 61), 64u);
+	// In Creature Isle, a queued miracle or step replaces the queued moves
+	EXPECT_EQ(table[386].name, "SET_CREATURE_QUEUE_FIGHT_SPELL");
+	EXPECT_EQ(table[386].rule, Rule::Changed);
+	EXPECT_EQ(table[386].arguments, 2);
+	EXPECT_EQ(table[387].name, "SET_CREATURE_QUEUE_FIGHT_STEP");
+	EXPECT_EQ(table[387].rule, Rule::Changed);
+	EXPECT_EQ(table[387].arguments, 2);
 	EXPECT_EQ(table[490].name, "IN_WIDESCREEN");
 	EXPECT_EQ(table[490].results, 1);
 	EXPECT_EQ(table[490].rule, Rule::New);
