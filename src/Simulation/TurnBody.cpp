@@ -384,10 +384,23 @@ void PlayLivingTurn()
 				    [[maybe_unused]] const auto place = &living - list.data();
 				    [[maybe_unused]] const auto drawsBefore =
 				        Locator::gameRandom::has_value() ? Locator::gameRandom::value().GetSyncedDraws() : 0;
-				    game_turn::PlayCreaturesTurn([&living](game_turn::Step step) {
-					    PlayCreatureTurnStep(step, living.id);
-					    FileNewInMap();
-				    });
+				    // The leash step can end all of the turn of the creature, as for a tyke that goes to a teleport stone in
+				    // Creature Isle
+				    game_turn::PlayCreaturesTurn(
+				        [&living](game_turn::Step step) {
+					        PlayCreatureTurnStep(step, living.id);
+					        FileNewInMap();
+				        },
+				        [&living](game_turn::Step step) {
+					        const bool ended = step == game_turn::Step::Leashes && Locator::leashSystem::has_value() &&
+					                           Locator::leashSystem::value().EndedTurnOf(living.id);
+					        if (ended)
+					        {
+						        SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} does no more of its turn after its leash",
+						                           entt::to_integral(living.id));
+					        }
+					        return ended;
+				        });
 				    SPDLOG_LOGGER_DEBUG(
 				        spdlog::get("game"),
 				        "Creature {} took its turn at place {} of {} in the list of the living: synced draws {} to {}",

@@ -2449,8 +2449,14 @@ void LeashSystem::BeginTurn()
 	PlacePostsAtTemples();
 }
 
+bool LeashSystem::EndedTurnOf(entt::entity creature) const
+{
+	return creature != entt::null && creature == _turnEnded;
+}
+
 void LeashSystem::CreatureTurn(entt::entity entity)
 {
+	_turnEnded = entt::null;
 	auto& registry = Locator::entitiesRegistry::value();
 	if (!registry.Valid(entity) || !registry.AllOf<CreatureLeash>(entity))
 	{
@@ -2477,9 +2483,10 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 		// In Creature Isle, the creature counts as led by the leash of its player
 		ShareLeash(entity);
 		// In Creature Isle, a tyke in another region of the land than its master goes to a teleport stone before all
-		// else. This ends the turn of the leash for the tyke.
+		// else. This ends all of the turn of the tyke.
 		if (TeleportToMaster(entity))
 		{
+			_turnEnded = entity;
 			return;
 		}
 		// The leash does not move a creature that is knocked out

@@ -39,6 +39,7 @@ public:
 	void Reset() override;
 	void BeginTurn() override;
 	void CreatureTurn(entt::entity entity) override;
+	[[nodiscard]] bool EndedTurnOf(entt::entity creature) const override;
 	void Update(float seconds) override;
 	void ShowPosts(bool handShown) override;
 	void HandleInput(const glm::vec3& rayOrigin, const glm::vec3& rayDirection, bool actionTaken) override;
@@ -205,6 +206,8 @@ private:
 	void UpdatePosts(float seconds);
 	/// The rules of the walk back of the game that the program plays
 	creature_leash::WalkBackRules _walkBack;
+	/// The creature whose last CreatureTurn ended all of its turn, none when that turn continued
+	entt::entity _turnEnded {entt::null};
 	/// Whether the hand was out when the posts were last shown
 	bool _handShown {true};
 	/// The two leash-attach sounds play in turn for a tie

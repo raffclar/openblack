@@ -64,6 +64,9 @@ public:
 	virtual void Reset() {}
 	/// In the creature's own turn, before its body lives the turn: its leash pulls it and keeps it near
 	virtual void CreatureTurn(entt::entity /*creature*/) {}
+	/// True when the last CreatureTurn ended all of the turn of the creature. In Creature Isle, a tyke that goes to a
+	/// teleport stone does no more of its turn.
+	[[nodiscard]] virtual bool EndedTurnOf(entt::entity /*creature*/) const { return false; }
 	/// Once a frame, some seconds of game time on: the ropes swing
 	virtual void Update(float seconds) = 0;
 	/// Once a frame, after the hand is posed: the leashes on the temples are put where they are drawn, the picked one
