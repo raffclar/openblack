@@ -935,7 +935,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::cinematicDirectorSystem::emplace<CinematicDirectorSystem>(gui::ScriptFadeRulesOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::scriptControlSystem::emplace<ScriptControlSystem>();
-	Locator::dialogueControlSystem::emplace<DialogueControlSystem>();
+	// In Creature Isle, the cinema bars of a task do not keep the dialogue from another task
+	Locator::dialogueControlSystem::emplace<DialogueControlSystem>(ecs::systems::DialogueRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::helpSpeechSystem::emplace<HelpSpeechSystem>();
 	Locator::highDetailSystem::emplace<HighDetailSystem>();
 	Locator::introSystem::emplace<IntroSystem>();
