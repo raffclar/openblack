@@ -14,6 +14,8 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "SaveSlots.h"
 
@@ -112,5 +114,45 @@ struct ExitSaveState
 /// The name of a save that the game does by itself: the slot's help text, with the land's number in the place of a
 /// number in the text ("%3.0f" writes the number right-aligned in three characters)
 [[nodiscard]] std::u16string InstantSaveName(std::u16string_view text, uint32_t land);
+
+/// The slot that a packet of a save holds: the whole part of the number, in 16 bits. A number that does not fit in 32
+/// bits, or a value that is not a number, gives the word 0, as the game gives the bits 0x80000000 for it.
+[[nodiscard]] constexpr uint16_t PacketSlotWord(float number)
+{
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a value that is not a number.
+	if (!(number > -2147483648.0f && number < 2147483648.0f))
+	{
+		return 0;
+	}
+	return static_cast<uint16_t>(static_cast<uint32_t>(static_cast<int32_t>(number)) & 0xFFFFu);
+}
+
+/// In Creature Isle, a script asks for an instant save of a slot as a packet of the player does. The packet goes with
+/// the other packets of the computer after the turns of the frame. The next turn then saves the slot, after the commands
+/// of the players. Each request makes one save.
+class AskedSlotSaves
+{
+public:
+	/// A script asks for the save of a slot
+	void Ask(uint32_t slot) { _asked.push_back(slot); }
+	/// After the turns of the frame: the asked saves go with the packets of the computer
+	void Send()
+	{
+		_sent.insert(_sent.end(), _asked.begin(), _asked.end());
+		_asked.clear();
+	}
+	/// At the start of a turn: the saves that were sent, in the order of the requests. The list is then empty.
+	[[nodiscard]] std::vector<uint32_t> TakeSent() { return std::exchange(_sent, {}); }
+	/// A new land removes the requests
+	void Clear()
+	{
+		_asked.clear();
+		_sent.clear();
+	}
+
+private:
+	std::vector<uint32_t> _asked;
+	std::vector<uint32_t> _sent;
+};
 
 } // namespace openblack::gamesave
