@@ -18,6 +18,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Common/Zoomer.h"
 
 /// The camera's fight view: watching two creatures fight in an arena. It flies in to a side of the arena, then keeps
@@ -52,6 +53,41 @@ constexpr int32_t k_EndSoonMilliseconds = 3000;
 /// The fight view starts when the camera looks at an arena from within its radius for more than this many whole
 /// milliseconds of real time
 constexpr int32_t k_LookMilliseconds = 1000;
+
+/// The rules of the fight view that are not the same in each game
+struct EditionRules
+{
+	/// In Creature Isle, a pick on the map of the temple does nothing while the camera of the player shows a fight. In
+	/// the base game, the pick takes the player out of the temple and ends the view.
+	bool viewKeepsMapPick {false};
+};
+
+/// The rules of each game
+[[nodiscard]] constexpr EditionRules EditionRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.viewKeepsMapPick = true};
+	}
+	return {};
+}
+
+/// Whether a pick on the map of the temple takes the player out of the temple. A script of Creature Isle that holds the
+/// player in the fight view stops it, and so does the view itself in Creature Isle.
+[[nodiscard]] constexpr bool MapPickLeaves(const EditionRules& rules, bool viewOn, bool exitHeld) noexcept
+{
+	return !exitHeld && !(rules.viewKeepsMapPick && viewOn);
+}
+
+/// Whether the keys of the temple, the creature and the tyke fly the camera. While a script of Creature Isle holds the
+/// player in the fight view, they do not fly the camera out of the view.
+[[nodiscard]] constexpr bool ZoomKeysAct(bool viewOn, bool exitHeld) noexcept
+{
+	return !(viewOn && exitHeld);
+}
 
 /// A zoom's distance, from the camera's zoom input and its height above where it looks: zooming speeds up with height
 [[nodiscard]] float ZoomDistance(float zoomInput, float heightAboveFocus);

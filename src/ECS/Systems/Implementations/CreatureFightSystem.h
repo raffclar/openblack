@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "Camera/FightView.h"
 #include "Commands/PlayerCommands.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/CreatureFight.h"
@@ -40,8 +41,10 @@ namespace openblack::ecs::systems
 class CreatureFightSystem final: public CreatureFightSystemInterface
 {
 public:
-	explicit CreatureFightSystem(creature_fight::HitCount hitCount = creature_fight::HitCount::Blows)
+	explicit CreatureFightSystem(creature_fight::HitCount hitCount = creature_fight::HitCount::Blows,
+	                             fight_view::EditionRules viewRules = {})
 	    : _hitCount(hitCount)
+	    , _viewRules(viewRules)
 	{
 	}
 
@@ -125,6 +128,17 @@ public:
 	[[nodiscard]] bool IsCameraOnFightInArena() const final;
 	void SetFightExit(bool allowed) override { _fightExit = allowed; }
 	[[nodiscard]] bool GetFightExit() const override { return _fightExit; }
+	void SetFightCameraExit(bool allowed) override
+	{
+		_fightExit = allowed;
+		_exitHeld = !allowed;
+	}
+	[[nodiscard]] bool IsExitHeld() const override { return _exitHeld; }
+	[[nodiscard]] bool ZoomKeysAct() const override { return fight_view::ZoomKeysAct(_view.has_value(), _exitHeld); }
+	[[nodiscard]] bool MapPickLeaves() const override
+	{
+		return fight_view::MapPickLeaves(_viewRules, _view.has_value(), _exitHeld);
+	}
 	void SetFightLock(int32_t value) override { _fightLock = value; }
 	void SetFightQueueOnly(int32_t value) override { _fightQueueOnly = value; }
 	void ClearQueue(entt::entity creature) override;
@@ -332,6 +346,11 @@ private:
 	/// Whether the player may leave the fight view with a zoom or a drag. A script can forbid this. A new land keeps
 	/// the value.
 	bool _fightExit {true};
+	/// In Creature Isle, a script that forbids the exit also holds the player in the fight. The base game never sets it.
+	/// A new land keeps the value.
+	bool _exitHeld {false};
+	/// The rules of the fight view of the game that the program plays
+	fight_view::EditionRules _viewRules;
 	/// The rule by which a script counts the queued hits
 	creature_fight::HitCount _hitCount {creature_fight::HitCount::Blows};
 	/// The switches of Creature Isle that the scripts set for their fights. The base game never sets them.

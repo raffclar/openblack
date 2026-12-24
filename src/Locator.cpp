@@ -922,9 +922,11 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// The walk back into the area of a creature follows the rules of the game that the program plays
 	Locator::leashSystem::emplace<LeashSystem>(creature_leash::WalkBackRulesOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	// A script counts the queued hits of a fighting creature by the rule of the game that the program plays
-	Locator::creatureFightSystem::emplace<CreatureFightSystem>(creature_fight::HitCountOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// A script counts the queued hits of a fighting creature, and the fight view acts, by the rules of the game that the
+	// program plays
+	const auto fightEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::creatureFightSystem::emplace<CreatureFightSystem>(creature_fight::HitCountOf(fightEdition),
+	                                                           fight_view::EditionRulesOf(fightEdition));
 	Locator::creatureModeSystem::emplace<CreatureModeSystem>();
 	// The scrolls of the creature's room follow the rules of the game that the program plays
 	Locator::creatureCaveSystem::emplace<CreatureCaveSystem>(creature_cave::ScrollRulesOf(
