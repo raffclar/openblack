@@ -279,6 +279,11 @@ TEST(CreatureMindFile, EachFieldOfCreatureIsleComesInAtItsVersion)
 	EXPECT_EQ(read.learningCounts->size(), 45u);
 	EXPECT_FALSE(read.spellsOn.has_value());
 	EXPECT_FALSE(read.unknown9.has_value());
+	// Creature Isle also reads 45 rows from a file of the base game, not the 46 rows of the original (vanilla-bugs
+	// CI-690)
+	ASSERT_EQ(Read(Write(SampleMind()), read, MindNames::Always, k_IsleLimits), MindResult::Success);
+	EXPECT_EQ(read.learningCounts->size(), 45u);
+	EXPECT_TRUE(read.trailing.empty());
 	// The base game refuses the two new species rows
 	auto chicken = SampleMind();
 	chicken.speciesRow = 17;
@@ -1567,4 +1572,19 @@ TEST(CreatureMindFile, TheBaseGameWritesBackACreatureIsleFileWithItsValues)
 	EXPECT_EQ(Write(isleRead), Write(again));
 	EXPECT_EQ(isleRead.navigation, 0u);
 	EXPECT_EQ(isleRead.rightHandOnly, 1u);
+}
+
+// The physique file of a Creature Isle creature keeps the species rows of the Chicken and the Crocodile
+TEST(CreatureMindFile, APhysiqueFileKeepsTheSpeciesRowsOfCreatureIsle)
+{
+	for (const uint32_t row : {17u, 18u})
+	{
+		const PhysiqueFileData physique {.speciesRow = row, .drawnSize = 1.5f, .strength = 0.5f, .alignment = -0.25f};
+		const auto bytes = WritePhysique(physique);
+		ASSERT_GE(bytes.size(), 4u);
+		EXPECT_EQ(bytes[0], row);
+		const auto read = ReadPhysique(bytes);
+		ASSERT_TRUE(read.has_value());
+		EXPECT_EQ(*read, physique);
+	}
 }

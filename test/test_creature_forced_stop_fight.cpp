@@ -34,6 +34,7 @@
 #define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ECS/Systems/Implementations/CreatureMindSystem.h"
+#include "ECS/Systems/Implementations/EditionSystem.h"
 
 using namespace openblack;
 using namespace openblack::ecs;
@@ -230,6 +231,20 @@ TEST_F(CreatureForcedStopFightTest, TheMindFileKeepsTheFightHealthOfTheCreature)
 	_fights->health = 1.0f;
 	_minds.LoadMind(_creature, std::make_shared<const creaturemind::MindFileData>(*saved));
 	EXPECT_EQ(_fights->healthsSet, (std::vector<float> {-0.25f}));
+}
+
+// In Creature Isle, a load of a mind file does not change the fight health of the creature
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureForcedStopFightTest, InCreatureIsleTheCreatureKeepsItsFightHealthAtALoad)
+{
+	_fights->health = -0.25f;
+	const auto saved = _minds.SaveMind(_creature);
+	ASSERT_TRUE(saved.has_value());
+	_fights->health = 1.0f;
+	Locator::edition::emplace<systems::EditionSystem>(edition::Edition::CreatureIsle);
+	_minds.LoadMind(_creature, std::make_shared<const creaturemind::MindFileData>(*saved));
+	Locator::edition::reset();
+	EXPECT_TRUE(_fights->healthsSet.empty());
 }
 
 // A load of a file with the fight health that the creature has changes nothing
