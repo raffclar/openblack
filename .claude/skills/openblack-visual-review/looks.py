@@ -261,14 +261,19 @@ def byte_range(header, size):
     return (start, end) if start < size else ()
 
 
+# Tailscale gives each device an address in these networks. Python does not count them as private.
+TAILSCALE_NETWORKS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+
+
 def is_local_client(address):
-    """Whether the address is of this computer or of a private network."""
+    """Whether the address is of this computer, of a private network or of the Tailscale network."""
     try:
         ip = ipaddress.ip_address(address.split("%")[0])
     except ValueError:
         return False
     ip = getattr(ip, "ipv4_mapped", None) or ip
-    return ip.is_loopback or ip.is_private or ip.is_link_local
+    in_tailscale = any(ip in network for network in TAILSCALE_NETWORKS if network.version == ip.version)
+    return ip.is_loopback or ip.is_private or ip.is_link_local or in_tailscale
 
 
 def lan_address():
