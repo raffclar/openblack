@@ -33,6 +33,7 @@
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/RegistryContext.h"
+#include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
@@ -337,6 +338,25 @@ void TownFigures(PlayerNames name, statistics::PlayerFigures& figures)
 	    });
 }
 
+/// What a tyke is now and what it counted of its life, as the creature tab shows it
+statistics::TykeFigures TykeFiguresOf(const ecs::Registry& registry, entt::entity tyke)
+{
+	statistics::TykeFigures figures {.creature = player_statistics::CreatureTalliesOf(tyke)};
+	if (const auto* creature = registry.TryGet<const Creature>(tyke))
+	{
+		figures.alignment = creature->alignment;
+	}
+	constexpr float k_Hundred = 100.0f;
+	if (const auto* needs = registry.TryGet<const CreatureNeeds>(tyke))
+	{
+		figures.damage = (1.0f - needs->needs.life) * k_Hundred;
+		figures.hunger = (1.0f - needs->needs.energy) * k_Hundred;
+		figures.tiredness = needs->needs.exhaustion * k_Hundred;
+		figures.age = needs->needs.age;
+	}
+	return figures;
+}
+
 /// What the player's creature, the first they got, has done and is now; nothing without one
 void CreatureFigures(PlayerNames name, const PlayerStatistics& statistics, statistics::PlayerFigures& figures)
 {
@@ -368,6 +388,13 @@ void CreatureFigures(PlayerNames name, const PlayerStatistics& statistics, stati
 		figures.creatureAge = needs->needs.age;
 	}
 	figures.creature = player_statistics::CreatureTalliesOf(name);
+	// In Creature Isle, the creature tab also shows the first tyke of the creature
+	const auto tyke =
+	    Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().FirstTyke(*entity) : std::nullopt;
+	if (tyke.has_value() && registry.Valid(*tyke))
+	{
+		figures.tyke = TykeFiguresOf(registry, *tyke);
+	}
 }
 
 statistics::PlayerFigures FiguresOf(PlayerNames name, entt::entity entity, const PlayerStatistics& statistics)

@@ -415,3 +415,51 @@ TEST(StatisticsGlobal, EveryEntityThatGoesCounts)
 	registry.Reset();
 	EXPECT_GT(registry.GetEntitiesGone(), 2u);
 }
+
+TEST(StatisticsBoxTykes, CreatureIsleAddsThePeopleKilledAsANumber)
+{
+	const auto rules = CreatureTabRulesOf(edition::Edition::CreatureIsle);
+	const auto page = MakePage(Tab::Creature, TwoPlayers(), PlayerNames::PLAYER_ONE, rules);
+	ASSERT_EQ(page.rows.size(), 11u);
+	EXPECT_EQ(page.rows.at(5).label, "HELP_TEXT_DIALOG_ADDITION_160");
+	EXPECT_EQ(page.rows.at(5).display, Display::Number);
+	// The battles stay in the hidden boxes, and the battles won stays picked
+	EXPECT_EQ(page.graphs.at(static_cast<size_t>(Graph::Middle)), 7u);
+	EXPECT_EQ(page.selected, 8u);
+	EXPECT_EQ(CreatureTabRulesOf(edition::Edition::Base), CreatureTabRules {});
+}
+
+TEST(StatisticsBoxTykes, TheFigureOfATykeFollowsTheFigureOfItsPlayer)
+{
+	auto figures = TwoPlayers();
+	figures.players.at(0).creature.poos = 3;
+	figures.players.at(0).tyke = TykeFigures {.damage = 40.0f, .creature = {.poos = 7}};
+	figures.players.at(1).creature.poos = 2;
+	const auto rules = CreatureTabRulesOf(edition::Edition::CreatureIsle);
+	const auto page = MakePage(Tab::Creature, figures, PlayerNames::PLAYER_ONE, rules);
+	const auto& poos = RowNamed(page, "HELP_TEXT_DIALOG_ADDITION_165");
+	EXPECT_EQ(poos.values, (std::vector<float> {3.0f, 7.0f, 2.0f}));
+	EXPECT_EQ(poos.players,
+	          (std::vector<PlayerNames> {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO}));
+	EXPECT_EQ(poos.tykes, (std::vector<bool> {false, true, false}));
+	// The highest value can be the value of a tyke
+	EXPECT_EQ(poos.most, 7.0f);
+	EXPECT_EQ(Total(poos), 12.0f);
+	EXPECT_EQ(RowNamed(page, "HELP_TEXT_DIALOG_ADDITION_48").values, (std::vector<float> {12.5f, 40.0f, 0.0f}));
+	// The other tabs and the base game show no tyke
+	const auto base = MakePage(Tab::Creature, figures, PlayerNames::PLAYER_ONE);
+	EXPECT_TRUE(RowNamed(base, "HELP_TEXT_DIALOG_ADDITION_165").tykes.empty());
+	EXPECT_TRUE(page.rows.at(0).tykes.size() == 3u);
+	EXPECT_TRUE(MakePage(Tab::Player, figures, PlayerNames::PLAYER_ONE, rules).rows.at(0).tykes.empty());
+}
+
+TEST(StatisticsBoxTykes, ATykeHasTheColourOfItsPlayerHalfWayToWhite)
+{
+	// The colour of player one on land 1 is (255, 70, 70): each part goes to (255 - part) / 2 + part
+	EXPECT_EQ(TykeColour(PlayerNames::PLAYER_ONE, 1), glm::vec4(1.0f, 162 / 255.0f, 162 / 255.0f, 1.0f));
+	Row row {.values = {1.0f, 2.0f}, .players = {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_ONE}, .tykes = {false, true}};
+	EXPECT_EQ(ValueColour(row, 0, 1), PlayerColour(PlayerNames::PLAYER_ONE, 1));
+	EXPECT_EQ(ValueColour(row, 1, 1), TykeColour(PlayerNames::PLAYER_ONE, 1));
+	row.tykes.clear();
+	EXPECT_EQ(ValueColour(row, 1, 1), PlayerColour(PlayerNames::PLAYER_ONE, 1));
+}

@@ -122,6 +122,8 @@ private:
 
 	statistics::BoxFigures _figures;
 	PlayerNames _local {PlayerNames::PLAYER_ONE};
+	/// The rows of the creature tab of the game, which the box takes from the edition as it opens
+	statistics_box::CreatureTabRules _creatureTab;
 	statistics_box::Tab _tab {statistics_box::Tab::Player};
 	statistics_box::Page _page;
 	/// The tab's rows for every god, which the god columns of the window of gods show

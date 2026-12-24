@@ -315,6 +315,18 @@ struct CreatureTallies
 	uint32_t mushroomsEaten {0};
 };
 
+/// The figures of a tyke on the creature tab of the Game Statistics box: its damage, hunger and tiredness, each out of
+/// 100, its age and alignment, and what it counted of its life
+struct TykeFigures
+{
+	float damage {0.0f};
+	float hunger {0.0f};
+	float tiredness {0.0f};
+	uint32_t age {0};
+	float alignment {0.0f};
+	CreatureTallies creature;
+};
+
 /// One player's figures in the Game Statistics box, taken as the box opens
 struct PlayerFigures
 {
@@ -340,6 +352,8 @@ struct PlayerFigures
 	uint32_t creatureAge {0};
 	float creatureAlignment {0.0f};
 	CreatureTallies creature;
+	/// In Creature Isle, the figures of the first tyke of the player's creature. None when the creature has no tyke.
+	std::optional<TykeFigures> tyke;
 
 	uint32_t births {0};
 	uint32_t deaths {0};
