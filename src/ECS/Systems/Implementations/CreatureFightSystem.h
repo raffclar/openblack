@@ -43,8 +43,8 @@ class CreatureFightSystem final: public CreatureFightSystemInterface
 public:
 	explicit CreatureFightSystem(creature_fight::HitCount hitCount = creature_fight::HitCount::Blows,
 	                             fight_view::EditionRules viewRules = {})
-	    : _hitCount(hitCount)
-	    , _viewRules(viewRules)
+	    : _viewRules(viewRules)
+	    , _hitCount(hitCount)
 	{
 	}
 
