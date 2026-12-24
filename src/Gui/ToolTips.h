@@ -130,6 +130,9 @@ public:
 	/// display time only runs down while the player may turn the camera: while a lesson takes turning away, a tooltip
 	/// shown keeps the others off, and isn't faded out for having been shown long enough.
 	void ProcessTurn(bool displayTimeRuns = true);
+	/// Ends the turn with no tooltip on the screen. The icon goes at once. The choice of the tooltip, its display time,
+	/// its linger time and the submission of this turn stay as they are.
+	void RemoveIcon() noexcept { _icon.reset(); }
 	/// Fades the shown tooltip in or out
 	void Update(float seconds);
 

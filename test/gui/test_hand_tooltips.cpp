@@ -325,3 +325,28 @@ TEST(HandToolTips, TheToolTipStaysForItsLingerTimeAfterTheHandGoesAway)
 	}
 	EXPECT_EQ(turns, 26);
 }
+
+TEST(HandToolTips, OnlyACameraOfAScriptInCreatureIsleRemovesTheToolTip)
+{
+	static_assert(!ScriptCameraRemovesToolTip(openblack::edition::Edition::Base));
+	static_assert(ScriptCameraRemovesToolTip(openblack::edition::Edition::CreatureIsle));
+}
+
+TEST(HandToolTips, ARemovedIconComesBackWhenTheCameraOfTheScriptLetsGo)
+{
+	auto info = SameInfo();
+	info.at(k_Pitch).displayTimeAfterFocus = 1.0f;
+	ToolTips toolTips(info);
+	toolTips.Submit(k_Pitch, ToolTipAction::Select, ToolTipArrows::k_UpDown);
+	toolTips.ProcessTurn();
+	ASSERT_TRUE(toolTips.GetShown().has_value());
+	// The cannon view starts: the icon goes at once, and its linger time does not stop that
+	toolTips.RemoveIcon();
+	EXPECT_FALSE(toolTips.GetShown().has_value());
+	toolTips.RemoveIcon();
+	EXPECT_FALSE(toolTips.GetShown().has_value());
+	// The cannon view ends, and the hand offers the same tooltip again
+	toolTips.Submit(k_Pitch, ToolTipAction::Select, ToolTipArrows::k_UpDown);
+	toolTips.ProcessTurn();
+	EXPECT_TRUE(toolTips.GetShown().has_value());
+}
