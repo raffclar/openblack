@@ -95,6 +95,22 @@ constexpr std::string_view k_DefaultQuestFolder = R"(.\Scripts\Quests\)";
 /// The name of the challenge file. The game puts it directly after the folder text.
 constexpr std::string_view k_ChallengeFile = "Challenge.chl";
 
+/// What a settings file names. A value that the file does not name is none, and the game keeps its usual value.
+struct SettingsFile
+{
+	/// The folder of the challenge file, as the file writes it
+	std::optional<std::string> questFolder;
+	/// The map script, relative to the game's folder, as the file writes it
+	std::optional<std::string> mapFile;
+
+	bool operator==(const SettingsFile&) const = default;
+};
+
+/// The values of a settings file. The rules of the lines are those of QuestFolderOf. Only the reader of Creature Isle
+/// knows MAPFILE: on a line whose first word is MAPFILE in capitals, the second word is the map script. On a QUESTDIR
+/// line, the reader of Creature Isle then compares the folder with MAPFILE, so the third word can be the map script.
+[[nodiscard]] SettingsFile SettingsOf(std::string_view settingsText, bool readsMapFile);
+
 /// The challenge folder from the text of a settings file, or none when the file has no QUESTDIR line. The game reads
 /// the file line by line. On each line the words are divided by spaces, commas, tabs and line ends. A line whose first
 /// word starts with "/", or has "/" as its second character, is a comment. On a line whose first word is QUESTDIR in
@@ -105,5 +121,9 @@ constexpr std::string_view k_ChallengeFile = "Challenge.chl";
 /// file name directly after the folder text, so a folder without a "\" at its end makes a different file name. A "\"
 /// becomes a "/", and a ".\" or "./" at the start goes.
 [[nodiscard]] std::string ChallengePath(std::string_view questFolder);
+
+/// A path of a settings file as a path relative to the game's folder, or absolute. A "\" becomes a "/", and a ".\" or
+/// "./" at the start goes.
+[[nodiscard]] std::string GamePath(std::string_view path);
 
 } // namespace openblack::launch_switches

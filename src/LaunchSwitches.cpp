@@ -38,6 +38,7 @@ constexpr std::array k_Names {k_NewGame,         k_Multiplayer, k_Land,    k_Ski
                               k_NoInternetCheck, k_Editor,      k_Convert, k_Version,  k_NoLoadMusic,   k_Settings};
 
 constexpr std::string_view k_QuestFolderWord = "QUESTDIR";
+constexpr std::string_view k_MapFileWord = "MAPFILE";
 /// The words of a line of the settings file are divided by these characters
 constexpr std::string_view k_Dividers = " ,\t\n";
 /// The game reads at most this many characters of a line of the settings file at a time
@@ -131,7 +132,7 @@ bool launch_switches::IsSwitchArgument(std::string_view argument)
 	                           [rest = argument.substr(1)](std::string_view name) { return StartsWithName(rest, name); });
 }
 
-std::optional<std::string> launch_switches::QuestFolderOf(std::string_view settingsText)
+launch_switches::SettingsFile launch_switches::SettingsOf(std::string_view settingsText, bool readsMapFile)
 {
 	// The game reads the file as text: a carriage return before a line end goes, and a Ctrl+Z ends the file
 	std::string text(settingsText.substr(0, settingsText.find('\x1a')));
@@ -140,7 +141,7 @@ std::optional<std::string> launch_switches::QuestFolderOf(std::string_view setti
 		text.erase(found, 1);
 	}
 
-	std::optional<std::string> folder;
+	SettingsFile settings;
 	const std::string_view all(text);
 	size_t start = 0;
 	while (start < all.size())
@@ -153,31 +154,52 @@ std::optional<std::string> launch_switches::QuestFolderOf(std::string_view setti
 		start = end;
 
 		size_t position = 0;
-		const auto first = NextWord(line, position);
-		if (!first.has_value() || first->front() == '/' || (first->size() > 1 && (*first)[1] == '/'))
+		auto word = NextWord(line, position);
+		if (!word.has_value() || word->front() == '/' || (word->size() > 1 && (*word)[1] == '/'))
 		{
 			continue;
 		}
-		if (*first != k_QuestFolderWord)
+		if (*word == k_QuestFolderWord)
 		{
-			continue;
+			word = NextWord(line, position);
+			if (!word.has_value())
+			{
+				// A line with no folder changes nothing
+				continue;
+			}
+			settings.questFolder = std::string(*word);
 		}
-		if (const auto second = NextWord(line, position); second.has_value())
+		// The reader of Creature Isle compares the last word that it read with MAPFILE. After QUESTDIR, that word is the
+		// folder.
+		if (readsMapFile && *word == k_MapFileWord)
 		{
-			folder = std::string(*second);
+			if (const auto file = NextWord(line, position); file.has_value())
+			{
+				settings.mapFile = std::string(*file);
+			}
 		}
 	}
-	return folder;
+	return settings;
+}
+
+std::optional<std::string> launch_switches::QuestFolderOf(std::string_view settingsText)
+{
+	return SettingsOf(settingsText, false).questFolder;
+}
+
+std::string launch_switches::GamePath(std::string_view path)
+{
+	std::string result(path);
+	std::ranges::replace(result, '\\', '/');
+	if (result.starts_with("./"))
+	{
+		result.erase(0, 2);
+	}
+	return result;
 }
 
 std::string launch_switches::ChallengePath(std::string_view questFolder)
 {
-	std::string path(questFolder);
-	std::ranges::replace(path, '\\', '/');
-	if (path.starts_with("./"))
-	{
-		path.erase(0, 2);
-	}
-	path += k_ChallengeFile;
-	return path;
+	// The game puts the file name directly after the folder text
+	return GamePath(std::string(questFolder) + std::string(k_ChallengeFile));
 }
