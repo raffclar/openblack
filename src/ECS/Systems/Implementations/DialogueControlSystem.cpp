@@ -47,7 +47,8 @@ bool DialogueControlSystem::IsControlled(uint32_t wideScreenOwner) const
 
 void DialogueControlSystem::Request(uint32_t task, uint32_t wideScreenOwner)
 {
-	if (IsControlled(wideScreenOwner))
+	const bool taken = _rules.barsKeepTheDialogue ? IsControlled(wideScreenOwner) : _owner != 0;
+	if (taken)
 	{
 		return;
 	}
