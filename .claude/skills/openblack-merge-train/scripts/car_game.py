@@ -3,7 +3,7 @@
 usage: car_game.py <train folder> <batch game> <short:branch>...
 
 A car names its game in its line of queue_all.txt ("game=creature-isle") or in its PR body prs/<short>.md (a line
-"Game: creature-isle"). A car with no game is a car of the base game. The batch game is "" for a batch line with no
+"Game: creature-isle", or the label form "Game: Creature Isle (CI)."). A car with no game is a car of the base game. The batch game is "" for a batch line with no
 "game=", which is a batch of the base game. A batch of Creature Isle can also hold cars of the base game.
 
 Prints one line for the batch and then one for each car: name, game id, label, full name, with tabs between them.
@@ -31,14 +31,27 @@ def games_of_car(train, car):
                 named.update(re.findall(r"\bgame=([^\s;,)]+)", line))
     body = train / "prs" / f"{car.split(':', 1)[0]}.md"
     if body.is_file():
-        named.update(re.findall(r"^Game: *([^\s.]+)", body.read_text(encoding="utf-8", errors="replace"), re.M))
+        named.update(re.findall(r"^Game: *(.*?) *$", body.read_text(encoding="utf-8", errors="replace"), re.M))
     return named
+
+
+def id_of_text(config, text):
+    """The game id for the text of a "Game:" line: an id, or the label form "Base game (BW)." that the train writes"""
+    text = text.strip()
+    if text in config["games"]:
+        return text
+    form = re.fullmatch(r"(.+?) *\(([^()]+)\)\.?", text)
+    if form:
+        for name, game in config["games"].items():
+            if (game["name"], game["label"]) == (form.group(1), form.group(2)):
+                return name
+    return obconfig.game_of(config, text.rstrip("."))[0]
 
 
 def car_game(config, train, car):
     """The id of the game of a car"""
     named = games_of_car(train, car)
-    ids = {obconfig.game_of(config, name)[0] for name in named}
+    ids = {id_of_text(config, name) for name in named}
     if len(ids) > 1:
         raise ValueError(f"{car} has two games: {', '.join(sorted(ids))}")
     if not ids and car.split(":", 1)[-1].startswith("ci-"):

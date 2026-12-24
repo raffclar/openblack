@@ -45,7 +45,9 @@ A car belongs to the base game or to Creature Isle (CI). No game means base, so 
   no game is named. For a `ci-` branch that is not of Creature Isle, write `game=base` in its queue line.
 - A batch of Creature Isle can also hold cars of the base game that it needs. Prefer two batches.
 - The PR title of such a batch has `[CI]`, and its body names the game of each lane. Each other batch body says "Game:
-  Base game (BW)." `check_lost.sh` shows `game=creature-isle` after a lost car.
+  Base game (BW)." A lane PR body can name its game in either form: the id (`Game: base`, `Game: creature-isle`) or the
+  label form of the train ("Game: Base game (BW).", "Game: Creature Isle (CI)."). Any other text stops the car with
+  exit 26. `check_lost.sh` shows `game=creature-isle` after a lost car.
 - Before a Creature Isle batch merges, the merge agent makes sure that the PR bodies have the proof that the world hashes
   of the base game did not change. The post-merge checks run on the base game for each batch.
 

@@ -120,6 +120,27 @@ class CarGame(Train):
         (self.train / "prs" / "named.md").write_text("Game: creature-isle\n", encoding="utf-8")
         self.assertIn("two games", self.games("creature-isle", "named:named-lane-1")[0].stderr)
 
+    def test_a_pr_body_can_use_the_label_form(self):
+        body = self.train / "prs" / "label.md"
+        for text, batch, game in (
+            ("Game: Base game (BW).\n", "", ["base", "BW"]),
+            ("Game: Base game (BW)\n", "creature-isle", ["base", "BW"]),
+            ("Game: base.\n", "", ["base", "BW"]),
+            ("Game: Creature Isle (CI).\n", "creature-isle", ["creature-isle", "CI"]),
+        ):
+            body.write_text(text, encoding="utf-8")
+            result, games = self.games(batch, "label:label-1")
+            self.assertEqual((result.returncode, games[1]), (0, game), (text, result.stderr))
+        self.assertEqual(self.games("", "label:label-1")[0].returncode, 26)
+
+    def test_an_unknown_label_form_is_an_error(self):
+        body = self.train / "prs" / "label.md"
+        for text in ("Game: Other game (OG).\n", "Game: Base game (CI).\n", "Game: Base\n"):
+            body.write_text(text, encoding="utf-8")
+            result, _ = self.games("", "label:label-1")
+            self.assertEqual(result.returncode, 26, text)
+            self.assertIn("unknown game", result.stderr)
+
     def test_an_unknown_game_or_a_forgotten_game_is_an_error(self):
         for batch, car, text in (
             ("CI", "old:old-lane-1", "unknown game 'CI'"),
