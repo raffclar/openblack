@@ -380,6 +380,32 @@ TEST_F(LhvmIsle, AKeptReferenceGetsACopyOfTheSlot)
 	EXPECT_EQ(_vm.KeepReference(VMValue(3.0f)).floatVal, 3.0f);
 }
 
+TEST_F(LhvmIsle, TheZeroOfAFloatReleasesTheReferenceThatTheVariableHeld)
+{
+	// The global r holds the handle of the first slot of the table of references. The zero of the float stores a float
+	// 0 into r. The store gives back the reference that r held, as each store of a value does.
+	const std::vector<VMInstruction> code {
+	    Make(Opcode::Cast, VMValue(uint32_t {1}), DataType::Float, VMMode::Zero),
+	    Make(Opcode::Cast, VMValue(uint32_t {2}), DataType::Int, VMMode::Zero),
+	    Make(Opcode::End),
+	};
+	const std::vector<VMScript> scripts {VMScript("Zero", "test.txt", ScriptType::Script, 3, {}, 0, 0, 1)};
+	ASSERT_EQ(_vm.LoadBinary(IsleProgram(
+	              {"r", "i"}, code, scripts, {1},
+	              {VMVar(DataType::Reference, VMValue(-1.0f), "r"), VMVar(DataType::Int, VMValue(int32_t {9}), "i")})),
+	          EXIT_SUCCESS);
+	ASSERT_EQ(_vm.AddReferenceSlot({.taskId = 1, .variable = 4}), 1u);
+	ASSERT_EQ(_vm.AddReferenceSlot({.taskId = 1, .variable = 5}), 2u);
+	Turns(2);
+	EXPECT_EQ(Global("r").type, DataType::Float);
+	EXPECT_EQ(Global("r").value.floatVal, 0.0f);
+	// The release clears the slot after the slot of the handle, as the original Creature Isle does
+	EXPECT_EQ(_vm.GetReferences().slots[0], (VMReference {.taskId = 1, .variable = 4}));
+	EXPECT_EQ(_vm.GetReferences().slots[1], VMReference {});
+	// The zero of another type does nothing
+	EXPECT_EQ(Global("i").value.intVal, 9);
+}
+
 TEST_F(LhvmIsle, TheCopyOfTheStackTakesAValueBelowTheTop)
 {
 	_vm.Pushi(1);
