@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,7 +68,8 @@ TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 	                                                            .startupCommand = true,
 	                                                            .startQuestion = false,
 	                                                            .shownVersion = 100,
-	                                                            .settingsMapFile = true}));
+	                                                            .settingsMapFile = true,
+	                                                            .settingsFilesInOwnFolder = true}));
 }
 
 // Only the base game has the start-of-game question
@@ -88,6 +90,33 @@ TEST(Edition, OnlyCreatureIsleReadsTheMapScriptOfASettingsFile)
 {
 	EXPECT_FALSE(StartFilesOf(Edition::Base).settingsMapFile);
 	EXPECT_TRUE(StartFilesOf(Edition::CreatureIsle).settingsMapFile);
+}
+
+// The original Creature Isle reads the files of a settings file only from its own folder. Its install has neither the
+// challenge file of the base game nor the map script of the base game, so these do not start a game of Creature Isle.
+TEST(Edition, CreatureIsleReadsTheFilesOfASettingsFileOnlyFromItsOwnFolder)
+{
+	EXPECT_FALSE(StartFilesOf(Edition::Base).settingsFilesInOwnFolder);
+	const auto root = std::filesystem::temp_directory_path() / "openblack_test_edition_named_files";
+	std::filesystem::remove_all(root);
+	const auto isle = root / "CreatureIsle";
+	std::filesystem::create_directories(isle / "Scripts" / "CreatureIsles");
+	std::ofstream(isle / "Scripts" / "CreatureIsles" / "IsleMap.txt") << "map";
+	const auto isleFiles = StartFilesOf(Edition::CreatureIsle);
+	const std::optional<std::filesystem::path> folder = isle;
+
+	// A file of the folder of Creature Isle, in another letter case
+	EXPECT_EQ(NamedStartFile("scripts/creatureisles/islemap.txt", isleFiles, folder),
+	          isle / "Scripts" / "CreatureIsles" / "IsleMap.txt");
+	// A file that the folder does not have gets a path that the game does not find, also when the base game has it
+	EXPECT_EQ(NamedStartFile("scripts/quests/Challenge.chl", isleFiles, folder), isle / "scripts/quests/Challenge.chl");
+	EXPECT_FALSE(std::filesystem::exists(NamedStartFile("Scripts/Map.txt", isleFiles, folder)));
+	// The base game finds the file in the usual order of its folders
+	EXPECT_EQ(NamedStartFile("Scripts/Map.txt", StartFilesOf(Edition::Base), std::nullopt), "Scripts/Map.txt");
+	EXPECT_EQ(NamedStartFile("Scripts/Map.txt", StartFilesOf(Edition::Base), folder), "Scripts/Map.txt");
+	// An absolute path stays as it is
+	EXPECT_EQ(NamedStartFile(root / "Map.txt", isleFiles, folder), root / "Map.txt");
+	std::filesystem::remove_all(root);
 }
 
 TEST(Edition, OnlyTheBaseGameHasTheStartQuestion)
