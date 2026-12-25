@@ -264,7 +264,7 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 			if (const auto belief = BeliefOf(registry, *held, creature); belief.has_value() && tables != nullptr)
 			{
 				creature_mind_model::LearnSpread(learnt, TreeKind::ActOn, Desire::Hunger, *belief, 1.0f, tables->dependencies,
-				                                 tables->attributes);
+				                                 tables->attributes, tables->attributeRules.ranges);
 			}
 			creature_mind_model::Think(learnt, "I've learnt to eat what I'm given");
 			// It must eat the thing alive. The feedback for this meal goes to eating that thing alive. The meal is not a
@@ -388,13 +388,13 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 		if (lessons.activity)
 		{
 			creature_mind_model::LearnSpread(learnt, TreeKind::Activity, desire, *context->activityBelief, strength,
-			                                 tables->dependencies, tables->attributes);
+			                                 tables->dependencies, tables->attributes, tables->attributeRules.ranges);
 		}
 		if (lessons.actedOn)
 		{
 			const auto acted = desire == Desire::Poo ? std::clamp(strength, -k_PooUseFeedback, k_PooUseFeedback) : strength;
 			creature_mind_model::LearnSpread(learnt, TreeKind::ActOn, desire, *context->belief, acted, tables->dependencies,
-			                                 tables->attributes);
+			                                 tables->attributes, tables->attributeRules.ranges);
 		}
 		if (context->belief.has_value())
 		{
@@ -474,7 +474,7 @@ void CreatureMindSystem::LearnCreatureTurn(entt::entity creature)
 		for (const auto& lesson : shown.lessons)
 		{
 			creature_mind_model::LearnSpread(learnt, TreeKind::Activity, lesson.desire, *wholeBelief, lesson.change,
-			                                 tables->dependencies, tables->attributes);
+			                                 tables->dependencies, tables->attributes, tables->attributeRules.ranges);
 			creature_mind_model::Think(
 			    learnt, creature_learning::ObjectLessonText(lesson.change, ObjectName(belief),
 			                                                tables->texts.at(static_cast<size_t>(lesson.desire)).trying));
@@ -493,7 +493,7 @@ void CreatureMindSystem::LearnCreatureTurn(entt::entity creature)
 			for (const auto& [desire, amount] : lessons)
 			{
 				creature_mind_model::LearnSpread(learnt, TreeKind::Activity, desire, *belief, amount, tables->dependencies,
-				                                 tables->attributes);
+				                                 tables->attributes, tables->attributeRules.ranges);
 			}
 		}
 	}
@@ -534,7 +534,8 @@ void CreatureMindSystem::RememberAction(entt::entity creature, CreatureMindState
 	}
 	const auto lessons = creature_learning::ThingLessonsFor(*forgotten, entt::to_integral(creature));
 	const auto teach = [&](TreeKind kind, const creature_tree::Belief& belief, float feedback) {
-		creature_mind_model::LearnSpread(learnt, kind, desire, belief, feedback, tables->dependencies, tables->attributes);
+		creature_mind_model::LearnSpread(learnt, kind, desire, belief, feedback, tables->dependencies, tables->attributes,
+		                                 tables->attributeRules.ranges);
 	};
 	if (lessons.activity)
 	{

@@ -578,6 +578,6 @@ void CreatureMindSystem::LearnFromMaster(entt::entity tyke, entt::entity master)
 	{
 		return;
 	}
-	creature_mind_model::TakeLessonsOf(*mind->learnt, *masterMind->learnt, tables->attributes);
+	creature_mind_model::TakeLessonsOf(*mind->learnt, *masterMind->learnt, tables->attributes, tables->attributeRules.ranges);
 	mind->refusedFoodSorts = masterMind->refusedFoodSorts;
 }
