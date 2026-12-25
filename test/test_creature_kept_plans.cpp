@@ -166,3 +166,31 @@ TEST_F(CreatureKeptPlans, AForcedPlanKeepsTheThingThatItUses)
 	EXPECT_EQ(plan->object, entt::to_integral(hut));
 	EXPECT_EQ(plan->instrument, entt::to_integral(rock));
 }
+
+TEST_F(CreatureKeptPlans, AForcedPlanKeepsTheThingThatItIsAbout)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto hut = registry.Create();
+	const auto town = registry.Create();
+	ASSERT_TRUE(_minds.ForcePlan(_creature, {.desire = Desire::ObeyPlayer,
+	                                         .action = k_MimicPlayer,
+	                                         .object = hut,
+	                                         .activityObject = town,
+	                                         .ordered = true,
+	                                         .forced = false}));
+	const auto& plan = Mind().planner.current;
+	ASSERT_TRUE(plan.has_value());
+	EXPECT_EQ(plan->activityObject, entt::to_integral(town));
+	EXPECT_EQ(plan->object, entt::to_integral(hut));
+}
+
+TEST_F(CreatureKeptPlans, AForcedPlanWithNothingThatItIsAboutKeepsNone)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto hut = registry.Create();
+	ASSERT_TRUE(_minds.ForcePlan(
+	    _creature, {.desire = Desire::ObeyPlayer, .action = k_MimicPlayer, .object = hut, .ordered = true, .forced = false}));
+	const auto& plan = Mind().planner.current;
+	ASSERT_TRUE(plan.has_value());
+	EXPECT_FALSE(plan->activityObject.has_value());
+}
