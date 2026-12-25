@@ -144,6 +144,9 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[66].name, "CREATURE_CREATE_RELATIVE_TO_CREATURE");
 	EXPECT_EQ(table[66].rule, Rule::Changed);
 	EXPECT_EQ(table[66].arguments, 7);
+	// A move to a place takes the rules of Creature Isle
+	EXPECT_EQ(table[21].name, "SET_POSITION");
+	EXPECT_EQ(table[21].rule, Rule::Changed);
 	// A script can also set a lantern active
 	EXPECT_EQ(table[248].name, "SET_ACTIVE");
 	EXPECT_EQ(table[248].rule, Rule::Changed);
