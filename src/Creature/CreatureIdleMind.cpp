@@ -2702,6 +2702,12 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			commands.seesToDesire = mind.step + 1 == mind.agenda.size();
 			FinishStep(mind);
 		}
+		// In Creature Isle, a fight with a creature that is much taller or much smaller stops, and the action fails
+		else if (senses.fightTooUnequal)
+		{
+			commands.failFight = true;
+			GiveUpAgenda(mind);
+		}
 		break;
 	case Step::Kind::RaiseTotem:
 	case Step::Kind::LowerTotem:

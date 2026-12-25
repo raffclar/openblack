@@ -43,6 +43,7 @@
 #include "Common/RandomNumberManagerProduction.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureEmoteAgendas.h"
+#include "Creature/CreatureLearning.h"
 #include "Creature/CreatureMeals.h"
 #include "Creature/CreaturePhysiology.h"
 #include "Creature/CreatureSpellCasting.h"
@@ -898,7 +899,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	// In Creature Isle, a walk to a point of a creature that a script controls ignores a search that finds no route and
 	// a start that fails. An eat from a food pile with food in the hand fails. The act on a thing in the hand sets the
-	// mark that the creature fainted.
+	// mark that the creature fainted. A fight step fails while the creature is much taller or much smaller than the
+	// other creature. The meal that a stroke makes the creature eat is a forced plan.
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
@@ -906,7 +908,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_self_fast::RuleOf(mindEdition), creature_spell_casting::FightGestureRuleOf(mindEdition),
 	    creature_mind::StartFireAgendaOf(mindEdition), creature_emote::SleepWalksToClearPlace(mindEdition),
 	    creature_mind::ScriptedWalkIgnoresNoRoute(mindEdition), creature_plan_actions::HeldFoodFailsEatFromPile(mindEdition),
-	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition));
+	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition),
+	    creature_mind::FightSizeLimitsOf(mindEdition), creature_learning::StrokeMealIsForced(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();

@@ -2455,6 +2455,13 @@ TEST(CreatureLearning, TheStrokeTestsReadTheNewestActionOrActionZeroWhenNoneIsRe
 	EXPECT_EQ(creature_learning::NewestActionForStroke(contexts), 12u);
 }
 
+// In Creature Isle, the meal that a stroke makes the creature eat is a forced plan
+TEST(CreatureLearning, InCreatureIsleTheMealOfAStrokeIsAForcedPlan)
+{
+	EXPECT_FALSE(creature_learning::StrokeMealIsForced(edition::Edition::Base));
+	EXPECT_TRUE(creature_learning::StrokeMealIsForced(edition::Edition::CreatureIsle));
+}
+
 TEST(CreatureLearning, AStrokeTeachesToEatAnyCarriedThingPastTheFirstStage)
 {
 	// Food or not, a carried thing is eaten
