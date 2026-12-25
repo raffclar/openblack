@@ -435,6 +435,34 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewNamedPeopleAsNamedRows)
 	EXPECT_EQ(SpecialVillagerRowIn(constants, extras, 68), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsTheOpposingCreaturesOfItsNewSpecies)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The first word of each new row tells the rows apart
+	for (uint32_t row = 17; row < 19; ++row)
+	{
+		PutWord(block, RowOffset(layout, Table::ScriptOpposingCreature, row), 0xD00 + row);
+	}
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	// The table of the file has the 17 species of the base game, and a row for each of the two new species after them
+	ASSERT_EQ(extras->ExtraScriptOpposingCreatureRows().size(), 2);
+	EXPECT_EQ(ScriptOpposingCreatureRowIn(constants, extras, 16), &constants.scriptOpposingCreature.at(16));
+	for (uint32_t row = 17; row < 19; ++row)
+	{
+		const auto* found = ScriptOpposingCreatureRowIn(constants, extras, row);
+		ASSERT_NE(found, nullptr);
+		EXPECT_EQ(found->byGod.at(0), 0xD00 + row);
+	}
+	EXPECT_EQ(ScriptOpposingCreatureRowIn(constants, extras, 19), nullptr);
+	// The base game has no extra rows
+	EXPECT_EQ(ScriptOpposingCreatureRowIn(constants, nullptr, 17), nullptr);
+}
+
 TEST(InfoFileReader, CreatureIsleKeepsItsNewFeatureRowsAsFeatureRows)
 {
 	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);

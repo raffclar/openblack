@@ -145,6 +145,7 @@ std::optional<InfoData> InfoFile::ReadBlock(std::span<const uint8_t> block, cons
 	data.extras->KeepCreatureRows();
 	data.extras->KeepFieldTypeRows();
 	data.extras->KeepSpecialVillagerRows();
+	data.extras->KeepScriptOpposingCreatureRows();
 	if (layout.hasInfoIds)
 	{
 		auto& ids = data.extras->InfoIds();
