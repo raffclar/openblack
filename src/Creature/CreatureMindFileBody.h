@@ -85,7 +85,8 @@ struct Body
 	std::optional<LifeCounts> counts;
 };
 
-/// The species of a row of the game's creature tables, which start with the Giant Ape
+/// The species of a row of the game's creature tables, which start with the Giant Ape. The rows 17 and 18 are the Chicken
+/// and the Crocodile of Creature Isle. The reader of the mind file refuses these rows when the game has no data for them.
 [[nodiscard]] std::optional<CreatureType> SpeciesFromRow(uint32_t row);
 
 /// The alignment that a body takes from a mind file: -1 for a value below -1 or not a number, 1 for a value above 1

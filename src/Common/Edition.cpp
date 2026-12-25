@@ -177,18 +177,19 @@ Start StartOf(Edition asked, const std::optional<std::filesystem::path>& given, 
               bool developerTools)
 {
 	Facts facts {.asked = asked, .developerTools = developerTools};
-	std::optional<std::filesystem::path> folder;
+	const auto folder = IsleFolderOf(given, gamePath);
+	std::error_code error;
+	const auto found = folder.has_value() && std::filesystem::is_directory(*folder, error);
 	if (asked == Edition::CreatureIsle)
 	{
-		folder = IsleFolderOf(given, gamePath);
-		std::error_code error;
-		facts.folderFound = folder.has_value() && std::filesystem::is_directory(*folder, error);
+		facts.folderFound = found;
 		facts.folderHasStory =
 		    facts.folderFound &&
 		    filesystem::FileSystemInterface::FindIgnoringCase(*folder, std::filesystem::path(k_IsleStoryFile)).has_value();
 	}
 	const auto choice = Choose(facts);
-	return {.choice = choice, .folder = choice.edition == Edition::CreatureIsle ? folder : std::nullopt};
+	const auto isle = choice.edition == Edition::CreatureIsle;
+	return {.choice = choice, .folder = isle ? folder : std::nullopt, .speciesFolder = !isle && found ? folder : std::nullopt};
 }
 
 } // namespace openblack::edition

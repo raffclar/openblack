@@ -512,6 +512,33 @@ TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 	EXPECT_EQ(CreatureRowIn(constants, extras, constants.creature.size()), nullptr);
 }
 
+TEST(InfoFileReader, TheBaseGameKeepsTheCreatureRowsOfCreatureIsleAfterItsOwnRows)
+{
+	// The base game reads the info file of Creature Isle and keeps only its rows of the Chicken and the Crocodile
+	const auto& isleLayout = LayoutOf(edition::Edition::CreatureIsle);
+	const auto isle = InfoFile::ReadBlock(PatternBlock(isleLayout.BlockSize()), isleLayout);
+	ASSERT_TRUE(isle.has_value());
+	const auto& baseLayout = LayoutOf(edition::Edition::Base);
+	auto base = InfoFile::ReadBlock(PatternBlock(baseLayout.BlockSize()), baseLayout);
+	ASSERT_TRUE(base.has_value());
+	const auto& constants = *base->constants;
+	auto& extras = *base->extras;
+	const auto rows = isle->extras->ExtraCreatureRows();
+	ASSERT_EQ(rows.size(), 2);
+	extras.AddVisitingCreatureRows(rows);
+
+	const auto* chicken = CreatureRowIn(constants, &extras, constants.creature.size());
+	ASSERT_NE(chicken, nullptr);
+	EXPECT_EQ(chicken, extras.ExtraCreatureRows().data());
+	EXPECT_EQ(std::bit_cast<uint32_t>(chicken->strength), std::bit_cast<uint32_t>(rows.front().strength));
+	EXPECT_EQ(std::bit_cast<uint32_t>(chicken->combustionTemperature),
+	          std::bit_cast<uint32_t>(rows.front().combustionTemperature));
+	EXPECT_NE(CreatureRowIn(constants, &extras, constants.creature.size() + 1), nullptr);
+	EXPECT_EQ(CreatureRowIn(constants, &extras, constants.creature.size() + 2), nullptr);
+	// The count of the rows of the table of the game does not change, so the game has no new species
+	EXPECT_EQ(RowCountOf(constants.creature, &extras, Table::Creature), constants.creature.size());
+}
+
 TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)
 {
 	EXPECT_EQ(LayoutOf(edition::Edition::Base).numbers, nullptr);

@@ -216,6 +216,19 @@ TEST_F(EditionFolders, TheBaseGameHasNoFolderOfItsOwn)
 	EXPECT_FALSE(start.folder.has_value());
 }
 
+TEST_F(EditionFolders, TheBaseGameReadsTheSpeciesOfCreatureIsleFromItsFolder)
+{
+	// The base game reads the Chicken and the Crocodile from the folder of Creature Isle, when the folder is there
+	const auto given = StartOf(Edition::Base, _isle, _base, true);
+	EXPECT_EQ(given.speciesFolder, _isle);
+	const auto sub = StartOf(Edition::Base, std::nullopt, _base, true);
+	ASSERT_TRUE(sub.speciesFolder.has_value());
+	EXPECT_TRUE(std::filesystem::equivalent(*sub.speciesFolder, _isle));
+	EXPECT_FALSE(StartOf(Edition::Base, _root / "not-there", _base, true).speciesFolder.has_value());
+	// Creature Isle reads all its files from its folder, and it has no folder only for the species
+	EXPECT_FALSE(StartOf(Edition::CreatureIsle, std::nullopt, _base, true).speciesFolder.has_value());
+}
+
 TEST_F(EditionFolders, CreatureIsleReadsItsOwnFolderFirstThenTheBaseFolder)
 {
 	openblack::filesystem::DefaultFileSystem files;
@@ -301,6 +314,43 @@ TEST(EditionService, TheServiceGivesTheGameAndItsFolder)
 	const openblack::ecs::systems::EditionSystem isle(Edition::CreatureIsle, std::filesystem::path("isle"));
 	EXPECT_EQ(isle.GetEdition(), Edition::CreatureIsle);
 	EXPECT_EQ(isle.GetFolder(), std::filesystem::path("isle"));
+	EXPECT_FALSE(isle.GetSpeciesFolder().has_value());
+	const openblack::ecs::systems::EditionSystem species(Edition::Base, std::nullopt, std::filesystem::path("isle"));
+	EXPECT_FALSE(species.GetFolder().has_value());
+	EXPECT_EQ(species.GetSpeciesFolder(), std::filesystem::path("isle"));
+}
+
+TEST(EditionMindFiles, TheBaseGameReadsTheSpeciesOfCreatureIsleOnlyWithTheirRows)
+{
+	using openblack::ecs::WithKeptSpeciesRows;
+	const auto base = openblack::ecs::MindLimitsOf(Edition::Base);
+	// Without the files of Creature Isle, the base game keeps 17 rows and refuses the Chicken and the Crocodile
+	EXPECT_EQ(WithKeptSpeciesRows(base, 17).speciesRows, 17U);
+	// With the rows of the Chicken and the Crocodile, it reads these species too
+	EXPECT_EQ(WithKeptSpeciesRows(base, 19).speciesRows, 19U);
+	// The count never goes below the rows of the edition or above the rows of Creature Isle
+	EXPECT_EQ(WithKeptSpeciesRows(base, 0).speciesRows, 17U);
+	EXPECT_EQ(WithKeptSpeciesRows(base, 40).speciesRows, 19U);
+	EXPECT_EQ(WithKeptSpeciesRows(openblack::ecs::MindLimitsOf(Edition::CreatureIsle), 17).speciesRows, 19U);
+	// The other limits do not change
+	EXPECT_EQ(WithKeptSpeciesRows(base, 19).writtenVersion, base.writtenVersion);
+	EXPECT_EQ(WithKeptSpeciesRows(base, 19).takesIsleValues, base.takesIsleValues);
+}
+
+TEST(EditionMindFiles, TheLogTellsWhyTheBaseGameRefusesAChickenOrACrocodile)
+{
+	using openblack::creaturemind::MindResult;
+	using openblack::ecs::IsleSpeciesRefusal;
+	const auto base = openblack::ecs::MindLimitsOf(Edition::Base);
+	EXPECT_TRUE(IsleSpeciesRefusal(17, MindResult::ErrNotAMindFile, base).has_value());
+	EXPECT_TRUE(IsleSpeciesRefusal(18, MindResult::ErrNotAMindFile, base).has_value());
+	// A row past the rows of Creature Isle, or another fault, is not a refusal of these species
+	EXPECT_FALSE(IsleSpeciesRefusal(19, MindResult::ErrNotAMindFile, base).has_value());
+	EXPECT_FALSE(IsleSpeciesRefusal(17, MindResult::ErrUnsupportedVersion, base).has_value());
+	EXPECT_FALSE(IsleSpeciesRefusal(4, MindResult::ErrNotAMindFile, base).has_value());
+	// With the rows of Creature Isle, the game does not refuse these species
+	EXPECT_FALSE(
+	    IsleSpeciesRefusal(17, MindResult::ErrNotAMindFile, openblack::ecs::WithKeptSpeciesRows(base, 19)).has_value());
 }
 
 TEST(EditionMindFiles, EachGameReadsTheMindFilesOfItsOwnVersions)

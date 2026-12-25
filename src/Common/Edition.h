@@ -125,6 +125,9 @@ struct Start
 	Choice choice;
 	/// The folder of Creature Isle, for Creature Isle only. The game reads a file from this folder first.
 	std::optional<std::filesystem::path> folder;
+	/// For the base game only, the folder of Creature Isle when it is on the disk. The base game reads only the data and
+	/// the art of the Chicken and the Crocodile from it, so that it can load a creature that Creature Isle saved.
+	std::optional<std::filesystem::path> speciesFolder;
 };
 
 /// Finds the folder of Creature Isle on the disk, looks for its story, and applies the rules of Choose
