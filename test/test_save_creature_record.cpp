@@ -768,6 +768,20 @@ TEST(SaveSlots, TheLandSlotsHaveAFolderForEachLand)
 	EXPECT_FALSE(IsSlot(21));
 }
 
+TEST(SaveSlots, TheRoomOfCreatureIsleReadsTheFiveAutosavesOfTheLand)
+{
+	const auto folderOf = [](std::string_view name, uint32_t land) {
+		const auto found = RoomFolderOf(name, land, k_IsleSlotRules);
+		return found.has_value() ? found->folder : std::filesystem::path("none");
+	};
+	EXPECT_EQ(folderOf("14", 1), std::filesystem::path("14") / "1");
+	EXPECT_EQ(folderOf("16", 1), std::filesystem::path("16") / "1");
+	EXPECT_EQ(folderOf("18", 5), std::filesystem::path("18") / "5");
+	EXPECT_EQ(folderOf("13", 1), std::filesystem::path("13"));
+	EXPECT_EQ(folderOf("19", 1), std::filesystem::path("19"));
+	EXPECT_EQ(folderOf(".", 1), std::filesystem::path("none"));
+}
+
 TEST(SaveSlots, TheRoomReadsTheAutosavesOfTheLandAndTheLandsBeforeAndAfter)
 {
 	const auto folderOf = [](std::string_view name, uint32_t land) {

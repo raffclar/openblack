@@ -53,6 +53,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/LandReuse.h"
 #include "3D/MapCoords.h"
+#include "Camera/Camera.h"
 #include "Commands/WaitingCommandsFile.h"
 #include "Common/Edition.h"
 #include "Common/GameRandom.h"
@@ -104,6 +105,7 @@
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ProfileFolderSystemInterface.h"
+#include "ECS/Systems/ScriptControlSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VanillaWorldImport.h"
@@ -1393,7 +1395,7 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 	const auto land = LandNumber();
 	const auto root = Locator::profileFolderSystem::value().GetFolder();
 	// The previous land's save is in the folder of the land before, the next land's in the folder of the land after
-	const auto slotFolder = *root / *player / gamesave::LoadSlotFolder(slot, land);
+	const auto slotFolder = *root / *player / gamesave::LoadSlotFolder(slot, land, _slotRules);
 	const auto mindFolder = *root / *player / gamesave::MindFolder(slot, land);
 	// Each load first copies the challenge picture files of the slot, also when the slot has no world file
 	const auto copiedPictures = CopyChallengePicturesFrom(slotFolder);
@@ -1405,7 +1407,7 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 		{
 			// The previous land and the next land load from the folder of another land, so the log gives the folder
 			SPDLOG_LOGGER_WARN(Log(), "Slot {} has no world file in {}", slot,
-			                   player_profiles::PathForLog(gamesave::LoadSlotFolder(slot, land)));
+			                   player_profiles::PathForLog(gamesave::LoadSlotFolder(slot, land, _slotRules)));
 			return false;
 		}
 		// A slot of the game itself: its world file in the game's layout. The reader knows only the saves of the base game.
@@ -2104,7 +2106,7 @@ std::vector<SaveGameSystem::Slot> SaveGameSystem::Slots() const
 	const auto land = LandNumber();
 	for (const auto& name : names)
 	{
-		const auto found = gamesave::RoomFolderOf(name, land);
+		const auto found = gamesave::RoomFolderOf(name, land, _slotRules);
 		if (!found.has_value())
 		{
 			continue;
@@ -2145,7 +2147,7 @@ bool SaveGameSystem::Delete(uint32_t slot)
 	}
 	// The folder of the slot, as the room reads it: the land's folder for an autosave, the previous land's or the next
 	// land's folder for theirs
-	const auto found = gamesave::RoomFolderOf(std::to_string(slot), LandNumber());
+	const auto found = gamesave::RoomFolderOf(std::to_string(slot), LandNumber(), _slotRules);
 	if (!found.has_value())
 	{
 		return false;
@@ -2210,6 +2212,21 @@ bool ScriptCutScene()
 	return director.IsWideScreenOn() && director.GetWideScreenOwner() != 0;
 }
 
+/// The view of the camera belongs to a script: the script's own camera, which also gives the camera of two things and
+/// the cannon camera
+bool CameraHeldByScript()
+{
+	return Locator::scriptControlSystem::has_value() && Locator::camera::has_value() &&
+	       Locator::scriptControlSystem::value().GetScriptCamera(Locator::camera::value()) != nullptr;
+}
+
+/// A fade colour of a script covers the screen: the alpha of the colour is not 0
+bool ScreenFaded()
+{
+	return Locator::cinematicDirectorSystem::has_value() &&
+	       (Locator::cinematicDirectorSystem::value().GetFadeColour() >> 24u) != 0u;
+}
+
 uint32_t TurnNow()
 {
 	return Locator::time::has_value() ? Locator::time::value().GetTurn() : 0u;
@@ -2227,12 +2244,12 @@ bool NetworkGame()
 }
 
 /// The name of a save that the game does by itself into the slot
-std::u16string InstantName(uint32_t slot)
+std::u16string InstantName(uint32_t slot, const gamesave::SlotRules& rules)
 {
-	const auto text = Locator::helpTextSystem::has_value()
-	                      ? Locator::helpTextSystem::value().GetWords(
-	                            Locator::helpTextSystem::value().FromBase(gamesave::k_SlotNameTexts.at(slot)))
-	                      : std::u16string {};
+	const auto text =
+	    Locator::helpTextSystem::has_value()
+	        ? Locator::helpTextSystem::value().GetWords(Locator::helpTextSystem::value().FromBase(rules.nameTexts.at(slot)))
+	        : std::u16string {};
 	return gamesave::InstantSaveName(text, LandNumber());
 }
 
@@ -2250,7 +2267,7 @@ bool SaveGameSystem::InstantSave(uint32_t slot)
 		return false;
 	}
 	// The picture of the slot comes when the renderer gives back the picture of the screen
-	const bool written = SaveSlot(slot, InstantName(slot), false) != nullptr;
+	const bool written = SaveSlot(slot, InstantName(slot, _slotRules), false) != nullptr;
 	AskForPicture({slot});
 	return written;
 }
@@ -2273,7 +2290,7 @@ bool SaveGameSystem::SaveOnExit(bool quitting)
 	if (!quitting)
 	{
 		// Another game starts next. The picture is the screen of the last frame of this game.
-		const bool written = SaveSlot(gamesave::k_ExitSlot, InstantName(gamesave::k_ExitSlot), false) != nullptr;
+		const bool written = SaveSlot(gamesave::k_ExitSlot, InstantName(gamesave::k_ExitSlot, _slotRules), false) != nullptr;
 		AskForPicture({gamesave::k_ExitSlot});
 		return written;
 	}
@@ -2282,7 +2299,7 @@ bool SaveGameSystem::SaveOnExit(bool quitting)
 	    static_cast<size_t>(gamesave::k_ScreenPictureWidth) * gamesave::k_ScreenPictureHeight * gamesave::k_TexelSize, 0);
 	WriteTemporaryPicture(black);
 	// The game closes next: every file is on the disk before it does
-	const auto outcome = SaveSlot(gamesave::k_ExitSlot, InstantName(gamesave::k_ExitSlot), true);
+	const auto outcome = SaveSlot(gamesave::k_ExitSlot, InstantName(gamesave::k_ExitSlot, _slotRules), true);
 	FlushWrites();
 	return outcome != nullptr && outcome->load() != ecs::save_files::SaveWrite::NotOpened;
 }
@@ -2334,6 +2351,8 @@ void SaveGameSystem::EndTurn()
 	    .scriptCutScene = ScriptCutScene(),
 	    .paused = Locator::time::has_value() && Locator::time::value().IsPaused(),
 	    .networkGame = NetworkGame(),
+	    .cameraHeldByScript = _slotRules.viewAndFadeStopAutosave && CameraHeldByScript(),
+	    .screenFaded = _slotRules.viewAndFadeStopAutosave && ScreenFaded(),
 	    .land = LandNumber(),
 	    .turn = TurnNow(),
 	    .lastAutosaveTurn = _lastAutosaveTurn,
@@ -2345,11 +2364,12 @@ void SaveGameSystem::EndTurn()
 	}
 	_lastAutosaveTurn = state.turn;
 	_autosaveTurnToSave = state.turn;
-	// The autosaves of each land go in turn into the three autosave slots
+	// The autosaves of each land go in turn into the autosave slots
 	const auto count =
 	    Locator::playerProfileSystem::has_value() ? Locator::playerProfileSystem::value().TakeLandAutosave(state.land) : 0u;
-	SPDLOG_LOGGER_INFO(Log(), "Autosave at turn {} into slot {}", state.turn, gamesave::AutosaveSlot(count));
-	InstantSave(gamesave::AutosaveSlot(count));
+	const auto slot = gamesave::AutosaveSlot(count, _slotRules);
+	SPDLOG_LOGGER_INFO(Log(), "Autosave at turn {} into slot {}", state.turn, slot);
+	InstantSave(slot);
 	// The profile file keeps the new count after the save, as in the game. The writer writes it after the save's files.
 	if (Locator::playerProfileSystem::has_value())
 	{

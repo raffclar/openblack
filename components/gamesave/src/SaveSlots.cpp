@@ -21,8 +21,12 @@ std::filesystem::path openblack::gamesave::SlotFolder(uint32_t slot, uint32_t la
 	return HasLandFolder(slot) ? folder / std::to_string(land) : folder;
 }
 
-std::filesystem::path openblack::gamesave::LoadSlotFolder(uint32_t slot, uint32_t land)
+std::filesystem::path openblack::gamesave::LoadSlotFolder(uint32_t slot, uint32_t land, const SlotRules& rules)
 {
+	if (!rules.landCrossingSlots)
+	{
+		return SlotFolder(slot, land);
+	}
 	if (slot == k_PreviousLandSlot)
 	{
 		return SlotFolder(slot, land - 1);
@@ -34,8 +38,12 @@ std::filesystem::path openblack::gamesave::LoadSlotFolder(uint32_t slot, uint32_
 	return SlotFolder(slot, land);
 }
 
-std::optional<uint32_t> openblack::gamesave::SaveBeforeRoomLoad(uint32_t slot)
+std::optional<uint32_t> openblack::gamesave::SaveBeforeRoomLoad(uint32_t slot, const SlotRules& rules)
 {
+	if (!rules.landCrossingSlots)
+	{
+		return std::nullopt;
+	}
 	if (slot == k_PreviousLandSlot)
 	{
 		return k_NextLandSlot;
@@ -100,13 +108,21 @@ int32_t openblack::gamesave::LeadingNumber(std::string_view name)
 	return static_cast<int32_t>(negative ? 0u - value : value);
 }
 
-std::optional<RoomFolder> openblack::gamesave::RoomFolderOf(std::string_view name, uint32_t land)
+std::optional<RoomFolder> openblack::gamesave::RoomFolderOf(std::string_view name, uint32_t land, const SlotRules& rules)
 {
 	if (name == "." || name == "..")
 	{
 		return std::nullopt;
 	}
 	RoomFolder found {.folder = std::filesystem::path(name), .fileSlot = LeadingNumber(name)};
+	if (!rules.landCrossingSlots)
+	{
+		if (name == "14" || name == "15" || name == "16" || name == "17" || name == "18")
+		{
+			found.folder /= std::to_string(land);
+		}
+		return found;
+	}
 	if (name == "15" || name == "16" || name == "17")
 	{
 		found.folder /= std::to_string(land);

@@ -658,11 +658,14 @@ void TempleInterior::UpdateSaveGameRoom()
 	case Click::AskLoad:
 		// Before a load of the previous land or the next land, the room saves the land that is open into the other of the
 		// two slots, so that the player can come back to it. The save has the name of that slot.
-		if (const auto before = gamesave::SaveBeforeRoomLoad(question.slot); before.has_value())
+		// Creature Isle has no slots for the previous land and the next land, so its room saves nothing before a load.
+		if (const auto& rules = Locator::saveGameSystem::has_value() ? Locator::saveGameSystem::value().GetSlotRules()
+		                                                             : gamesave::k_BaseSlotRules;
+		    const auto before = gamesave::SaveBeforeRoomLoad(question.slot, rules))
 		{
 			const auto name = Locator::helpTextSystem::has_value()
 			                      ? Locator::helpTextSystem::value().GetWords(
-			                            Locator::helpTextSystem::value().FromBase(gamesave::k_SlotNameTexts.at(*before)))
+			                            Locator::helpTextSystem::value().FromBase(rules.nameTexts.at(*before)))
 			                      : std::u16string {};
 			SaveIntoSlot(*before, name, gamesave::RoomSave::BeforeLoad);
 		}
