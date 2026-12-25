@@ -380,6 +380,42 @@ enum class HitCount : uint8_t
 	}
 	return HitCount::Blows;
 }
+/// The computer attacks a waiting opponent one turn in this many, by its tier
+constexpr std::array<uint32_t, 3> k_AttackChances {16, 8, 1};
+/// In Creature Isle, the computer attacks a waiting opponent more frequently
+constexpr std::array<uint32_t, 3> k_IsleAttackChances {4, 2, 1};
+/// The rules of a fight that are not the same in the two games
+struct FightRules
+{
+	/// The computer attacks a fighter in its stance, or at the end of its cast, one turn in this many, by its tier
+	std::array<uint32_t, 3> attackChances {k_AttackChances};
+	/// Against a blow, the computer first draws one lot in four for a blow of its own. Then it draws for a block.
+	bool strikesBackAtBlows {false};
+	/// The fighter also tests the edge of the arena in three more conditions:
+	/// - its action ends and it goes back to its stance,
+	/// - a move goes into its queue,
+	/// - it does a move that is not a blow.
+	/// Near the edge, it then does not look at its queue and does not move apart from its opponent.
+	bool keepsInArenaMore {false};
+	/// An action that ends after the fight was called off goes to the finish, not to the stance
+	bool calledOffActionFinishes {false};
+
+	bool operator==(const FightRules&) const = default;
+};
+[[nodiscard]] constexpr FightRules FightRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.attackChances = k_IsleAttackChances,
+		        .strikesBackAtBlows = true,
+		        .keepsInArenaMore = true,
+		        .calledOffActionFinishes = true};
+	}
+	return {};
+}
 /// How many of the queued moves a script counts as hits
 [[nodiscard]] uint32_t QueuedHits(std::span<const QueuedMove> moves, HitCount count);
 /// In Creature Isle, whether a fighter has not played what a script asked: it plays a blow, or a move that is not a
@@ -772,7 +808,7 @@ struct Choice
 	Step step {Step::Back};
 };
 /// The computer's move this game turn, given its tier and what the opponent is doing
-[[nodiscard]] Choice ChooseMove(uint32_t tier, Opponent opponent, const Random& random);
+[[nodiscard]] Choice ChooseMove(uint32_t tier, Opponent opponent, const Random& random, const FightRules& rules = {});
 /// While blocking, the computer stops one turn in eight
 [[nodiscard]] bool ComputerEndsBlock(const Random& random);
 
