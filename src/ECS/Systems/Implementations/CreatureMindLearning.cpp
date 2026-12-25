@@ -267,14 +267,15 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 				                                 tables->attributes);
 			}
 			creature_mind_model::Think(learnt, "I've learnt to eat what I'm given");
-			// It must eat the thing alive. The feedback for this meal goes to eating that thing alive. The meal is not a
-			// forced plan, but the lesson that it does again after the meal is a forced plan.
+			// It must eat the thing alive. The feedback for this meal goes to eating that thing alive. In the base game the
+			// meal is not a forced plan, and in Creature Isle it is. The lesson that it does again after the meal is a
+			// forced plan.
 			static_cast<void>(ForcePlan(creature, {.desire = Desire::Hunger,
 			                                       .action = k_EatHeldAction,
 			                                       .object = *held,
 			                                       .agenda = creature_mind::EatHeld(),
 			                                       .activity = creature_mind::Activity::Eat,
-			                                       .forced = false,
+			                                       .forced = _strokeMealForced,
 			                                       .fightBodyEndsAgain = true}));
 			// When the meal is done, it does again what it was stroked for. This replaces a thing that waits.
 			mind.followUp = creature_follow_up::FollowUp::DoLessonAgain;

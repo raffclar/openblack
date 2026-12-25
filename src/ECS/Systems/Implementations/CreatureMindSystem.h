@@ -75,7 +75,8 @@ public:
 	                            bool sleepWalksToClearPlace = true, bool scriptedWalkIgnoresNoRoute = false,
 	                            bool heldFoodFailsEatFromPile = false, bool scriptedWalkIgnoresFailedStart = false,
 	                            bool heldActSetsFaintMark = false,
-	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt)
+	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt,
+	                            bool strokeMealForced = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -91,6 +92,7 @@ public:
 	    , _scriptedWalkIgnoresFailedStart(scriptedWalkIgnoresFailedStart)
 	    , _heldActSetsFaintMark(heldActSetsFaintMark)
 	    , _fightSizeLimits(fightSizeLimits)
+	    , _strokeMealForced(strokeMealForced)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -827,6 +829,8 @@ private:
 	bool _heldActSetsFaintMark;
 	/// The size limits of a fight step (see creature_mind::FightSizeLimitsOf)
 	std::optional<creature_mind::FightSizeLimits> _fightSizeLimits;
+	/// The meal that a stroke makes the creature eat is a forced plan (see creature_learning::StrokeMealIsForced)
+	bool _strokeMealForced;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
