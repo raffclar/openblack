@@ -442,6 +442,7 @@ void GetProperty();
 void SetProperty();
 void GetPosition();
 void SetPosition();
+void SetPositionIsle();
 void GetDistance();
 
 // In CHLApi/ObjectNatives.cpp: objects: their state, properties, places and searches
