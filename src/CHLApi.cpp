@@ -581,6 +581,7 @@ void CHLApi::UseIsleFunctions()
 	        },
 	    .isle = [](uint32_t number) -> std::optional<std::function<void()>> {
 		    // The new and changed functions that openblack does, by their numbers in Creature Isle
+		    constexpr uint32_t k_SetPosition = 21;
 		    constexpr uint32_t k_SetWidescreen = 29;
 		    constexpr uint32_t k_Snapshot = 54;
 		    constexpr uint32_t k_UpdateSnapshot = 231;
@@ -747,6 +748,8 @@ void CHLApi::UseIsleFunctions()
 			    return GetLastObjectWhichHitLand;
 		    case k_ClearHitLandObject:
 			    return ClearHitLandObject;
+		    case k_SetPosition:
+			    return SetPositionIsle;
 		    case k_SetHeadingAndSpeed:
 			    return SetHeadingSpeedAndSpin;
 		    case k_SetDieRollCheck:
