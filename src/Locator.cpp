@@ -1048,7 +1048,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	const auto scriptEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>(
 	    ecs::script_objects::PlacesOf(scriptEdition), ecs::script_objects::ReleaseRestoresNotice(scriptEdition));
-	Locator::buildingDamageSystem::emplace<ecs::systems::BuildingDamageSystem>();
+	// In Creature Isle, a rock does not break an indestructible building
+	Locator::buildingDamageSystem::emplace<ecs::systems::BuildingDamageSystem>(
+	    ecs::building_damage_edition::EditionRulesOf(scriptEdition));
 	Locator::scriptHighlightSystem::emplace<ecs::systems::ScriptHighlightSystem>();
 	// The land loads and plays its turns for the game and for the dedicated server both
 	Locator::landSystem::emplace<LandSystem>();
