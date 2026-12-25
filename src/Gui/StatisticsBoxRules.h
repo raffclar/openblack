@@ -22,6 +22,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
+#include "Common/Edition.h"
 #include "ECS/StatisticsRules.h"
 #include "Enums.h"
 
@@ -77,7 +78,32 @@ struct Row
 	int decimals {0};
 	ShowMost show {ShowMost::NumberToHighest};
 	Display display {Display::AsTicked};
+	/// True for each value that is of the first tyke of the player's creature, in Creature Isle. Empty when no value is.
+	std::vector<bool> tykes;
 };
+
+/// The rows of the creature tab in each game
+struct CreatureTabRules
+{
+	/// Creature Isle adds the people that the creature killed, as a number
+	bool peopleKilled {false};
+	/// After the value of each player whose creature has a tyke, Creature Isle adds the value of the first tyke
+	bool tykes {false};
+
+	bool operator==(const CreatureTabRules&) const = default;
+};
+/// The rows of the creature tab of a game
+[[nodiscard]] constexpr CreatureTabRules CreatureTabRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.peopleKilled = false, .tykes = false};
+	case edition::Edition::CreatureIsle:
+		return {.peopleKilled = true, .tykes = true};
+	}
+	return {};
+}
 
 /// The three graph boxes along the top of the box, left to right
 enum class Graph : uint8_t
@@ -102,11 +128,13 @@ struct Page
 };
 
 /// The tab's rows from the figures. The single figures are drawn in the local player's colour.
-[[nodiscard]] Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local);
+[[nodiscard]] Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local,
+                            const CreatureTabRules& creatureTab = {});
 /// The tab's rows for some of the players only, by their places in the figures, in order: the window of gods of a game
 /// of more than 4 gods (deviation 195). The rows of men and women stay out of the first player's total, and the gods
 /// defeated out of every other player in the game.
-[[nodiscard]] Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local, std::span<const size_t> shown);
+[[nodiscard]] Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local, std::span<const size_t> shown,
+                            const CreatureTabRules& creatureTab = {});
 
 /// A value as the box keeps it: held between minus and plus 10^20 for the rows of decimal figures
 [[nodiscard]] float Held(float value);
@@ -146,6 +174,10 @@ struct BarScale
 
 /// The players' colours, by their place, as some lands give them
 [[nodiscard]] glm::vec4 PlayerColour(PlayerNames player, int32_t landNumber);
+/// The colour of a value of a tyke: each part of the colour of its player goes half way to white, as the game makes it
+[[nodiscard]] glm::vec4 TykeColour(PlayerNames player, int32_t landNumber);
+/// The colour of a value of a row: the colour of its player, or the colour of a tyke
+[[nodiscard]] glm::vec4 ValueColour(const Row& row, size_t index, int32_t landNumber);
 /// The colour of the totals and their heading
 inline constexpr glm::vec4 k_TotalColour {208.0f / 255.0f, 208.0f / 255.0f, 208.0f / 255.0f, 1.0f};
 

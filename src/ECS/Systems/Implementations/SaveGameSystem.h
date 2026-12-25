@@ -51,6 +51,11 @@ namespace openblack::ecs::systems
 class SaveGameSystem final: public SaveGameSystemInterface
 {
 public:
+	/// The edition selects the rules of its slots one time, when the game starts
+	explicit SaveGameSystem(const gamesave::SlotRules& slotRules = gamesave::k_BaseSlotRules)
+	    : _slotRules(slotRules)
+	{
+	}
 	bool Save(uint32_t slot, std::u16string_view name) override;
 	bool Load(uint32_t slot) override;
 	[[nodiscard]] std::vector<uint8_t> WorldState() override;
@@ -70,6 +75,7 @@ public:
 	void DoSentSlotSaves() override;
 	bool SaveOnExit(bool quitting) override;
 	[[nodiscard]] bool HasExitSave() const override;
+	[[nodiscard]] const gamesave::SlotRules& GetSlotRules() const override { return _slotRules; }
 	void EndTurn() override;
 	bool PressQuickSave() override;
 	bool PressQuickLoad() override;
@@ -275,6 +281,7 @@ private:
 	gamesave::AskedSlotSaves _askedSlotSaves;
 	/// The turns of the last autosave, the last quick save and the last load. The turn of the last autosave starts again
 	/// with each land; the other two stay from land to land.
+	gamesave::SlotRules _slotRules;
 	uint32_t _lastAutosaveTurn {0};
 	uint32_t _lastQuickSaveTurn {0};
 	uint32_t _lastLoadTurn {0};

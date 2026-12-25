@@ -33,9 +33,12 @@ constexpr std::string_view k_Convert = "CONVERT";
 constexpr std::string_view k_Version = "VERSION";
 constexpr std::string_view k_NoLoadMusic = "NOLOADMUSIC";
 constexpr std::string_view k_Settings = "SETTINGS:";
+/// Only Creature Isle reads this switch. It is the last switch that its scan examines.
+constexpr std::string_view k_Joypad = "JOYPAD";
 
 constexpr std::array k_Names {k_NewGame,         k_Multiplayer, k_Land,    k_Skirmish, k_PreIntroVideo, k_ForceInternetCheck,
-                              k_NoInternetCheck, k_Editor,      k_Convert, k_Version,  k_NoLoadMusic,   k_Settings};
+                              k_NoInternetCheck, k_Editor,      k_Convert, k_Version,  k_NoLoadMusic,   k_Settings,
+                              k_Joypad};
 
 constexpr std::string_view k_QuestFolderWord = "QUESTDIR";
 constexpr std::string_view k_MapFileWord = "MAPFILE";
@@ -119,6 +122,7 @@ Switches launch_switches::Scan(std::string_view commandLine)
 			const auto file = name.substr(0, name.find(' '));
 			switches.settingsFile = file.empty() ? std::nullopt : std::optional<std::string>(std::string(file));
 		}
+		switches.joypad = switches.joypad || StartsWithName(rest, k_Joypad);
 		// The character directly after the "-" or "/" is not examined as the start of a switch
 		index += 2;
 	}

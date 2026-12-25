@@ -43,6 +43,7 @@
 #include "Common/RandomNumberManagerProduction.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureEmoteAgendas.h"
+#include "Creature/CreatureLearning.h"
 #include "Creature/CreatureMeals.h"
 #include "Creature/CreaturePhysiology.h"
 #include "Creature/CreatureSpellCasting.h"
@@ -414,6 +415,19 @@ namespace openblack
 {
 namespace
 {
+
+/// The rules of the save slots of the edition
+gamesave::SlotRules SlotRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return gamesave::k_BaseSlotRules;
+	case edition::Edition::CreatureIsle:
+		return gamesave::k_IsleSlotRules;
+	}
+	return gamesave::k_BaseSlotRules;
+}
 
 /// The profile record of the player, which goes to the lobby with a new clan creature. Empty without a profile. The name
 /// of the lobby account and the name of the computer's account do not go in it.
@@ -898,7 +912,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	// In Creature Isle, a walk to a point of a creature that a script controls ignores a search that finds no route and
 	// a start that fails. An eat from a food pile with food in the hand fails. The act on a thing in the hand sets the
-	// mark that the creature fainted.
+	// mark that the creature fainted. A fight step fails while the creature is much taller or much smaller than the
+	// other creature. The meal that a stroke makes the creature eat is a forced plan.
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
@@ -906,7 +921,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_self_fast::RuleOf(mindEdition), creature_spell_casting::FightGestureRuleOf(mindEdition),
 	    creature_mind::StartFireAgendaOf(mindEdition), creature_emote::SleepWalksToClearPlace(mindEdition),
 	    creature_mind::ScriptedWalkIgnoresNoRoute(mindEdition), creature_plan_actions::HeldFoodFailsEatFromPile(mindEdition),
-	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition));
+	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition),
+	    creature_mind::FightSizeLimitsOf(mindEdition), creature_learning::StrokeMealIsForced(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
@@ -1011,7 +1027,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 #endif
 	Locator::creatureCarryOverSystem::emplace<CreatureCarryOverSystem>(
 	    profiles.creatureMinds, []() { return Locator::playerProfileSystem::value().CreatureFile(); }, std::move(mindWritten));
-	Locator::saveGameSystem::emplace<SaveGameSystem>();
+	// Each game has its own autosave slots, and only the base game has the slots of the previous land and the next land
+	Locator::saveGameSystem::emplace<SaveGameSystem>(
+	    SlotRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// The creature's web page and its pictures go to the folder of the profile picked now
 	Locator::creatureWebPageSystem::emplace<CreatureWebPageSystem>([]() -> std::optional<std::u16string> {
 		if (!Locator::playerProfileSystem::has_value())

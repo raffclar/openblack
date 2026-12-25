@@ -35,10 +35,11 @@ constexpr float k_Held = 1e20f;
 class PageMaker
 {
 public:
-	PageMaker(const BoxFigures& figures, std::span<const size_t> shown, PlayerNames local, Page& page)
+	PageMaker(const BoxFigures& figures, std::span<const size_t> shown, PlayerNames local, bool tykes, Page& page)
 	    : _figures(figures)
 	    , _shown(shown)
 	    , _local(local)
+	    , _tykes(tykes)
 	    , _page(page)
 	{
 	}
@@ -64,6 +65,39 @@ public:
 		{
 			row.values.push_back(Held(value(player)));
 			row.players.push_back(player.player);
+		}
+		Add(std::move(row));
+	}
+	/// A figure of each player's, whole numbers. With tykes on, the figure of the first tyke follows the figure of each
+	/// player whose creature has a tyke.
+	void PlayersAndTykes(std::string_view label, const std::function<uint32_t(const PlayerFigures&)>& value,
+	                     const std::function<uint32_t(const statistics::TykeFigures&)>& tykeValue, float most, ShowMost show,
+	                     Display display)
+	{
+		Row row = Start(label, most, 0, show, display);
+		for (const PlayerFigures& player : ShownPlayers())
+		{
+			Push(row, player.player, static_cast<float>(value(player)), false);
+			if (_tykes && player.tyke.has_value())
+			{
+				Push(row, player.player, static_cast<float>(tykeValue(*player.tyke)), true);
+			}
+		}
+		Add(std::move(row));
+	}
+	/// A figure of each player's with decimals, and of the first tyke of each in the same way
+	void PlayersAndTykes(std::string_view label, const std::function<float(const PlayerFigures&)>& value,
+	                     const std::function<float(const statistics::TykeFigures&)>& tykeValue, int decimals, float most,
+	                     ShowMost show, Display display)
+	{
+		Row row = Start(label, most, decimals, show, display);
+		for (const PlayerFigures& player : ShownPlayers())
+		{
+			Push(row, player.player, Held(value(player)), false);
+			if (_tykes && player.tyke.has_value())
+			{
+				Push(row, player.player, Held(tykeValue(*player.tyke)), true);
+			}
 		}
 		Add(std::move(row));
 	}
@@ -113,6 +147,21 @@ private:
 		return players;
 	}
 
+	/// Adds a value. The marks of the tykes start at the first value of a tyke.
+	static void Push(Row& row, PlayerNames player, float value, bool tyke)
+	{
+		if (tyke && row.tykes.empty())
+		{
+			row.tykes.resize(row.values.size(), false);
+		}
+		row.values.push_back(value);
+		row.players.push_back(player);
+		if (!row.tykes.empty())
+		{
+			row.tykes.push_back(tyke);
+		}
+	}
+
 	static Row Start(std::string_view label, float most, int decimals, ShowMost show, Display display)
 	{
 		return {.label = std::string(label), .most = most, .decimals = decimals, .show = show, .display = display};
@@ -131,6 +180,7 @@ private:
 	const BoxFigures& _figures;
 	std::span<const size_t> _shown;
 	PlayerNames _local;
+	bool _tykes;
 	Page& _page;
 };
 
@@ -165,34 +215,52 @@ void PlayerPage(PageMaker& make, const BoxFigures& figures)
 	    "HELP_TEXT_PAUSE_STATS_120", [](P p) { return p.buildingsDestroyed; }, 0.0f, k_Highest, k_Ticked);
 }
 
-void CreaturePage(PageMaker& make)
+void CreaturePage(PageMaker& make, const CreatureTabRules& rules)
 {
 	using P = const PlayerFigures&;
+	using T = const statistics::TykeFigures&;
 	constexpr auto k_Highest = ShowMost::NumberToHighest;
 	constexpr auto k_Ticked = Display::AsTicked;
 	constexpr float k_Hundred = 100.0f;
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_48", [](P p) { return p.creatureDamage; }, 2, k_Hundred, ShowMost::Percent, k_Ticked);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_68", [](P p) { return p.creatureHunger; }, 2, k_Hundred, ShowMost::Percent, k_Ticked);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_137", [](P p) { return p.creatureTiredness; }, 2, k_Hundred, ShowMost::Percent, k_Ticked);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_158", [](P p) { return p.creatureAge; }, 0.0f, k_Highest, k_Ticked);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_159", [](P p) { return p.creatureAlignment; }, 2, 1.0f, ShowMost::Number, k_Ticked);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_161", [](P p) { return p.creature.animalsKilled; }, 0.0f, k_Highest, k_Ticked);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_163", [](P p) { return p.creature.battlesFought; }, 0.0f, k_Highest, k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_48", [](P p) { return p.creatureDamage; }, [](T t) { return t.damage; }, 2, k_Hundred,
+	    ShowMost::Percent, k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_68", [](P p) { return p.creatureHunger; }, [](T t) { return t.hunger; }, 2, k_Hundred,
+	    ShowMost::Percent, k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_137", [](P p) { return p.creatureTiredness; }, [](T t) { return t.tiredness; }, 2, k_Hundred,
+	    ShowMost::Percent, k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_158", [](P p) { return p.creatureAge; }, [](T t) { return t.age; }, 0.0f, k_Highest,
+	    k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_159", [](P p) { return p.creatureAlignment; }, [](T t) { return t.alignment; }, 2, 1.0f,
+	    ShowMost::Number, k_Ticked);
+	// Creature Isle shows the people that the creature killed, as a number only
+	if (rules.peopleKilled)
+	{
+		make.PlayersAndTykes(
+		    "HELP_TEXT_DIALOG_ADDITION_160", [](P p) { return p.creature.peopleKilled; },
+		    [](T t) { return t.creature.peopleKilled; }, 0.0f, k_Highest, Display::Number);
+	}
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_161", [](P p) { return p.creature.animalsKilled; },
+	    [](T t) { return t.creature.animalsKilled; }, 0.0f, k_Highest, k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_163", [](P p) { return p.creature.battlesFought; },
+	    [](T t) { return t.creature.battlesFought; }, 0.0f, k_Highest, k_Ticked);
 	make.Copy(Graph::Middle);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_164", [](P p) { return p.creature.battlesWon; }, 0.0f, k_Highest, k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_164", [](P p) { return p.creature.battlesWon; }, [](T t) { return t.creature.battlesWon; },
+	    0.0f, k_Highest, k_Ticked);
 	make.Copy(Graph::Left);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_165", [](P p) { return p.creature.poos; }, 0.0f, k_Highest, k_Ticked);
-	make.Players(
-	    "HELP_TEXT_DIALOG_ADDITION_166", [](P p) { return p.creature.mushroomsEaten; }, 0.0f, k_Highest, k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_165", [](P p) { return p.creature.poos; }, [](T t) { return t.creature.poos; }, 0.0f,
+	    k_Highest, k_Ticked);
+	make.PlayersAndTykes(
+	    "HELP_TEXT_DIALOG_ADDITION_166", [](P p) { return p.creature.mushroomsEaten; },
+	    [](T t) { return t.creature.mushroomsEaten; }, 0.0f, k_Highest, k_Ticked);
 }
 
 void TownPage(PageMaker& make)
@@ -338,17 +406,18 @@ void TechPage(PageMaker& make, const statistics::TechFigures& tech)
 
 } // namespace
 
-Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local)
+Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local, const CreatureTabRules& creatureTab)
 {
 	std::vector<size_t> every(figures.players.size());
 	std::iota(every.begin(), every.end(), size_t {0});
-	return MakePage(tab, figures, local, every);
+	return MakePage(tab, figures, local, every, creatureTab);
 }
 
-Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local, std::span<const size_t> shown)
+Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local, std::span<const size_t> shown,
+              const CreatureTabRules& creatureTab)
 {
 	Page page;
-	PageMaker make(figures, shown, local, page);
+	PageMaker make(figures, shown, local, tab == Tab::Creature && creatureTab.tykes, page);
 	switch (tab)
 	{
 	case Tab::Player:
@@ -357,7 +426,7 @@ Page MakePage(Tab tab, const statistics::BoxFigures& figures, PlayerNames local,
 		page.lineGraphsShown = true;
 		break;
 	case Tab::Creature:
-		CreaturePage(make);
+		CreaturePage(make, creatureTab);
 		page.graphShown = {false, false, true};
 		page.creaturesShown = true;
 		// The right box stays empty until a row is picked, though the battles won stays picked in the list
@@ -542,6 +611,25 @@ glm::vec4 PlayerColour(PlayerNames player, int32_t landNumber)
 	constexpr float k_Channel = 255.0f;
 	return {static_cast<float>((colour >> 16u) & 0xFFu) / k_Channel, static_cast<float>((colour >> 8u) & 0xFFu) / k_Channel,
 	        static_cast<float>(colour & 0xFFu) / k_Channel, 1.0f};
+}
+
+glm::vec4 TykeColour(PlayerNames player, int32_t landNumber)
+{
+	const auto colour = player_colour::OnLand(player, landNumber);
+	constexpr uint32_t k_Full = 0xFFu;
+	constexpr float k_Channel = 255.0f;
+	const auto part = [colour](uint32_t shift) {
+		const uint32_t channel = (colour >> shift) & k_Full;
+		return static_cast<float>(((k_Full - channel) >> 1u) + channel) / k_Channel;
+	};
+	return {part(16u), part(8u), part(0u), 1.0f};
+}
+
+glm::vec4 ValueColour(const Row& row, size_t index, int32_t landNumber)
+{
+	const auto player = index < row.players.size() ? row.players[index] : PlayerNames::PLAYER_ONE;
+	const bool tyke = index < row.tykes.size() && row.tykes[index];
+	return tyke ? TykeColour(player, landNumber) : PlayerColour(player, landNumber);
 }
 
 std::vector<std::pair<glm::ivec2, glm::ivec2>> CreatureBoxes(size_t players)

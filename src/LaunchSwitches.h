@@ -45,6 +45,9 @@ struct Switches
 	bool noLoadMusic {false};
 	/// The settings file to read
 	std::optional<std::string> settingsFile;
+	/// In Creature Isle, this switch turns on the control by a joypad. The base game does not know the switch and
+	/// ignores it. openblack has no control by a joypad.
+	bool joypad {false};
 };
 
 /// The switches in the text of a command line. The text includes the path of the program, thus a "-" or a "/" in the path

@@ -91,6 +91,15 @@ TEST(LaunchSwitches, TheSwitchesThatNothingUsesAreRead)
 	EXPECT_TRUE(switches.convert);
 }
 
+TEST(LaunchSwitches, TheJoypadSwitchOfCreatureIsleIsRead)
+{
+	EXPECT_TRUE(Scan("game -JOYPAD").joypad);
+	EXPECT_TRUE(Scan("game /joypad").joypad);
+	EXPECT_FALSE(Scan("game -NEWGAME").joypad);
+	// The switch is taken out of the command line, so the options of openblack do not see it
+	EXPECT_TRUE(IsSwitchArgument("-JOYPAD"));
+}
+
 TEST(LaunchSwitches, OpenblacksOwnOptionsAreNotSwitches)
 {
 	EXPECT_TRUE(IsSwitchArgument("-NEWGAME"));

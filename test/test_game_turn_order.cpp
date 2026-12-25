@@ -427,6 +427,17 @@ TEST(GameTurnOrder, TheCreaturesTurnIsPartOfTheTurnOfTheLiving)
 	EXPECT_EQ(creatures.Steps().back(), Step::CreatureAlignment);
 }
 
+TEST(GameTurnOrder, AStepCanEndTheTurnOfACreature)
+{
+	// In Creature Isle, a tyke that goes to a teleport stone in its leash step does no more of its turn
+	TurnRecorder creatures;
+	PlayCreaturesTurn([&creatures](Step step) { creatures(step); }, [](Step step) { return step == Step::Leashes; });
+	EXPECT_EQ(creatures.Steps(), (std::vector<Step> {Step::CreaturePens, Step::CreatureBreath, Step::Leashes}));
+	TurnRecorder whole;
+	PlayCreaturesTurn([&whole](Step step) { whole(step); }, [](Step /*step*/) { return false; });
+	EXPECT_EQ(whole.Steps().size(), k_CreaturesTurn.size());
+}
+
 // The body's actions play on in the creature's own turn before its pose, as its sway and its fight moves do, and its
 // hands take hold of and let go of things after the pose
 TEST(GameTurnOrder, TheBodysActionsPlayInTheTurnAroundThePose)

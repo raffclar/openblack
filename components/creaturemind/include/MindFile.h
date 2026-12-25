@@ -67,16 +67,20 @@ struct MindLimits
 	uint32_t writtenVersion {k_CurrentVersion};
 	/// The base game gives the creature the fight health of the file. Creature Isle reads the value and does not use it.
 	bool takesFightHealth {true};
+	/// Creature Isle gives the creature the values of the fields of the later versions. The base game keeps them only in
+	/// the file.
+	bool takesIsleValues {false};
 };
-/// The base game reads files up to version 50, so that a player can bring a creature from Creature Isle (deviation 329).
-/// It refuses the two species of Creature Isle, and it writes version 33. Creature Isle reads files up to version 50 with
-/// 19 species rows, and it writes version 50.
+/// The base game reads files up to version 50, so that a player can bring a creature from Creature Isle, and it writes
+/// version 50, so that the original Creature Isle reads its creatures (deviation 329). It refuses the two species of
+/// Creature Isle. Creature Isle reads files up to version 50 with 19 species rows, and it writes version 50.
 constexpr MindLimits k_BaseLimits {
-    .newestVersion = k_IsleVersion, .speciesRows = k_SpeciesRows, .writtenVersion = k_CurrentVersion};
+    .newestVersion = k_IsleVersion, .speciesRows = k_SpeciesRows, .writtenVersion = k_IsleVersion};
 constexpr MindLimits k_IsleLimits {.newestVersion = k_IsleVersion,
                                    .speciesRows = k_IsleSpeciesRows,
                                    .writtenVersion = k_IsleVersion,
-                                   .takesFightHealth = false};
+                                   .takesFightHealth = false,
+                                   .takesIsleValues = true};
 
 /// The game's light encryption of the names in the header: each byte has the next number of the C library's random
 /// sequence, seeded afresh for every name, added to it
