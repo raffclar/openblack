@@ -483,7 +483,19 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 		}
 	}
 	const auto action = creature_mind_tables::FindAction(*tables, plan.action);
-	const auto object = plan.object.has_value() ? std::optional(entt::to_integral(*plan.object)) : std::nullopt;
+	// The plan keeps the thing that it acts on and the thing that it uses. A plan for an action that uses a thing is not
+	// valid without that thing, and a script then sees it as played at once.
+	const auto toNumber = [](std::optional<entt::entity> thing) {
+		return thing.has_value() ? std::optional(entt::to_integral(*thing)) : std::nullopt;
+	};
+	const auto object = toNumber(plan.object);
+	const auto planOf = [&](uint32_t actionIndex) {
+		return creature_planner::Plan {.desire = plan.desire,
+		                               .action = actionIndex,
+		                               .object = object,
+		                               .priority = plan.priority.value_or(std::numeric_limits<float>::max()),
+		                               .instrument = toNumber(plan.instrument)};
+	};
 	if (!agenda.has_value() || agenda->empty())
 	{
 		// The action makes no steps. The creature stops what it does and keeps the plan with no agenda.
@@ -491,12 +503,7 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 		{
 			return false;
 		}
-		KeepForcedPlanWithNoSteps(creature,
-		                          {.desire = plan.desire,
-		                           .action = *action,
-		                           .object = object,
-		                           .priority = plan.priority.value_or(std::numeric_limits<float>::max())},
-		                          plan.forced);
+		KeepForcedPlanWithNoSteps(creature, planOf(*action), plan.forced);
 		if (failsWithNoSteps)
 		{
 			FailPlanWithNoSteps(creature);
@@ -553,10 +560,7 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 		                    entt::to_integral(creature), plan.action);
 		return true;
 	}
-	mind->planner.current = creature_planner::Plan {.desire = plan.desire,
-	                                                .action = *action,
-	                                                .object = object,
-	                                                .priority = plan.priority.value_or(std::numeric_limits<float>::max())};
+	mind->planner.current = planOf(*action);
 	mind->planActive = true;
 	mind->planForced = plan.forced;
 	mind->planSerial = mind->idle.serial;
