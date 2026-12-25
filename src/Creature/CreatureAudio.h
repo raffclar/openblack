@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 #include "Sound/AnimEffectKeys.h"
 
@@ -174,6 +175,28 @@ constexpr std::array<std::string_view, 11> k_SpeciesVoiceBanks = {
 /// Whether a sound bank file is the voice bank of a species, in any case
 [[nodiscard]] bool IsSpeciesVoiceBank(std::string_view file);
 
+/// The rules of the creature voices that are not the same in each game
+struct EditionRules
+{
+	/// In Creature Isle, the script switch acts only while a script holds the wide screen. Then a voice comes only from
+	/// a creature that a script controls, and only while the switch is on. Out of a cut scene, every voice is heard. In
+	/// the base game, the switch off stops the voices of the creatures of other players at all times.
+	bool cutSceneHearsOnlyScriptCreatures {false};
+};
+
+/// The rules of each game
+[[nodiscard]] constexpr EditionRules EditionRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.cutSceneHearsOnlyScriptCreatures = true};
+	}
+	return {};
+}
+
 /// Whether an event's sound is asked for: none while muted; a voice only from the local player's creature unless a
 /// script lets every creature be heard. The sample then has its own say, as every sound effect does (see
 /// audio::SoundEffectHeard): no creature sample is heard inside the temple or with the game's sound effects off, but
@@ -183,6 +206,12 @@ struct Gate
 	bool muted;
 	bool localPlayersCreature;
 	bool otherVoicesEnabled;
+	/// The rules of the game
+	EditionRules rules {};
+	/// A script holds the wide screen
+	bool scriptCutScene {false};
+	/// A script controls the creature
+	bool scriptControlled {false};
 };
 [[nodiscard]] bool IsHeard(EventKind kind, const Gate& gate);
 

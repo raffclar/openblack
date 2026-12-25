@@ -909,7 +909,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
-	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
+	// In Creature Isle, in a cut scene only the creatures that a script controls are heard
+	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>(creature_audio::EditionRulesOf(mindEdition));
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
 	// In Creature Isle, a kick needs the thing low and a toy ball near, and the creature knows a toy ball by its kind
 	Locator::creatureObjectActionSystem::emplace<CreatureObjectActionSystem>(
