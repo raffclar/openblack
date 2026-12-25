@@ -11,6 +11,7 @@
 
 #include <memory>
 
+#include "ECS/AbodeDamageEditionRules.h"
 #include "ECS/BuildingDamageWorld.h"
 #include "ECS/Systems/BuildingDamageSystemInterface.h"
 
@@ -24,10 +25,11 @@ namespace openblack::ecs::systems
 class BuildingDamageSystem final: public BuildingDamageSystemInterface
 {
 public:
-	/// Breaks buildings in the game's own world
-	BuildingDamageSystem();
-	/// Breaks buildings in the world given
-	explicit BuildingDamageSystem(std::unique_ptr<building_world::World> world);
+	/// Breaks buildings in the game's own world, by the rules of a game
+	explicit BuildingDamageSystem(building_damage_edition::EditionRules rules = {});
+	/// Breaks buildings in the world given, by the rules of a game
+	explicit BuildingDamageSystem(std::unique_ptr<building_world::World> world,
+	                              building_damage_edition::EditionRules rules = {});
 	~BuildingDamageSystem() override;
 
 	void ReactToImpact(DynamicsSystemInterface& dynamics, PhysicsEntry& entry, const ImpactInfo& impact) override;
@@ -54,6 +56,7 @@ private:
 	          bool passedOn);
 
 	std::unique_ptr<building_world::World> _world;
+	building_damage_edition::EditionRules _rules;
 };
 
 } // namespace openblack::ecs::systems

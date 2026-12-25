@@ -275,6 +275,46 @@ TEST(CreatureAudio, Gate)
 	EXPECT_FALSE(IsHeard(EventKind::HairGroup, open));
 }
 
+TEST(CreatureAudio, InCreatureIsleACutSceneHearsOnlyTheVoicesOfTheCreaturesThatAScriptControls)
+{
+	const Gate open {
+	    .muted = false,
+	    .localPlayersCreature = false,
+	    .otherVoicesEnabled = false,
+	    .rules = EditionRulesOf(edition::Edition::CreatureIsle),
+	};
+	// Out of a cut scene, every creature is heard, also with the switch off
+	EXPECT_TRUE(IsHeard(EventKind::Voice, open));
+	auto gate = open;
+	gate.scriptCutScene = true;
+	gate.localPlayersCreature = true;
+	gate.otherVoicesEnabled = true;
+	// In a cut scene, the creature of the player is not heard if no script controls it
+	EXPECT_FALSE(IsHeard(EventKind::Voice, gate));
+	gate.scriptControlled = true;
+	EXPECT_TRUE(IsHeard(EventKind::Voice, gate));
+	// The switch off stops the voice of a creature that a script controls
+	gate.otherVoicesEnabled = false;
+	EXPECT_FALSE(IsHeard(EventKind::Voice, gate));
+	// A step is heard as before
+	EXPECT_TRUE(IsHeard(EventKind::Generic, gate));
+}
+
+TEST(CreatureAudio, InTheBaseGameACutSceneDoesNotChangeTheVoices)
+{
+	Gate gate {
+	    .muted = false,
+	    .localPlayersCreature = true,
+	    .otherVoicesEnabled = false,
+	    .rules = EditionRulesOf(edition::Edition::Base),
+	    .scriptCutScene = true,
+	};
+	EXPECT_TRUE(IsHeard(EventKind::Voice, gate));
+	gate.localPlayersCreature = false;
+	gate.scriptControlled = true;
+	EXPECT_FALSE(IsHeard(EventKind::Voice, gate));
+}
+
 TEST(CreatureAudio, SamplesHaveTheirSayAsEverySoundEffect)
 {
 	// Every sample of the creature banks has user parameter 0: heard in a cut scene and in fight controls, but not
