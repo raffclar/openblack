@@ -107,7 +107,8 @@ std::unique_ptr<ProviderInterface> SavesProvider()
 		}
 		const auto number = static_cast<uint32_t>(*slot);
 		// Find the folder before the load, because a load can open another land
-		const auto folder = gamesave::LoadSlotFolder(number, OpenLand()).generic_string();
+		const auto folder =
+		    gamesave::LoadSlotFolder(number, OpenLand(), Locator::saveGameSystem::value().GetSlotRules()).generic_string();
 		const bool loaded = Locator::saveGameSystem::value().Load(number);
 		return QueryResult::Value({{"loaded", loaded}, {"slot", number}, {"folder", folder}});
 	});

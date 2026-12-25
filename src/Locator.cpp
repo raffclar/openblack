@@ -416,6 +416,19 @@ namespace openblack
 namespace
 {
 
+/// The rules of the save slots of the edition
+gamesave::SlotRules SlotRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return gamesave::k_BaseSlotRules;
+	case edition::Edition::CreatureIsle:
+		return gamesave::k_IsleSlotRules;
+	}
+	return gamesave::k_BaseSlotRules;
+}
+
 /// The profile record of the player, which goes to the lobby with a new clan creature. Empty without a profile. The name
 /// of the lobby account and the name of the computer's account do not go in it.
 std::vector<uint8_t> ProfileRecordOfPlayer()
@@ -1014,7 +1027,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 #endif
 	Locator::creatureCarryOverSystem::emplace<CreatureCarryOverSystem>(
 	    profiles.creatureMinds, []() { return Locator::playerProfileSystem::value().CreatureFile(); }, std::move(mindWritten));
-	Locator::saveGameSystem::emplace<SaveGameSystem>();
+	// Each game has its own autosave slots, and only the base game has the slots of the previous land and the next land
+	Locator::saveGameSystem::emplace<SaveGameSystem>(
+	    SlotRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// The creature's web page and its pictures go to the folder of the profile picked now
 	Locator::creatureWebPageSystem::emplace<CreatureWebPageSystem>([]() -> std::optional<std::u16string> {
 		if (!Locator::playerProfileSystem::has_value())

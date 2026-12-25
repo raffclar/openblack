@@ -575,7 +575,7 @@ void CreatureMindSystem::ApplyLoaded(entt::entity creature, CreatureMindState& m
 		}
 	}
 	// Only Creature Isle uses the values of the later versions. The base game keeps them in the file that it loaded.
-	if (ecs::CreatureMindLimits().writtenVersion >= creaturemind::k_IsleVersion)
+	if (ecs::CreatureMindLimits().takesIsleValues)
 	{
 		TakeIsleValues(registry, creature, file);
 	}
@@ -783,7 +783,7 @@ std::optional<creaturemind::MindFileData> CreatureMindSystem::SaveMind(entt::ent
 		}
 	}
 	creature_mind_model::SetSavedBy(file, ownerFile, profile);
-	// Creature Isle writes version 50, which also keeps the new values of the creature
+	// Both games write version 50, which also keeps the new values of the creature (deviation 329)
 	if (ecs::CreatureMindLimits().writtenVersion >= creaturemind::k_IsleVersion)
 	{
 		creature_mind_model::ToIsleFile(file, IsleValuesOf(registry, creature));
