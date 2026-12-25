@@ -225,7 +225,11 @@ bool CreatureFightSystem::QueueMove(entt::entity creature, const fight::Move& mo
 		    },
 		    index);
 	}
-	if (fighting->stage == CreatureFighting::Stage::Duel)
+	// In Creature Isle, a fighter with no opponent, or near the edge of the arena, does not look at its queue now
+	const bool duel = fighting->stage == CreatureFighting::Stage::Duel;
+	const bool waits =
+	    duel && _rules.keepsInArenaMore && (!registry.Valid(fighting->opponent) || StepsBackIntoArena(creature, *fighting));
+	if (duel && !waits)
 	{
 		CheckQueue(creature);
 	}
@@ -713,13 +717,18 @@ std::optional<CreatureFightSystem::ActionStep> CreatureFightSystem::StepAnimatio
 	// root move. The reel goes back to the block. The action goes back to its stance, also when the fight is called off
 	// (it finishes from its stance in the next turn). The next move that the player put in the queue starts at once and
 	// moves on in this turn. The computer chooses its next move in its stance.
+	// In Creature Isle, an action that ends after the fight was called off goes to the finish at once. Back in its
+	// stance, a fighter that the computer does not control first tests the edge of the arena. Near the edge, it goes back
+	// to the middle and does not look at its queue.
 	const auto endingState = fighting->fighter.state;
 	if ((endingState == fight::State::Action || endingState == fight::State::BlockRecoil) &&
 	    fight::ActionEnds(fighting->fighter.timeMs, fight::TurnAdvance(speed, stepMs), duration))
 	{
-		fight::Enter(fighting->fighter, fight::AfterAnimation(endingState, hasOpponent));
-		if (endingState == fight::State::Action && fighting->fighter.control != fight::Control::Computer &&
-		    !fighting->fighter.queue.Empty())
+		const bool finishes =
+		    endingState == fight::State::Action && fighting->fighter.stopping && _rules.calledOffActionFinishes;
+		fight::Enter(fighting->fighter, finishes ? fight::State::Finish : fight::AfterAnimation(endingState, hasOpponent));
+		if (endingState == fight::State::Action && !finishes && fighting->fighter.control != fight::Control::Computer &&
+		    !(_rules.keepsInArenaMore && StepsBackIntoArena(entity, *fighting)) && !fighting->fighter.queue.Empty())
 		{
 			CheckQueue(entity);
 		}

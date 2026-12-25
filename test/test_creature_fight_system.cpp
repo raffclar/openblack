@@ -63,6 +63,7 @@
 #define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/CreatureFightSystem.h"
 #include "ECS/Systems/Implementations/FightTranscriptSystem.h"
+#include "Resources/Resources.h"
 #include "camera/scenarios/FakeTemple.h"
 #include "camera/scenarios/Mock.h"
 
@@ -2754,6 +2755,79 @@ TEST_F(CreatureFightSystemTest, TheFinishMovesOnAtOnceAndEndsByTheSpan)
 	fighter.timeMs = static_cast<float>(1000 - span);
 	_fights.ProcessTurn();
 	EXPECT_EQ(fighter.state, fight::State::Idle);
+	Locator::creatureAnimationSystem::reset();
+}
+
+namespace
+{
+/// The first creature is in a step that ends in this turn
+fight::Fighter& EndTheStepOfTheFirst(Registry& registry, entt::entity first, entt::entity second)
+{
+	PutInStates(registry, first, fight::State::Stance, second);
+	auto& fighter = registry.Get<CreatureFighting>(first).fighter;
+	const auto step = fight::StepAnimation(fight::Step::Back);
+	fight::Enter(fighter, fight::State::Action, step);
+	fighter.timeMs = static_cast<float>(1000 - fight::TurnAdvance(fight::PlaybackSpeed(step), 100));
+	return fighter;
+}
+} // namespace
+
+// In Creature Isle, an action that ends after the fight was called off goes to the finish at once. In the base game,
+// it goes back to the stance, and it finishes from there in the next turn.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureFightSystemTest, InCreatureIsleACalledOffActionFinishesAtItsEnd)
+{
+	// The root of an action moves by the rig of the species, which no test resources have
+	Locator::resources::emplace<resources::Resources>();
+	Locator::creatureAnimationSystem::emplace<SecondLongAnimations>();
+	auto& registry = Locator::entitiesRegistry::value();
+	ecs::systems::CreatureFightSystem isle(fight::HitCountOf(edition::Edition::CreatureIsle),
+	                                       fight::FightRulesOf(edition::Edition::CreatureIsle));
+	auto& fighter = EndTheStepOfTheFirst(registry, _first, _second);
+	fighter.stopping = true;
+	_fights.ProcessTurn();
+	EXPECT_EQ(fighter.state, fight::State::Stance);
+	EndTheStepOfTheFirst(registry, _first, _second).stopping = true;
+	isle.ProcessTurn();
+	EXPECT_EQ(fighter.state, fight::State::Finish);
+	Locator::resources::reset();
+	Locator::creatureAnimationSystem::reset();
+}
+
+// In Creature Isle, a fighter that the computer does not control tests the edge of the arena as its action ends. Near
+// the edge, it steps back to the middle and does not start its queued move. In the base game, it starts the queued move.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureFightSystemTest, InCreatureIsleAFighterNearTheEdgeStepsBackAsItsActionEnds)
+{
+	// The root of an action moves by the rig of the species, which no test resources have
+	Locator::resources::emplace<resources::Resources>();
+	Locator::creatureAnimationSystem::emplace<SecondLongAnimations>();
+	auto& registry = Locator::entitiesRegistry::value();
+	ecs::systems::CreatureFightSystem isle(fight::HitCountOf(edition::Edition::CreatureIsle),
+	                                       fight::FightRulesOf(edition::Edition::CreatureIsle));
+	// The first creature is past 0.8 of the radius of the arena, with a block in its queue
+	auto& locomotion = registry.Get<CreatureLocomotion>(_first);
+	const auto endTheStepNearTheEdge = [&]() -> fight::Fighter& {
+		auto& fighter = EndTheStepOfTheFirst(registry, _first, _second);
+		fighter.control = fight::Control::None;
+		fighter.queue.Clear();
+		EXPECT_TRUE(fighter.queue.Push(fight::Move {.kind = fight::Move::Kind::Block}, false));
+		locomotion.toPosition = {-35.0f, 0.0f, 0.0f};
+		return fighter;
+	};
+	auto& fighter = endTheStepNearTheEdge();
+	_fights.ProcessTurn();
+	EXPECT_EQ(fight::FightActionOf(fighter.animation), fight::FightAction::Block);
+	endTheStepNearTheEdge();
+	isle.ProcessTurn();
+	EXPECT_EQ(fight::FightActionOf(fighter.animation), fight::FightAction::Step);
+	EXPECT_FALSE(fighter.queue.Empty());
+	// A script that makes the fighters do only their queued moves stops the step back
+	endTheStepNearTheEdge();
+	isle.SetFightQueueOnly(1);
+	isle.ProcessTurn();
+	EXPECT_EQ(fight::FightActionOf(fighter.animation), fight::FightAction::Block);
+	Locator::resources::reset();
 	Locator::creatureAnimationSystem::reset();
 }
 
