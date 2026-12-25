@@ -144,6 +144,9 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[66].name, "CREATURE_CREATE_RELATIVE_TO_CREATURE");
 	EXPECT_EQ(table[66].rule, Rule::Changed);
 	EXPECT_EQ(table[66].arguments, 7);
+	// A villager that turns to a point draws its new heading at once
+	EXPECT_EQ(table[31].name, "SET_FOCUS");
+	EXPECT_EQ(table[31].rule, Rule::Changed);
 	// A script can also set a lantern active
 	EXPECT_EQ(table[248].name, "SET_ACTIVE");
 	EXPECT_EQ(table[248].rule, Rule::Changed);
