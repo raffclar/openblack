@@ -3830,3 +3830,42 @@ TEST_F(CreatureFightSystemTest, TheLookCountsWholeMillisecondsOfRealTimeAndStart
 	EXPECT_TRUE(_fights.IsCameraOnFight());
 	Locator::pickingSystem::reset();
 }
+
+TEST_F(CreatureFightSystemTest, InCreatureIsleAHeldExitTakesTheCameraBackToThePlayersFightAtOnce)
+{
+	auto* picking = new CentrePicking();
+	Locator::pickingSystem::reset<MockPickingSystem>(picking);
+	_fights.Reset();
+	Locator::entitiesRegistry::value().Assign<ScriptControlled>(_second);
+	// The camera is far from the arena, and the middle of the screen shows land
+	constexpr glm::vec3 k_FarEye {0.0f, 30.0f, 2000.0f};
+	Locator::camera::value().SetOrigin(k_FarEye).SetFocus({0.0f, 0.0f, 1900.0f});
+	picking->landSeenFrom = k_FarEye;
+	LookFor(_fights, 1);
+	EXPECT_FALSE(_fights.IsCameraOnFight());
+	// The script holds the player in the fight: the next update shows the fight of the player's creature
+	_fights.SetFightCameraExit(false);
+	EXPECT_TRUE(_fights.IsExitHeld());
+	EXPECT_FALSE(_fights.GetFightExit());
+	LookFor(_fights, 1);
+	EXPECT_TRUE(_fights.IsCameraOnFight());
+	// In the view, the keys of the temple, the creature and the tyke do not act
+	EXPECT_FALSE(_fights.ZoomKeysAct());
+	EXPECT_FALSE(_fights.MapPickLeaves());
+	// The script lets the player go again
+	_fights.SetFightCameraExit(true);
+	EXPECT_FALSE(_fights.IsExitHeld());
+	EXPECT_TRUE(_fights.GetFightExit());
+	EXPECT_TRUE(_fights.ZoomKeysAct());
+	Locator::pickingSystem::reset();
+}
+
+TEST_F(CreatureFightSystemTest, TheBaseFightExitDoesNotHoldThePlayer)
+{
+	_fights.SetFightExit(false);
+	EXPECT_FALSE(_fights.IsExitHeld());
+	EXPECT_TRUE(_fights.ZoomKeysAct());
+	// In the base game, a pick on the map of the temple leaves also while the view is on
+	ASSERT_TRUE(_fights.IsCameraOnFight());
+	EXPECT_TRUE(_fights.MapPickLeaves());
+}

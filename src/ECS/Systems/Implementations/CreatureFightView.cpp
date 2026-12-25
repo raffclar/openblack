@@ -273,6 +273,26 @@ void CreatureFightSystem::UpdateView(int32_t gameMilliseconds)
 	{
 		return;
 	}
+	// In Creature Isle, while a script holds the player in the fight, the camera goes back at once to the first fight
+	// that has the player's creature. It does not wait for the look, and the camera can be far from the arena.
+	if (_exitHeld)
+	{
+		const auto own = PrimaryCreatureOf(registry, OwnPlayer());
+		std::optional<std::pair<entt::entity, entt::entity>> held;
+		fight::Arena heldArena;
+		registry.Each<const CreatureFighting>([&](entt::entity entity, const CreatureFighting& fighting) {
+			if (!held.has_value() && fighting.madeArena && own.has_value() && (entity == *own || fighting.opponent == *own))
+			{
+				held = std::pair(entity, fighting.opponent);
+				heldArena = fighting.arena;
+			}
+		});
+		if (held.has_value())
+		{
+			TryStartView(held->first, held->second, heldArena, "held");
+		}
+		return;
+	}
 	const auto eye = look->eye;
 	const auto looking = look->looking;
 	std::optional<std::pair<entt::entity, entt::entity>> found;

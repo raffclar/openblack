@@ -822,9 +822,11 @@ void TempleInterior::LeaveToReplayChallenge()
 	}
 	const auto& challenge = registry.Get<ecs::components::ChallengeRecord>(record);
 	// Out on the island the camera goes back to where it was when the challenge's picture was taken, unless a script
-	// has taken the camera keys or the interface from the player
+	// has taken the camera keys or the interface from the player. While a script of Creature Isle holds the player in a
+	// fight, the challenge does not start, and the camera does not go there.
 	const auto& help = Locator::cameraHelpSystem::value().Get();
-	if (help.cameraKeys && help.placeKeys && challenge.position.has_value() && challenge.focus.has_value())
+	const bool exitHeld = Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().IsExitHeld();
+	if (!exitHeld && help.cameraKeys && help.placeKeys && challenge.position.has_value() && challenge.focus.has_value())
 	{
 		_leaveTo = std::make_pair(*challenge.position, *challenge.focus);
 		_leaveToMapPick = false;
@@ -1151,6 +1153,12 @@ void TempleInterior::LeaveForMapPoint(glm::vec3 point)
 	constexpr float k_NearMiddle = 10.0f;
 	constexpr float k_AboveSea = 1.0f;
 	if (!Locator::terrainSystem::has_value())
+	{
+		return;
+	}
+	// In Creature Isle, the pick does nothing while the camera of the player shows a fight, or while a script holds the
+	// player in the fight
+	if (Locator::creatureFightSystem::has_value() && !Locator::creatureFightSystem::value().MapPickLeaves())
 	{
 		return;
 	}

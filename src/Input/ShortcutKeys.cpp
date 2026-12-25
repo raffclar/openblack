@@ -36,6 +36,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/GatheringBoxSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -210,7 +211,9 @@ void ShortcutKeys::Update()
 	ToggleVillagerLabels(acts(BindableActionMap::SHOW_VILLAGER_NAMES), acts(BindableActionMap::SHOW_VILLAGER_DETAILS));
 
 	// Inside the temple a mouse button of these actions flies the world's camera behind the temple
-	const bool temple = acts(BindableActionMap::ZOOM_TO_TEMPLE);
+	// While a script of Creature Isle holds the player in the fight view, the temple key does nothing
+	const bool keysAct = !Locator::creatureFightSystem::has_value() || Locator::creatureFightSystem::value().ZoomKeysAct();
+	const bool temple = keysAct && acts(BindableActionMap::ZOOM_TO_TEMPLE);
 	const bool realm = acts(BindableActionMap::ZOOM_TO_REALM);
 	if (!temple && !realm)
 	{
