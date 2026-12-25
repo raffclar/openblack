@@ -228,6 +228,9 @@ TEST_F(CreatureForcedStopFightTest, TheMindFileKeepsTheFightHealthOfTheCreature)
 	const auto saved = _minds.SaveMind(_creature);
 	ASSERT_TRUE(saved.has_value());
 	EXPECT_EQ(saved->fightHealth, std::optional<float>(-0.25f));
+	// The base game writes version 50, so that the original Creature Isle reads the creature (deviation 329)
+	EXPECT_EQ(saved->version, creaturemind::k_IsleVersion);
+	EXPECT_TRUE(saved->navigation.has_value());
 	_fights->health = 1.0f;
 	_minds.LoadMind(_creature, std::make_shared<const creaturemind::MindFileData>(*saved));
 	EXPECT_EQ(_fights->healthsSet, (std::vector<float> {-0.25f}));
