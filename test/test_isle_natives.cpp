@@ -338,6 +338,14 @@ TEST(IslePlayAnim, ACreatureInAGroupComparesTheIntegerWithNoSign)
 	EXPECT_EQ(rules::GroupCreaturePlaysOf(5), 5u);
 }
 
+TEST(IslePlayAnim, OnlyAThingThatIsNotLivingOrThatDrownsGivesTheMessage)
+{
+	namespace rules = script::isle_play_anim;
+	EXPECT_FALSE(rules::GivesNotLivingMessage(true, false));
+	EXPECT_TRUE(rules::GivesNotLivingMessage(true, true));
+	EXPECT_TRUE(rules::GivesNotLivingMessage(false, false));
+}
+
 TEST(LandControls, TheBaseGameStartsTheStoryOnItsFirstLand)
 {
 	const auto controls = new_game_choice::LandControlsOf(edition::Edition::Base);
