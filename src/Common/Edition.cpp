@@ -88,9 +88,20 @@ StartFiles StartFilesOf(Edition edition) noexcept
 		        .startupCommand = true,
 		        .startQuestion = false,
 		        .shownVersion = 100,
-		        .settingsMapFile = true};
+		        .settingsMapFile = true,
+		        .settingsFilesInOwnFolder = true};
 	}
 	return {.mapScript = "map.txt", .questFolder = "Quests"};
+}
+
+std::filesystem::path NamedStartFile(const std::filesystem::path& named, const StartFiles& files,
+                                     const std::optional<std::filesystem::path>& editionFolder)
+{
+	if (!files.settingsFilesInOwnFolder || !editionFolder.has_value() || named.is_absolute())
+	{
+		return named;
+	}
+	return filesystem::FileSystemInterface::PathInAnyCase(*editionFolder, named);
 }
 
 std::string_view ProfileFolderOf(Edition edition) noexcept
