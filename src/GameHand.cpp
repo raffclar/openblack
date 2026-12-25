@@ -754,18 +754,23 @@ void Game::ProcessHandToolTipTurn()
 			toolTips.Force(held.index, static_cast<float>(held.first));
 		}
 	}
-	// In Creature Isle, while a script's camera holds the view, the hand shows no tooltip and chooses none
+	// While a script holds the cinema bars, the hand shows no tooltip and chooses none. In Creature Isle, this occurs
+	// also while a camera of a script holds the view.
 	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
-	if (gui::hand_tooltip::ScriptCameraRemovesToolTip(gameEdition) && Locator::camera::has_value())
-	{
-		auto& camera = Locator::camera::value();
-		if ((Locator::scriptControlSystem::has_value() &&
-		     Locator::scriptControlSystem::value().GetScriptCamera(camera) != nullptr) ||
-		    dual_camera::Get(camera) != nullptr)
+	const auto scriptCameraHoldsView = [&gameEdition]() {
+		if (!gui::hand_tooltip::ScriptCameraRemovesToolTip(gameEdition) || !Locator::camera::has_value())
 		{
-			toolTips.RemoveIcon();
-			return;
+			return false;
 		}
+		auto& camera = Locator::camera::value();
+		return (Locator::scriptControlSystem::has_value() &&
+		        Locator::scriptControlSystem::value().GetScriptCamera(camera) != nullptr) ||
+		       dual_camera::Get(camera) != nullptr;
+	};
+	if (gui::hand_tooltip::RemovesToolTip(ScriptHoldsCamera(), scriptCameraHoldsView()))
+	{
+		toolTips.RemoveIcon();
+		return;
 	}
 	const auto pointed = Locator::pickingSystem::has_value() ? Locator::pickingSystem::value().GetPick().object : std::nullopt;
 	const bool shown = gui::hand_tooltip::OffersToolTips(Locator::gameInterface::value().FrontEndPointerOn(),
