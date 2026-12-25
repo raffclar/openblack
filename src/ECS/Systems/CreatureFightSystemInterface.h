@@ -284,6 +284,19 @@ public:
 	/// it)
 	virtual void SetFightExit(bool /*allowed*/) {}
 	[[nodiscard]] virtual bool GetFightExit() const { return true; }
+	/// In Creature Isle, SET_FIGHT_CAMERA_EXIT does the work of the switch above, and more. While the exit is not
+	/// allowed, these occur:
+	/// - the camera of the player goes back to the fight of the player's creature at once;
+	/// - the keys of the temple, the creature and the tyke do not fly the camera out of the fight view;
+	/// - a challenge does not start again from the temple or from a scroll;
+	/// - a pick on the map of the temple does nothing.
+	virtual void SetFightCameraExit(bool /*allowed*/) {}
+	/// Whether a script of Creature Isle holds the player in the fight
+	[[nodiscard]] virtual bool IsExitHeld() const { return false; }
+	/// Whether the keys of the temple, the creature and the tyke fly the camera
+	[[nodiscard]] virtual bool ZoomKeysAct() const { return true; }
+	/// Whether a pick on the map of the temple takes the player out of the temple
+	[[nodiscard]] virtual bool MapPickLeaves() const { return true; }
 	/// In Creature Isle, a script holds the end of the fights: a creature with no fight health left fights on, and the
 	/// script decides the winner. The value stays as the script gives it; a value that is not zero holds the end.
 	virtual void SetFightLock(int32_t /*value*/) {}

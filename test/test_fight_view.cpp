@@ -358,3 +358,27 @@ TEST(FightView, AGripWithTheKeysTurningStillLeavesTheFightWhenFar)
 	EXPECT_FALSE(
 	    DraggedAway(5.0f, GripsLand({.gripping = true, .action = true}), {40.0f, 0.0f}, {35.0f, 0.0f}, {0.0f, 0.0f}, 10.0f));
 }
+
+TEST(FightView, InTheBaseGameAPickOnTheTempleMapLeavesTheFightView)
+{
+	const auto rules = EditionRulesOf(edition::Edition::Base);
+	EXPECT_TRUE(MapPickLeaves(rules, true, false));
+	EXPECT_TRUE(MapPickLeaves(rules, false, false));
+}
+
+TEST(FightView, InCreatureIsleAPickOnTheTempleMapWaitsForTheFightView)
+{
+	const auto rules = EditionRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_FALSE(MapPickLeaves(rules, true, false));
+	EXPECT_TRUE(MapPickLeaves(rules, false, false));
+	// A script that holds the player in the fight stops the pick also when no view shows
+	EXPECT_FALSE(MapPickLeaves(rules, false, true));
+}
+
+TEST(FightView, AHeldExitStopsTheZoomKeysOnlyInTheView)
+{
+	EXPECT_TRUE(ZoomKeysAct(false, false));
+	EXPECT_TRUE(ZoomKeysAct(true, false));
+	EXPECT_TRUE(ZoomKeysAct(false, true));
+	EXPECT_FALSE(ZoomKeysAct(true, true));
+}

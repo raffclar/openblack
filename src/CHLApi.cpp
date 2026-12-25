@@ -493,7 +493,9 @@ bool CHLApi::StartChallengeReminder(uint32_t challenge)
 
 bool CHLApi::StartChallengeScript(uint32_t challenge)
 {
-	if (!Locator::vm::has_value())
+	// While a script of Creature Isle holds the player in a fight, no challenge starts again
+	if (!Locator::vm::has_value() ||
+	    (Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().IsExitHeld()))
 	{
 		return false;
 	}
