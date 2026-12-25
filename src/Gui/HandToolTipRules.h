@@ -194,9 +194,10 @@ struct BuildingWords
 /// The percentage that "Building Completed" shows: of the repair for a built building, else of the building's build
 [[nodiscard]] float BuildingCompleted(bool built, float builtShare, float life);
 
-/// Whether the hand offers its tooltips in this turn. It offers none while a script's cinema bars have taken the
-/// interface, or while a box of the front end takes the mouse and its pointer shows. Then the hand offers nothing, the
-/// shown tooltip stays for its linger time, and then it goes. The tooltip stays at the place where the hand went away.
+/// Whether the hand offers its tooltips in this turn. It offers none while the interface of the player is put away, or
+/// while a box of the front end takes the mouse and its pointer shows. Then the hand offers nothing, the shown tooltip
+/// stays for its linger time, and then it goes. The tooltip stays at the place where the hand went away. While a script
+/// holds the cinema bars, RemovesToolTip removes the tooltip at once.
 [[nodiscard]] constexpr bool OffersToolTips(bool frontEndPointerOn, bool interfaceActive)
 {
 	return interfaceActive && !frontEndPointerOn;
@@ -215,6 +216,14 @@ struct BuildingWords
 		return true;
 	}
 	return false;
+}
+
+/// Whether the hand removes its tooltip icon at once in this turn and chooses no tooltip. This occurs while a script
+/// holds the cinema bars. It occurs also while a camera of a script holds the view, if that camera removes the tooltip.
+/// The linger time of the shown tooltip does not keep the icon on the screen.
+[[nodiscard]] constexpr bool RemovesToolTip(bool scriptHoldsCinemaBars, bool scriptCameraRemovesToolTip) noexcept
+{
+	return scriptHoldsCinemaBars || scriptCameraRemovesToolTip;
 }
 
 } // namespace openblack::gui::hand_tooltip

@@ -332,6 +332,33 @@ TEST(HandToolTips, OnlyACameraOfAScriptInCreatureIsleRemovesTheToolTip)
 	static_assert(ScriptCameraRemovesToolTip(openblack::edition::Edition::CreatureIsle));
 }
 
+TEST(HandToolTips, TheCinemaBarsOfAScriptRemoveTheToolTipInEachGame)
+{
+	static_assert(!RemovesToolTip(false, false));
+	static_assert(RemovesToolTip(true, false));
+	static_assert(RemovesToolTip(false, true));
+	static_assert(RemovesToolTip(true, true));
+}
+
+TEST(HandToolTips, TheCinemaBarsRemoveALingeringToolTipAtOnce)
+{
+	auto info = SameInfo();
+	info.at(k_Pitch).displayTimeAfterFocus = 1.0f;
+	ToolTips toolTips(info);
+	toolTips.Submit(k_Pitch, ToolTipAction::Select, ToolTipArrows::k_UpDown);
+	toolTips.ProcessTurn();
+	ASSERT_TRUE(toolTips.GetShown().has_value());
+	// The hand offers nothing for some turns, and the tooltip lingers
+	toolTips.ProcessTurn();
+	ASSERT_TRUE(toolTips.GetShown().has_value());
+	// A script brings in the cinema bars: the icon goes in that turn, before its linger time ends
+	if (RemovesToolTip(true, false))
+	{
+		toolTips.RemoveIcon();
+	}
+	EXPECT_FALSE(toolTips.GetShown().has_value());
+}
+
 TEST(HandToolTips, ARemovedIconComesBackWhenTheCameraOfTheScriptLetsGo)
 {
 	auto info = SameInfo();
