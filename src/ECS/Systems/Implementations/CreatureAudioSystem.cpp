@@ -35,6 +35,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureAudio.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ShownCreatureFace.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/CreatureTurnSteps.h"
@@ -42,6 +43,7 @@
 #include "ECS/Registry.h"
 #include "ECS/SnowDust.h"
 #include "ECS/SoundGround.h"
+#include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/FootprintSystemInterface.h"
@@ -167,7 +169,9 @@ void SoundIfAsked(entt::entity entity, const Creature& creature, const Transform
 	}
 	else if (!gate.muted && event.kind == creature_audio::EventKind::Voice)
 	{
-		Sound(entity, creature, transform, rig, heard, event, "another player's creature's voice");
+		Sound(entity, creature, transform, rig, heard, event,
+		      gate.rules.cutSceneHearsOnlyScriptCreatures ? "a voice that the cut scene stops"
+		                                                  : "another player's creature's voice");
 	}
 }
 
@@ -244,6 +248,11 @@ creature_audio::Gate CreatureAudioSystem::GateOf(entt::entity creature) const
 	    .muted = _muted,
 	    .localPlayersCreature = IsLocalPlayersCreature(creature),
 	    .otherVoicesEnabled = _otherVoices,
+	    .rules = _rules,
+	    .scriptCutScene = Locator::cinematicDirectorSystem::has_value() &&
+	                      Locator::cinematicDirectorSystem::value().IsWideScreenOn() &&
+	                      Locator::cinematicDirectorSystem::value().GetWideScreenOwner() != 0,
+	    .scriptControlled = Locator::entitiesRegistry::value().AllOf<ScriptControlled>(creature),
 	};
 }
 

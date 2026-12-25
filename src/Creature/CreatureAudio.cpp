@@ -339,7 +339,15 @@ bool creature_audio::IsHeard(EventKind kind, const Gate& gate)
 	{
 		return false;
 	}
-	return kind != EventKind::Voice || gate.localPlayersCreature || gate.otherVoicesEnabled;
+	if (kind != EventKind::Voice)
+	{
+		return true;
+	}
+	if (gate.rules.cutSceneHearsOnlyScriptCreatures)
+	{
+		return !gate.scriptCutScene || (gate.otherVoicesEnabled && gate.scriptControlled);
+	}
+	return gate.localPlayersCreature || gate.otherVoicesEnabled;
 }
 
 std::string_view creature_audio::Name(SoundAction action)

@@ -33,11 +33,6 @@ inline constexpr uint32_t k_PlaygroundLand = 6;
 /// A quick save or a quick load needs more turns than this after the last one
 inline constexpr int32_t k_QuickTurnGap = 3;
 
-/// The number of the help text that names each slot when the game saves into it by itself. The player's own slots have
-/// none, so they take the first help text.
-inline constexpr std::array<uint32_t, k_SlotCount> k_SlotNameTexts {0, 0, 0, 0,    0,    0,    0,    0,    0,    0,   0,
-                                                                    0, 0, 0, 6688, 6690, 6690, 6690, 6689, 6661, 6691};
-
 /// What the game looks at at the end of each turn to know whether an autosave is due
 struct AutosaveState
 {
@@ -49,6 +44,10 @@ struct AutosaveState
 	bool paused {false};
 	/// The game is a network game, which never saves
 	bool networkGame {false};
+	/// The view of the camera belongs to a script: its own camera, a camera of two things or the cannon camera
+	bool cameraHeldByScript {false};
+	/// A fade colour of a script covers the screen, a little or fully
+	bool screenFaded {false};
 	uint32_t land {0};
 	uint32_t turn {0};
 	uint32_t lastAutosaveTurn {0};
@@ -66,15 +65,16 @@ struct AutosaveState
 /// number with no sign.
 [[nodiscard]] constexpr bool AutosaveDue(const AutosaveState& state)
 {
-	return state.autosaveOn && !state.gameOver && !state.scriptCutScene && !state.networkGame &&
-	       state.land != k_PlaygroundLand && state.turn - state.lastAutosaveTurn > state.interval && !state.paused;
+	return state.autosaveOn && !state.gameOver && !state.scriptCutScene && !state.networkGame && !state.cameraHeldByScript &&
+	       state.land != k_PlaygroundLand && state.turn - state.lastAutosaveTurn > state.interval && !state.paused &&
+	       !state.screenFaded;
 }
 
-/// The slot of an autosave: the autosaves of each land go in turn into the three autosave slots, by the count of the
-/// land's autosaves that the player's profile keeps
-[[nodiscard]] constexpr uint32_t AutosaveSlot(uint32_t landAutosaves)
+/// The slot of an autosave: the autosaves of each land go in turn into the autosave slots, by the count of the land's
+/// autosaves that the player's profile keeps
+[[nodiscard]] constexpr uint32_t AutosaveSlot(uint32_t landAutosaves, const SlotRules& rules = k_BaseSlotRules)
 {
-	return k_FirstAutosaveSlot + (landAutosaves % 3);
+	return rules.firstAutosaveSlot + (landAutosaves % rules.autosaveSlotCount);
 }
 
 /// Whether the key of the quick save or the quick load does its work: not in a network game, not in a script's cut

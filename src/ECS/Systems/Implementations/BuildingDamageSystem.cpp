@@ -31,6 +31,7 @@
 #include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/Feature.h"
+#include "ECS/Components/Indestructible.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/Physics.h"
@@ -537,13 +538,15 @@ bool Settle(building_world::World& world, entt::entity building, BuildingDamage&
 }
 } // namespace
 
-BuildingDamageSystem::BuildingDamageSystem()
-    : BuildingDamageSystem(std::make_unique<GameBuildingDamageWorld>())
+BuildingDamageSystem::BuildingDamageSystem(building_damage_edition::EditionRules rules)
+    : BuildingDamageSystem(std::make_unique<GameBuildingDamageWorld>(), rules)
 {
 }
 
-BuildingDamageSystem::BuildingDamageSystem(std::unique_ptr<building_world::World> world)
+BuildingDamageSystem::BuildingDamageSystem(std::unique_ptr<building_world::World> world,
+                                           building_damage_edition::EditionRules rules)
     : _world(std::move(world))
+    , _rules(rules)
 {
 }
 
@@ -584,6 +587,11 @@ void BuildingDamageSystem::Blow(DynamicsSystemInterface& dynamics, entt::entity 
 		                building, *hitterEntry->player);
 	}
 	if (!dynamics.PhysicallyDestroysAbodes(hitter) || hitterEntry == nullptr || hitterEntry->body == nullptr)
+	{
+		return;
+	}
+	// In Creature Isle, the blow does not break an indestructible building and makes no sound
+	if (_rules.indestructibleStopsBlows && registry.AllOf<Indestructible>(building))
 	{
 		return;
 	}

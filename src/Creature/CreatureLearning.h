@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDecisionTree.h"
 #include "Creature/CreatureDesires.h"
 
@@ -180,6 +181,19 @@ constexpr uint32_t k_ContextTurnsPerSecond = 10;
 /// the creature must carry a thing, it must be past its first stage, and its newest action must let a stroke teach this.
 /// The thing need not be food.
 [[nodiscard]] bool StrokeTeachesToEat(float feedback, uint32_t developmentPhase, bool actionLetsEat, bool carries);
+/// Whether the meal that a stroke makes the creature eat is a forced plan. In the base game it is not. In Creature Isle it
+/// is, so the creature takes up no reaction or emergency until the meal stops, and the meal does not count for its desire.
+[[nodiscard]] constexpr bool StrokeMealIsForced(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
 /// Remembers a new action, the newest last, forgetting the oldest beyond the most kept
 /// The newest action is replaced instead when it was not carried out to its end. Returns the action that is forgotten to
 /// make room, if any.

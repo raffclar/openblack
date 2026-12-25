@@ -21,6 +21,7 @@
 
 #include "Common/IntegerSteps.h"
 #include "Common/MachineClock.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "Graphics/RendererInterface.h"
 #include "Locator.h"
@@ -191,9 +192,9 @@ public:
 			return;
 		}
 		_values = row->values;
-		for (const auto player : row->players)
+		for (size_t i = 0; i < row->players.size(); ++i)
 		{
-			_colours.push_back(PlayerColour(player, landNumber));
+			_colours.push_back(ValueColour(*row, i, landNumber));
 		}
 		_scale = VerticalScale(*row);
 	}
@@ -569,6 +570,8 @@ void StatisticsBox::Open(statistics::BoxFigures figures, PlayerNames local, bool
 {
 	_figures = std::move(figures);
 	_local = local;
+	_creatureTab = statistics_box::CreatureTabRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+	                                                                                : edition::Edition::Base);
 	_window->SetGods(_figures.players.size());
 	// With the window of gods the list makes room under it for the scroll bar
 	_list->rect.max.y = _window->IsShown() ? k_GodWindowLayout.view.max.y : k_ListBottom;
@@ -591,8 +594,8 @@ void StatisticsBox::SetTab(Tab tab)
 	}
 	_tab = tab;
 	const auto shown = _window->Shown();
-	_page = MakePage(tab, _figures, _local, shown);
-	_allGodsPage = _window->IsShown() ? MakePage(tab, _figures, _local) : Page {};
+	_page = MakePage(tab, _figures, _local, shown, _creatureTab);
+	_allGodsPage = _window->IsShown() ? MakePage(tab, _figures, _local, _creatureTab) : Page {};
 	for (size_t i = 0; i < k_GraphCount; ++i)
 	{
 		_graphs.at(i)->visible = _page.graphShown.at(i);
@@ -729,7 +732,7 @@ void StatisticsBox::DrawRow(const DialogPainter& painter, const List::ItemPlace&
 		{
 			const auto end = static_cast<float>(
 			    std::clamp(static_cast<int>(left + (width * growth.GetValue() * parts[i])), bar.min.x + 2, bar.max.x - 2));
-			auto solid = PlayerColour(row.players[i], _figures.landNumber);
+			auto solid = ValueColour(row, i, _figures.landNumber);
 			auto edge = glm::vec4(glm::vec3(solid), k_RowBarEdge);
 			if (row.values[i] < 0.0f)
 			{
@@ -787,7 +790,7 @@ void StatisticsBox::DrawRow(const DialogPainter& painter, const List::ItemPlace&
 		for (size_t i = 0; i < values; ++i)
 		{
 			painter.DrawText({ColumnCentre(place.right, values, i), y}, width * 5, Justify::Centre,
-			                 Widen(Format(row, row.values[i])), Small(), PlayerColour(row.players[i], _figures.landNumber));
+			                 Widen(Format(row, row.values[i])), Small(), ValueColour(row, i, _figures.landNumber));
 		}
 	}
 	if (const auto total = Total(row); total.has_value())

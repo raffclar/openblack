@@ -227,6 +227,22 @@ TEST(SafeSaveFiles, ThePreviousAndNextLandsLoadFromTheirOwnLandsFolders)
 	EXPECT_FALSE(gamesave::SaveBeforeRoomLoad(19).has_value());
 }
 
+TEST(SafeSaveFiles, CreatureIsleLoadsEachAutosaveFromTheFolderOfTheOpenLand)
+{
+	using gamesave::k_IsleSlotRules;
+	using gamesave::LoadSlotFolder;
+	using gamesave::SlotFolder;
+	for (uint32_t slot = 0; slot < gamesave::k_SlotCount; ++slot)
+	{
+		EXPECT_EQ(LoadSlotFolder(slot, 2, k_IsleSlotRules), SlotFolder(slot, 2)) << slot;
+		EXPECT_FALSE(gamesave::SaveBeforeRoomLoad(slot, k_IsleSlotRules).has_value()) << slot;
+	}
+	EXPECT_EQ(LoadSlotFolder(gamesave::k_PreviousLandSlot, 2, k_IsleSlotRules),
+	          std::filesystem::path(gamesave::k_SavedGamesFolder) / "14" / "2");
+	// The minds of slots 14 and 18 stay in the folder of the slot, as in the base game
+	EXPECT_EQ(gamesave::MindFolder(gamesave::k_NextLandSlot, 2), std::filesystem::path(gamesave::k_SavedGamesFolder) / "18");
+}
+
 TEST(SafeSaveFiles, EverySlotSavesAndLoadsInItsOwnFolder)
 {
 	using gamesave::LoadSlotFolder;

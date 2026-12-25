@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <ChallengePictureFiles.h>
+#include <SaveSlots.h>
 
 #include "Temple/SaveGameRoomRules.h"
 
@@ -132,6 +133,9 @@ public:
 	/// Whether the save on exit of the current player is there and the game can open its world file. A plain start of
 	/// the program continues from it.
 	[[nodiscard]] virtual bool HasExitSave() const = 0;
+	/// The rules of the slots of the edition: the autosave slots, the slots of the previous land and the next land, and
+	/// the names of the saves that the game does by itself
+	[[nodiscard]] virtual const gamesave::SlotRules& GetSlotRules() const { return gamesave::k_BaseSlotRules; }
 	/// The end of a game turn: the game autosaves when an autosave is due
 	virtual void EndTurn() = 0;
 	/// The quick save key. When the rules let the key save, it keeps the turn of the key and returns true. Then the

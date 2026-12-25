@@ -390,6 +390,39 @@ TEST(InstantSaves, AutosavesAfterTenMinutesOfTurns)
 	EXPECT_EQ(AutosaveSlot(5), 17u);
 }
 
+TEST(InstantSaves, CreatureIsleAutosavesIntoFiveSlots)
+{
+	// The base game keeps its three slots from 15 to 17
+	EXPECT_EQ(AutosaveSlot(0, k_BaseSlotRules), 15u);
+	EXPECT_EQ(AutosaveSlot(3, k_BaseSlotRules), 15u);
+	// Creature Isle saves into the slots from 14 to 18 in turn
+	EXPECT_EQ(AutosaveSlot(0, k_IsleSlotRules), 14u);
+	EXPECT_EQ(AutosaveSlot(4, k_IsleSlotRules), 18u);
+	EXPECT_EQ(AutosaveSlot(5, k_IsleSlotRules), 14u);
+	EXPECT_EQ(AutosaveSlot(0xFFFFFFFFu, k_IsleSlotRules), 14u + 0xFFFFFFFFu % 5u);
+	// Creature Isle names its five autosaves "AutoSave" and each other save "Save "
+	for (uint32_t slot = 0; slot < k_SlotCount; ++slot)
+	{
+		const bool autosave = slot >= 14 && slot <= 18;
+		EXPECT_EQ(k_IsleSlotRules.nameTexts.at(slot), autosave ? k_IsleAutosaveNameText : k_IsleOtherNameText) << slot;
+	}
+	EXPECT_EQ(k_BaseSlotRules.nameTexts, k_SlotNameTexts);
+}
+
+TEST(InstantSaves, TheViewOfAScriptAndAFadeStopTheAutosave)
+{
+	AutosaveState state {.land = 1, .turn = 7000, .lastAutosaveTurn = 0, .interval = AutosaveInterval(false)};
+	EXPECT_TRUE(AutosaveDue(state));
+	state.cameraHeldByScript = true;
+	EXPECT_FALSE(AutosaveDue(state));
+	state.cameraHeldByScript = false;
+	state.screenFaded = true;
+	EXPECT_FALSE(AutosaveDue(state));
+	// Only Creature Isle looks at the camera and the fade
+	EXPECT_FALSE(k_BaseSlotRules.viewAndFadeStopAutosave);
+	EXPECT_TRUE(k_IsleSlotRules.viewAndFadeStopAutosave);
+}
+
 TEST(InstantSaves, TheExitSaveStopsOnceTheGameIsOver)
 {
 	EXPECT_TRUE(ExitSaveAllowed({.land = 1}));

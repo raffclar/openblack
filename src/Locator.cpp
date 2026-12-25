@@ -43,6 +43,7 @@
 #include "Common/RandomNumberManagerProduction.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureEmoteAgendas.h"
+#include "Creature/CreatureLearning.h"
 #include "Creature/CreatureMeals.h"
 #include "Creature/CreaturePhysiology.h"
 #include "Creature/CreatureSpellCasting.h"
@@ -414,6 +415,19 @@ namespace openblack
 {
 namespace
 {
+
+/// The rules of the save slots of the edition
+gamesave::SlotRules SlotRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return gamesave::k_BaseSlotRules;
+	case edition::Edition::CreatureIsle:
+		return gamesave::k_IsleSlotRules;
+	}
+	return gamesave::k_BaseSlotRules;
+}
 
 /// The profile record of the player, which goes to the lobby with a new clan creature. Empty without a profile. The name
 /// of the lobby account and the name of the computer's account do not go in it.
@@ -898,7 +912,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	// In Creature Isle, a walk to a point of a creature that a script controls ignores a search that finds no route and
 	// a start that fails. An eat from a food pile with food in the hand fails. The act on a thing in the hand sets the
-	// mark that the creature fainted.
+	// mark that the creature fainted. A fight step fails while the creature is much taller or much smaller than the
+	// other creature. The meal that a stroke makes the creature eat is a forced plan.
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
@@ -906,10 +921,12 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_self_fast::RuleOf(mindEdition), creature_spell_casting::FightGestureRuleOf(mindEdition),
 	    creature_mind::StartFireAgendaOf(mindEdition), creature_emote::SleepWalksToClearPlace(mindEdition),
 	    creature_mind::ScriptedWalkIgnoresNoRoute(mindEdition), creature_plan_actions::HeldFoodFailsEatFromPile(mindEdition),
-	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition));
+	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition),
+	    creature_mind::FightSizeLimitsOf(mindEdition), creature_learning::StrokeMealIsForced(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
-	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
+	// In Creature Isle, in a cut scene only the creatures that a script controls are heard
+	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>(creature_audio::EditionRulesOf(mindEdition));
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
 	// In Creature Isle, a kick needs the thing low and a toy ball near, and the creature knows a toy ball by its kind
 	Locator::creatureObjectActionSystem::emplace<CreatureObjectActionSystem>(
@@ -922,11 +939,12 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// The walk back into the area of a creature follows the rules of the game that the program plays
 	Locator::leashSystem::emplace<LeashSystem>(creature_leash::WalkBackRulesOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	// A script counts the queued hits of a fighting creature, and the fighters fight, by the rules of the game that the
-	// program plays
+	// A script counts the queued hits of a fighting creature, the fighters fight, and the fight view acts, by the rules
+	// of the game that the program plays
 	const auto fightEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	Locator::creatureFightSystem::emplace<CreatureFightSystem>(creature_fight::HitCountOf(fightEdition),
-	                                                           creature_fight::FightRulesOf(fightEdition));
+	                                                           creature_fight::FightRulesOf(fightEdition),
+	                                                           fight_view::EditionRulesOf(fightEdition));
 	Locator::creatureModeSystem::emplace<CreatureModeSystem>();
 	// The scrolls of the creature's room follow the rules of the game that the program plays
 	Locator::creatureCaveSystem::emplace<CreatureCaveSystem>(creature_cave::ScrollRulesOf(
@@ -1011,7 +1029,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 #endif
 	Locator::creatureCarryOverSystem::emplace<CreatureCarryOverSystem>(
 	    profiles.creatureMinds, []() { return Locator::playerProfileSystem::value().CreatureFile(); }, std::move(mindWritten));
-	Locator::saveGameSystem::emplace<SaveGameSystem>();
+	// Each game has its own autosave slots, and only the base game has the slots of the previous land and the next land
+	Locator::saveGameSystem::emplace<SaveGameSystem>(
+	    SlotRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// The creature's web page and its pictures go to the folder of the profile picked now
 	Locator::creatureWebPageSystem::emplace<CreatureWebPageSystem>([]() -> std::optional<std::u16string> {
 		if (!Locator::playerProfileSystem::has_value())
@@ -1050,7 +1070,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	const auto scriptEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	Locator::scriptObjects::emplace<ecs::systems::ScriptObjectsSystem>(
 	    ecs::script_objects::PlacesOf(scriptEdition), ecs::script_objects::ReleaseRestoresNotice(scriptEdition));
-	Locator::buildingDamageSystem::emplace<ecs::systems::BuildingDamageSystem>();
+	// In Creature Isle, a rock does not break an indestructible building
+	Locator::buildingDamageSystem::emplace<ecs::systems::BuildingDamageSystem>(
+	    ecs::building_damage_edition::EditionRulesOf(scriptEdition));
 	Locator::scriptHighlightSystem::emplace<ecs::systems::ScriptHighlightSystem>();
 	// The land loads and plays its turns for the game and for the dedicated server both
 	Locator::landSystem::emplace<LandSystem>();

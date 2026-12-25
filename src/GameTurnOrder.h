@@ -607,6 +607,21 @@ void PlayCreaturesTurn(Do&& step)
 	}
 }
 
+/// Does each step of a creature's turn in order, until a step ends the turn: ends is true after that step. In Creature
+/// Isle, the leash step ends the turn of a tyke that goes to a teleport stone.
+template <typename Do, typename Ends>
+void PlayCreaturesTurn(Do&& step, Ends&& ends)
+{
+	for (const auto creatureStep : k_CreaturesTurn)
+	{
+		step(creatureStep);
+		if (ends(creatureStep))
+		{
+			return;
+		}
+	}
+}
+
 static_assert(k_Turn.size() + k_CreaturesTurn.size() == static_cast<size_t>(Step::_Count),
               "Each step has one place in the turn or in the creatures' turn");
 static_assert(InGameOrder(k_Turn), "The steps of the turn follow the game's stages");

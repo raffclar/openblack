@@ -305,12 +305,14 @@ TEST(EditionService, TheServiceGivesTheGameAndItsFolder)
 
 TEST(EditionMindFiles, EachGameReadsTheMindFilesOfItsOwnVersions)
 {
-	// The base game reads files up to version 50 with 17 species rows (deviation 329). It writes version 33 and gives
-	// the creature the fight health of the file.
+	// The base game reads files up to version 50 with 17 species rows (deviation 329). It writes version 50, gives the
+	// creature the fight health of the file and keeps the later values only in the file.
 	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::Base).newestVersion, 50U);
 	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::Base).speciesRows, 17U);
-	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::Base).writtenVersion, 33U);
+	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::Base).writtenVersion, 50U);
 	EXPECT_TRUE(openblack::ecs::MindLimitsOf(Edition::Base).takesFightHealth);
+	EXPECT_FALSE(openblack::ecs::MindLimitsOf(Edition::Base).takesIsleValues);
+	EXPECT_TRUE(openblack::ecs::MindLimitsOf(Edition::CreatureIsle).takesIsleValues);
 	// Creature Isle reads files up to version 50 with the chicken and the crocodile. It writes version 50 and does not
 	// use the fight health of the file.
 	EXPECT_EQ(openblack::ecs::MindLimitsOf(Edition::CreatureIsle).newestVersion, 50U);

@@ -60,6 +60,7 @@
 #include "Creature/CreatureLostThing.h"
 #include "Creature/CreatureMeals.h"
 #include "Creature/CreatureMode.h"
+#include "Creature/CreatureMorph.h"
 #include "Creature/CreatureObjectActions.h"
 #include "Creature/CreatureOddAgendas.h"
 #include "Creature/CreaturePhysiology.h"
@@ -161,6 +162,30 @@ using namespace openblack::ecs::components;
 
 namespace
 {
+/// Whether the creature fights for the fight step of its agenda and is too tall or too small for the other creature of
+/// the step. The height of a creature comes from the size that its body shows.
+bool FightTooUnequal(const openblack::ecs::Registry& registry, entt::entity creature,
+                     const openblack::creature_mind::IdleMind& idle,
+                     const std::optional<openblack::creature_mind::FightSizeLimits>& limits)
+{
+	if (!limits.has_value() || idle.step >= idle.agenda.size() ||
+	    idle.agenda[idle.step].kind != openblack::creature_mind::Step::Kind::Fight ||
+	    !idle.agenda[idle.step].object.has_value() || !registry.AllOf<CreatureFighting>(creature))
+	{
+		return false;
+	}
+	const auto other = static_cast<entt::entity>(*idle.agenda[idle.step].object);
+	const auto* own = registry.TryGet<const Creature>(creature);
+	const auto* theirs = registry.Valid(other) ? registry.TryGet<const Creature>(other) : nullptr;
+	if (own == nullptr || theirs == nullptr)
+	{
+		return false;
+	}
+	using openblack::creature_morph::k_HeightAtSizeOne;
+	return openblack::creature_mind::FightTooUnequal(ShownSize(*own) * k_HeightAtSizeOne,
+	                                                 ShownSize(*theirs) * k_HeightAtSizeOne, *limits);
+}
+
 /// The action of the hands that an order of the mind starts, for the orders that walk to a thing
 openblack::creature_object_actions::Kind HandsKindOf(openblack::creature_mind::ObjectOrder::Kind order)
 {
@@ -1251,6 +1276,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		    .followHand = FollowHandViewOf(registry, entity, mind, creature_body::PerformsBodyAction(body)),
 		    .watchPlayer = WatchPlayerViewOf(registry, entity, mind, creature_body::PerformsBodyAction(body)),
 		    .fighting = registry.AllOf<CreatureFighting>(entity),
+		    .fightTooUnequal = FightTooUnequal(registry, entity, mind.idle, _fightSizeLimits),
 		    .totemShare = mind_town_help::TotemShareOf(registry, mind.idle),
 		    .plan = PlanViewOf(entity),
 		};
@@ -1344,6 +1370,11 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 				mind.idle.stepStarted = false;
 				mind.idle.gaveUp = true;
 			}
+		}
+		// The failure of the fight step stops the fight for both creatures, with the strength gains of the stop
+		if (commands.failFight)
+		{
+			GiveUpAction(entity);
 		}
 		// A joint action: when the other creature refuses to be its partner, the rest of the agenda is no use
 		if (commands.requestPartner.has_value() &&

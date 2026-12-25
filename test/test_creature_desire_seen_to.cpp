@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureKindAgendas.h"
 #include "Creature/CreaturePhysiology.h"
@@ -57,6 +58,38 @@ TEST(CreatureDesireSeenTo, AFightWithMoreStepsAfterItDoesNotSeeToTheDesire)
 	const auto commands = FightEnds(mind);
 	EXPECT_FALSE(commands.seesToDesire);
 	EXPECT_EQ(mind.step, 1U);
+}
+
+// In Creature Isle, the fight step fails while the creature is less than half or more than two times as tall as the
+// other creature. The base game has no such limits.
+TEST(CreatureFightStep, InCreatureIsleTheHeightOverTheOtherHeightMustBeFromHalfToTwo)
+{
+	EXPECT_FALSE(creature_mind::FightSizeLimitsOf(edition::Edition::Base).has_value());
+	const auto limits = creature_mind::FightSizeLimitsOf(edition::Edition::CreatureIsle);
+	ASSERT_TRUE(limits.has_value());
+	EXPECT_FALSE(creature_mind::FightTooUnequal(15.0f, 15.0f, *limits));
+	EXPECT_FALSE(creature_mind::FightTooUnequal(7.5f, 15.0f, *limits));
+	EXPECT_FALSE(creature_mind::FightTooUnequal(30.0f, 15.0f, *limits));
+	EXPECT_TRUE(creature_mind::FightTooUnequal(7.4f, 15.0f, *limits));
+	EXPECT_TRUE(creature_mind::FightTooUnequal(30.5f, 15.0f, *limits));
+	EXPECT_TRUE(creature_mind::FightTooUnequal(15.0f, 0.0f, *limits));
+	EXPECT_FALSE(creature_mind::FightTooUnequal(0.0f, 0.0f, *limits));
+}
+
+TEST(CreatureFightStep, AFightTooUnequalStopsTheFightAndGivesTheAgendaUp)
+{
+	creature_mind::IdleMind mind;
+	creature_mind::Plan(mind, creature_mind::Activity::Planned,
+	                    {{.kind = Step::Kind::Fight, .object = 7}, {.kind = Step::Kind::Wait, .seconds = 1.0f}});
+	static_cast<void>(creature_mind::Think(mind, Fighting(true), NoRandom()));
+	auto senses = Fighting(true);
+	EXPECT_FALSE(creature_mind::Think(mind, senses, NoRandom()).failFight);
+	senses.fightTooUnequal = true;
+	const auto commands = creature_mind::Think(mind, senses, NoRandom());
+	EXPECT_TRUE(commands.failFight);
+	EXPECT_FALSE(commands.seesToDesire);
+	EXPECT_TRUE(mind.gaveUp);
+	EXPECT_EQ(mind.step, mind.agenda.size());
 }
 
 TEST(CreatureDesireSeenTo, OnlyARepairToFullLifeSeesToTheDesire)
