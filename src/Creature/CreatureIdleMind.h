@@ -986,6 +986,9 @@ struct Senses
 	std::optional<creature_player_attention::WatchPlayerView> watchPlayer;
 	/// Whether it is in a fight now
 	bool fighting {false};
+	/// Whether the creature is in the fight of a fight step and is too tall or too small for the other creature of the
+	/// step (see FightSizeLimitsOf)
+	bool fightTooUnequal {false};
 	/// The share of the town's people at worship, while a step moves the town's totem; none when the totem has no town
 	/// that can worship
 	std::optional<float> totemShare; /// The building that the creature planned last, while a step goes to it, faces it or casts
@@ -1100,6 +1103,8 @@ struct Commands
 	bool stopTeleportControl {false};
 	/// A fight to start with another creature, by its entity's number
 	std::optional<uint32_t> startFight;
+	/// The fight of the fight step stops, and the action of the agenda fails
+	bool failFight {false};
 	/// Sitting down this turn, it rests a little
 	bool restSitting {false};
 	/// A building to mend, and a thing to do away with, by their entities' numbers
@@ -1387,6 +1392,33 @@ void CarryDone(IdleMind& mind);
 [[nodiscard]] constexpr bool ForcedPlanWaits(bool heldActSetsFaintMark, bool marked, bool scripted) noexcept
 {
 	return heldActSetsFaintMark && marked && !scripted;
+}
+/// The limits of the height of a creature over the height of the other creature, while the two fight for a fight step
+struct FightSizeLimits
+{
+	float lowest {0.0f};
+	float highest {0.0f};
+};
+/// The size limits of a fight step. The base game has no limits. In Creature Isle, the fight step fails while the
+/// creature is less than half as tall or more than two times as tall as the other creature.
+[[nodiscard]] constexpr std::optional<FightSizeLimits> FightSizeLimitsOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return std::nullopt;
+	case edition::Edition::CreatureIsle:
+		return FightSizeLimits {.lowest = 0.5f, .highest = 2.0f};
+	}
+	return std::nullopt;
+}
+/// Whether the height of a creature over the height of the other creature is outside the limits. When the other
+/// creature has no height, the creature is too tall. When both have no height, the
+/// creature is in the limits, as in the game.
+[[nodiscard]] constexpr bool FightTooUnequal(float height, float otherHeight, const FightSizeLimits& limits) noexcept
+{
+	const float ratio = height / otherHeight;
+	return ratio < limits.lowest || limits.highest < ratio;
 }
 /// The kind of the game's step that a step stands for. A step that does the work of two of the game's steps gives the
 /// kind of the last of them.

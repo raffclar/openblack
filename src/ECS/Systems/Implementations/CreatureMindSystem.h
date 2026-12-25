@@ -74,7 +74,8 @@ public:
 	                            creature_mind::StartFireAgenda startFire = creature_mind::StartFireAgenda::None,
 	                            bool sleepWalksToClearPlace = true, bool scriptedWalkIgnoresNoRoute = false,
 	                            bool heldFoodFailsEatFromPile = false, bool scriptedWalkIgnoresFailedStart = false,
-	                            bool heldActSetsFaintMark = false)
+	                            bool heldActSetsFaintMark = false,
+	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -89,6 +90,7 @@ public:
 	    , _heldFoodFailsEatFromPile(heldFoodFailsEatFromPile)
 	    , _scriptedWalkIgnoresFailedStart(scriptedWalkIgnoresFailedStart)
 	    , _heldActSetsFaintMark(heldActSetsFaintMark)
+	    , _fightSizeLimits(fightSizeLimits)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -823,6 +825,8 @@ private:
 	bool _scriptedWalkIgnoresFailedStart;
 	/// The act on a thing in the hand sets the mark that the creature fainted (see creature_mind::HeldActSetsFaintMark)
 	bool _heldActSetsFaintMark;
+	/// The size limits of a fight step (see creature_mind::FightSizeLimitsOf)
+	std::optional<creature_mind::FightSizeLimits> _fightSizeLimits;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
