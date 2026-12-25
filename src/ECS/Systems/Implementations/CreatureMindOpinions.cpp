@@ -339,8 +339,9 @@ uint32_t OriginOf(const ecs::Registry& registry, entt::entity thing)
 	return registry.AnyOf<Town, Abode, Field>(thing) ? origin::k_ManMade : origin::k_Natural;
 }
 
-/// The size that the creature of a creature's player shows: the first creature of the player, else the creature itself
-float SizeOfPlayersCreature(const ecs::Registry& registry, const Creature& me)
+/// The size that the creature of a creature's player shows. None when the player has no creature, or when the creature
+/// has no player.
+std::optional<float> SizeOfPlayersCreature(const ecs::Registry& registry, const Creature& me)
 {
 	if (Locator::playerSystem::has_value())
 	{
@@ -352,7 +353,19 @@ float SizeOfPlayersCreature(const ecs::Registry& registry, const Creature& me)
 			}
 		}
 	}
-	return ShownSize(me);
+	return std::nullopt;
+}
+
+/// The thing is a creature that is taller than the creature of the player of the creature that looks at it. It is
+/// never taller when that player has no creature.
+bool HarderThan(const ecs::Registry& registry, const Creature* creature, const Creature* me)
+{
+	if (creature == nullptr || me == nullptr)
+	{
+		return false;
+	}
+	const auto players = SizeOfPlayersCreature(registry, *me);
+	return players.has_value() && ShownSize(*creature) > *players;
 }
 
 /// How many trees a forest has, grown and growing
@@ -534,7 +547,7 @@ std::optional<creature_tree::Belief> mind_detail::BeliefNowOf(const ecs::Registr
 	    .animate = registry.AnyOf<Villager, Animal, Creature>(entity),
 	    .player = BeliefPlayerOf(registry, entity),
 	    .creaturesPlayer = me != nullptr ? std::optional(PlayerNumberOf(me->owner)) : std::nullopt,
-	    .harderThanMe = creature != nullptr && me != nullptr && ShownSize(*creature) > SizeOfPlayersCreature(registry, *me),
+	    .harderThanMe = HarderThan(registry, creature, me),
 	    .creatureType = creature != nullptr ? static_cast<uint32_t>(creature::InfoRow(creature->species)) : 0,
 	});
 	SetKindAttributes(registry, entity, me, belief);
