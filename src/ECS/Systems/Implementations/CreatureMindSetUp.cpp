@@ -168,6 +168,7 @@
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
 #include "ECS/Systems/ForestSystemInterface.h"
@@ -370,6 +371,10 @@ const creature_mind_tables::Tables* CreatureMindSystem::GetTables()
 		const auto extraActions = Locator::infoExtras::has_value() ? Locator::infoExtras::value().ExtraCreatureActionRows()
 		                                                           : std::span<const CreatureActionInfo> {};
 		_tables = creature_mind_tables::Build(Locator::infoConstants::value(), extraActions);
+		if (Locator::edition::has_value())
+		{
+			_tables->attributeRules = creature_tree::AttributeRulesOf(Locator::edition::value().GetEdition());
+		}
 		_executors.clear();
 		std::ranges::transform(
 		    _tables->actions, std::back_inserter(_executors),
@@ -543,7 +548,7 @@ void CreatureMindSystem::ApplyLoaded(entt::entity creature, CreatureMindState& m
 {
 	if (const auto* tables = GetTables(); tables != nullptr)
 	{
-		creature_mind_model::RebuildTrees(loaded.learnt, tables->attributes);
+		creature_mind_model::RebuildTrees(loaded.learnt, tables->attributes, tables->attributeRules.ranges);
 	}
 	Abandon(creature, mind);
 	mind.planner = {};

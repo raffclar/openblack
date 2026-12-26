@@ -245,6 +245,9 @@ private:
 	/// of the body layer. A body that plays no action takes the forced action.
 	[[nodiscard]] static bool MayInterrupt(entt::entity creature, const components::CreatureAnimation& body,
 	                                       double interruptsAfter);
+	/// Fails the fight step of a creature that started a fight, while the fight plays, when the two creatures are too
+	/// different in size (see creature_mind::FightSizeLimitsOf). Gives true when the step failed.
+	bool FailUnequalFightStep(entt::entity creature);
 	/// Gives a creature its desires and what it has learnt, if it has none yet: as it is made (StartMind), else the first
 	/// time that its mind thinks, or sooner when it gets an order before then
 	void SetUpMind(entt::entity creature, const components::Creature& body, components::CreatureMindState& mind);

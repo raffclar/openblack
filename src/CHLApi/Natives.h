@@ -35,6 +35,7 @@ void StartCameraControl();
 void EndCameraControl();
 void SetWidescreen();
 void SetFocus();
+void SetFocusIsle();
 void HasCameraArrived();
 void FocusFollow();
 void PositionFollow();

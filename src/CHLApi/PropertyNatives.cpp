@@ -355,6 +355,11 @@ void SetScriptUlong() // 020 SET_SCRIPT_ULONG
 	ScriptMessage("setting the state of something neither a creature nor a villager");
 }
 
+namespace
+{
+bool IsDrowning(entt::entity object);
+} // namespace
+
 void ThingPlayAnim(const pack_numbers::PackNumbers& numbers) // Creature Isle 456 THING_PLAY_ANIM
 {
 	namespace rules = script::isle_play_anim;
@@ -404,15 +409,15 @@ void ThingPlayAnim(const pack_numbers::PackNumbers& numbers) // Creature Isle 45
 	}
 	if (IsDirectableVillager(object))
 	{
-		// The villager plays the animation in its script state for animations, then waits for the script
+		// The villager plays the animation in its script state for animations, then waits for the script. A villager
+		// that is not on the land takes no state and gives no message.
 		giveVillager(object, rules::PlaysOf(value));
-		auto& living = Locator::livingActionSystem::value();
-		if (!living.VillagerCanBeDirected(object))
+		if (rules::GivesNotLivingMessage(true, IsDrowning(object)))
 		{
 			ScriptMessage("Object not living for set state");
 			return;
 		}
-		living.VillagerSetScriptState(object, VillagerStates::ScriptPlayAnim);
+		Locator::livingActionSystem::value().VillagerSetScriptState(object, VillagerStates::ScriptPlayAnim);
 		return;
 	}
 	if (auto* mind = registry.TryGet<ecs::components::CreatureMindState>(object))

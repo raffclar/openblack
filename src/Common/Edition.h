@@ -72,6 +72,9 @@ struct StartFiles
 	/// edition. The file layer of the original Creature Isle reads only its own folder and its disc. Thus the challenge
 	/// file and the map script of the base game do not start a game of Creature Isle. The base game has no such folder.
 	bool settingsFilesInOwnFolder {false};
+	/// The game continues with no script when it does not find the challenge file. The original Creature Isle then loads
+	/// no script and starts no control script, and the start continues. openblack ends the start of the base game.
+	bool playsWithNoChallengeFile {false};
 
 	bool operator==(const StartFiles&) const = default;
 };
@@ -135,6 +138,9 @@ struct Start
 	Choice choice;
 	/// The folder of Creature Isle, for Creature Isle only. The game reads a file from this folder first.
 	std::optional<std::filesystem::path> folder;
+	/// For the base game only, the folder of Creature Isle when it is on the disk. The base game reads only the data and
+	/// the art of the Chicken and the Crocodile from it, so that it can load a creature that Creature Isle saved.
+	std::optional<std::filesystem::path> speciesFolder;
 };
 
 /// Finds the folder of Creature Isle on the disk, looks for its story, and applies the rules of Choose
