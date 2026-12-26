@@ -49,7 +49,8 @@ namespace openblack::ecs::world_objects
 /// of flowers, worship sites and the temple's heart
 [[nodiscard]] const GObjectInfo* EffectInfoOf(entt::entity object);
 /// The table row that the help reads for the texts of an object: the row of its kind, and also the row of the vortex
-/// between the lands in the table of static things. The other users of the rows do not know the vortex.
+/// between the lands in the table of static things. In Creature Isle, the dolphin of a script and the water cannon also
+/// have a row for the help. The other users of the rows do not know these things.
 [[nodiscard]] const GObjectInfo* HelpInfoOf(entt::entity object);
 /// A building's own row, found by its number and model
 [[nodiscard]] const GAbodeInfo* AbodeInfoOf(entt::entity object);
