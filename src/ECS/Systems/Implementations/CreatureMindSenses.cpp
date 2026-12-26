@@ -184,13 +184,12 @@ creature_look::WhileGoingInfo WhileGoingInfoOf(CreatureType species)
 	{
 		return {};
 	}
-	const auto& creatures = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(species);
-	if (row >= creatures.size())
+	const auto* row = LoadedCreatureRow(creature::InfoRow(species));
+	if (row == nullptr)
 	{
 		return {};
 	}
-	const auto& info = creatures.at(row);
+	const auto& info = *row;
 	return {
 	    .sweepHalfAngle = info.lookSweepHalfAngle,
 	    .sweepAngleStep = info.lookSweepAngleStep,
@@ -267,9 +266,8 @@ float RunLookBackSeconds(CreatureType species)
 	{
 		return 0.0f;
 	}
-	const auto& creatures = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(species);
-	return row < creatures.size() ? creatures.at(row).runLookBackSeconds : 0.0f;
+	const auto* info = LoadedCreatureRow(creature::InfoRow(species));
+	return info != nullptr ? info->runLookBackSeconds : 0.0f;
 }
 float RunLookAheadSeconds(CreatureType species)
 {
@@ -277,9 +275,8 @@ float RunLookAheadSeconds(CreatureType species)
 	{
 		return 0.0f;
 	}
-	const auto& creatures = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(species);
-	return row < creatures.size() ? creatures.at(row).runLookAheadSeconds : 0.0f;
+	const auto* info = LoadedCreatureRow(creature::InfoRow(species));
+	return info != nullptr ? info->runLookAheadSeconds : 0.0f;
 }
 
 std::optional<glm::vec3> GazePoint(const ecs::Registry& registry, entt::entity creature, const creature_mind::Gaze& gaze,

@@ -91,9 +91,7 @@ const GCreatureInfo* SpeciesInfo(CreatureType species)
 	{
 		return nullptr;
 	}
-	const auto& creatures = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(species);
-	return row < creatures.size() ? &creatures.at(row) : nullptr;
+	return LoadedCreatureRow(creature::InfoRow(species));
 }
 
 /// An animation's place in the creature spec and its name

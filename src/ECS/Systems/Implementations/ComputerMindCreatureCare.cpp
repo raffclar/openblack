@@ -137,9 +137,8 @@ float Starving(RuleContext& context, computer_mind::Mind& mind, uint16_t node)
 	{
 		return 0.0f;
 	}
-	const auto& infos = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(Entities().Get<const Creature>(creature).species);
-	if (row >= infos.size() || NeedsOf(creature).energy > infos.at(row).lowEnergyThreshold)
+	const auto* info = LoadedCreatureRow(creature::InfoRow(Entities().Get<const Creature>(creature).species));
+	if (info == nullptr || NeedsOf(creature).energy > info->lowEnergyThreshold)
 	{
 		return 0.0f;
 	}

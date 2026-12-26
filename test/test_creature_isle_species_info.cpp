@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#define LOCATOR_IMPLEMENTATIONS 1
+
 #include <cstdint>
 #include <cstring>
 
@@ -17,6 +19,7 @@
 
 #include "ECS/Components/Creature.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/Implementations/CreatureMindSystemDetail.h"
 #include "ECS/Systems/Implementations/MagicLiving.h"
 #include "Enums.h"
 #include "InfoConstants.h"
@@ -62,24 +65,30 @@ protected:
 		Locator::entitiesRegistry::reset();
 	}
 
-	/// Read an empty info block of the edition, with a combustion temperature of 200 in the first row after the rows of
-	/// the info struct, and give the tables to the locator
+	/// Read an empty info block of the edition, and give the tables to the locator. The first row after the rows of the
+	/// info struct has a combustion temperature of 200 and an aggression of 0.7.
 	void Load(edition::Edition edition)
 	{
 		const auto& layout = info::LayoutOf(edition);
 		std::vector<uint8_t> block(layout.BlockSize());
-		const auto offset =
-		    RowOffset(layout, info::Table::Creature, k_FirstExtraRow) + offsetof(GObjectInfo, combustionTemperature);
-		if (offset + sizeof(uint32_t) <= block.size())
-		{
-			const auto word = std::bit_cast<uint32_t>(200.0f);
-			std::memcpy(block.data() + offset, &word, sizeof(word));
-		}
+		const auto row = RowOffset(layout, info::Table::Creature, k_FirstExtraRow);
+		Write(block, row + offsetof(GObjectInfo, combustionTemperature), 200.0f);
+		Write(block, row + offsetof(GCreatureInfo, innateTraits) + sizeof(float), 0.7f);
 		auto data = InfoFile::ReadBlock(block, layout);
 		ASSERT_TRUE(data.has_value());
 		Locator::infoConstants::emplace(*data->constants);
 		Locator::infoExtras::emplace(*data->extras);
 		Locator::entitiesRegistry::emplace<Registry>();
+	}
+
+	/// Write a float into the block, when the block holds the place
+	static void Write(std::vector<uint8_t>& block, size_t offset, float value)
+	{
+		if (offset + sizeof(uint32_t) <= block.size())
+		{
+			const auto word = std::bit_cast<uint32_t>(value);
+			std::memcpy(block.data() + offset, &word, sizeof(word));
+		}
 	}
 
 	entt::entity CreatureOf(CreatureType species)
@@ -126,4 +135,17 @@ TEST_F(CreatureIsleSpeciesInfo, TheLoadedCreatureTableOfTheBaseGameEndsAfterItsR
 	Load(edition::Edition::Base);
 	EXPECT_EQ(LoadedCreatureRow(0), &Locator::infoConstants::value().creature.at(0));
 	EXPECT_EQ(LoadedCreatureRow(k_FirstExtraRow), nullptr);
+}
+
+TEST_F(CreatureIsleSpeciesInfo, TheMindOfTheChickenReadsTheRowOfItsSpecies)
+{
+	Load(edition::Edition::CreatureIsle);
+	EXPECT_EQ(systems::mind_detail::InnateTraitsOf(CreatureType::Chicken).aggression, 0.7f);
+	EXPECT_EQ(systems::mind_detail::InnateTraitsOf(CreatureType::Crocodile).aggression, 0.0f);
+}
+
+TEST_F(CreatureIsleSpeciesInfo, TheMindOfTheBaseGameHasNoTraitsForTheChicken)
+{
+	Load(edition::Edition::Base);
+	EXPECT_EQ(systems::mind_detail::InnateTraitsOf(CreatureType::Chicken).aggression, 0.0f);
 }
