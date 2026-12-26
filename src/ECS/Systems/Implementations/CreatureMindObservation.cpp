@@ -1169,7 +1169,7 @@ void CreatureMindSystem::LearnFromDeedSeen(entt::entity creature, CreatureMindSt
 	const auto lessons = creature_learning::ThingLessonsFor(context, entt::to_integral(creature));
 	const auto teach = [&](creature_mind_model::TreeKind kind, const creature_tree::Belief& belief) {
 		creature_mind_model::LearnSpread(learnt, kind, desire, belief, k_DeedSeenLesson, tables->dependencies,
-		                                 tables->attributes);
+		                                 tables->attributes, tables->attributeRules.ranges);
 	};
 	if (lessons.activity)
 	{

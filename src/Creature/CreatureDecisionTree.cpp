@@ -66,9 +66,9 @@ float LessShareBits(float sum, size_t count, size_t total)
 	return sum - part;
 }
 
-uint32_t RangeOf(Attribute attribute)
+uint32_t RangeOf(Attribute attribute, const AttributeRanges& ranges)
 {
-	return k_ScriptValueRanges.at(static_cast<size_t>(attribute));
+	return ranges.at(static_cast<size_t>(attribute));
 }
 
 /// The attributes that a branch below a test of the kind of thing can test: the ones still to test, less the kind, and
@@ -89,7 +89,8 @@ std::vector<Attribute> KindBranchAttributes(std::span<const Attribute> remaining
 }
 
 /// Grows the node for a set of examples, with the attributes still to test, appending it and its children
-size_t Grow(Tree& tree, std::vector<Episode> episodes, std::vector<Attribute> remaining, std::span<const Attribute> allowed)
+size_t Grow(Tree& tree, std::vector<Episode> episodes, std::vector<Attribute> remaining, std::span<const Attribute> allowed,
+            const AttributeRanges& ranges)
 {
 	const auto index = tree.nodes.size();
 	tree.nodes.emplace_back();
@@ -107,7 +108,7 @@ size_t Grow(Tree& tree, std::vector<Episode> episodes, std::vector<Attribute> re
 	float bestGain = 0.0f;
 	for (const auto attribute : remaining)
 	{
-		const auto gain = Gain(episodes, attribute);
+		const auto gain = Gain(episodes, attribute, ranges);
 		if (gain > bestGain)
 		{
 			bestGain = gain;
@@ -118,7 +119,7 @@ size_t Grow(Tree& tree, std::vector<Episode> episodes, std::vector<Attribute> re
 	{
 		return index;
 	}
-	const auto range = RangeOf(*best);
+	const auto range = RangeOf(*best, ranges);
 	std::map<uint32_t, std::vector<Episode>> split;
 	for (auto& episode : episodes)
 	{
@@ -141,7 +142,7 @@ size_t Grow(Tree& tree, std::vector<Episode> episodes, std::vector<Attribute> re
 		{
 			std::erase(attributes, *best);
 		}
-		const auto child = Grow(tree, std::move(subset), std::move(attributes), allowed);
+		const auto child = Grow(tree, std::move(subset), std::move(attributes), allowed, ranges);
 		tree.nodes[index].children.emplace_back(value, child);
 	}
 	return index;
@@ -266,14 +267,22 @@ std::vector<uint32_t> creature_tree::ToSlots(const Belief& belief)
 	return slots;
 }
 
-Belief creature_tree::CommonBelief(const CommonFacts& facts)
+Belief creature_tree::CommonBelief(const CommonFacts& facts, const AttributeRules& rules)
 {
 	Belief belief {.type = facts.type};
 	belief.Set(Allegiance, facts.player == facts.creaturesPlayer ? allegiance::k_Friendly : allegiance::k_Enemy);
 	belief.Set(Origin, facts.origin);
 	belief.Set(Animate, facts.animate ? 1 : 0);
 	belief.Set(PlayerNumber, std::min(facts.player.value_or(k_NoPlayerNumber), k_NoPlayerNumber));
-	belief.Set(HarderThanMe, facts.harderThanMe ? 1 : 0);
+	if (rules.animalTypeForHarder)
+	{
+		const auto last = rules.ranges.at(static_cast<size_t>(HarderThanMe)) - 1;
+		belief.Set(HarderThanMe, std::min(facts.animalType.value_or(k_NotAnAnimal), last));
+	}
+	else
+	{
+		belief.Set(HarderThanMe, facts.harderThanMe ? 1 : 0);
+	}
 	belief.Set(CreatureType, facts.creatureType);
 	belief.Set(Type, facts.type);
 	return belief;
@@ -319,16 +328,14 @@ uint32_t creature_tree::DominantDesireValue(uint32_t shownDesire)
 	return std::min(shownDesire, k_LastDesireValue);
 }
 
-uint32_t creature_tree::SpellKnowledgeValue(size_t miraclesKnown)
+uint32_t creature_tree::SpellKnowledgeValue(size_t miraclesKnown, uint32_t range)
 {
-	constexpr size_t k_LastKnowledgeValue = 42;
-	return static_cast<uint32_t>(std::min(miraclesKnown, k_LastKnowledgeValue));
+	return static_cast<uint32_t>(std::min(miraclesKnown, static_cast<size_t>(range) - 1));
 }
 
-uint32_t creature_tree::CarryingValue(std::optional<uint32_t> objectType)
+uint32_t creature_tree::CarryingValue(std::optional<uint32_t> objectType, uint32_t range)
 {
-	constexpr uint32_t k_LastObjectType = 44;
-	return std::min(objectType.value_or(k_CarriesNothing), k_LastObjectType);
+	return std::min(objectType.value_or(k_CarriesNothing), range - 1);
 }
 
 void creature_tree::AddEpisode(std::vector<Episode>& episodes, Episode episode)
@@ -409,13 +416,13 @@ float creature_tree::Entropy(std::span<const Episode> episodes)
 	return sum * k_Third;
 }
 
-float creature_tree::Gain(std::span<const Episode> episodes, Attribute attribute)
+float creature_tree::Gain(std::span<const Episode> episodes, Attribute attribute, const AttributeRanges& ranges)
 {
 	if (episodes.empty())
 	{
 		return 0.0f;
 	}
-	const auto range = RangeOf(attribute);
+	const auto range = RangeOf(attribute, ranges);
 	std::map<uint32_t, std::vector<Episode>> split;
 	for (const auto& episode : episodes)
 	{
@@ -440,7 +447,7 @@ float creature_tree::Gain(std::span<const Episode> episodes, Attribute attribute
 	return (Entropy(episodes) - remainder) / std::max(splitInfo, 1.0f);
 }
 
-Tree creature_tree::Build(std::span<const Episode> episodes, std::span<const Attribute> allowed)
+Tree creature_tree::Build(std::span<const Episode> episodes, std::span<const Attribute> allowed, const AttributeRanges& ranges)
 {
 	Tree tree;
 	if (episodes.empty())
@@ -449,7 +456,7 @@ Tree creature_tree::Build(std::span<const Episode> episodes, std::span<const Att
 	}
 	std::vector<Attribute> common;
 	std::ranges::copy_if(allowed, std::back_inserter(common), IsCommon);
-	Grow(tree, {episodes.begin(), episodes.end()}, std::move(common), allowed);
+	Grow(tree, {episodes.begin(), episodes.end()}, std::move(common), allowed, ranges);
 	return tree;
 }
 
@@ -493,9 +500,9 @@ float creature_tree::Usefulness(float utility)
 	return std::clamp(usefulness, 0.0f, k_MostUsefulness);
 }
 
-Tree creature_tree::DistinctionTree(Attribute attribute, uint32_t value)
+Tree creature_tree::DistinctionTree(Attribute attribute, uint32_t value, const AttributeRanges& ranges)
 {
-	const auto range = k_ScriptValueRanges.at(static_cast<size_t>(attribute));
+	const auto range = ranges.at(static_cast<size_t>(attribute));
 	Tree tree;
 	tree.nodes.reserve(static_cast<size_t>(range) + 1);
 	tree.nodes.push_back({.test = attribute, .branches = range});
