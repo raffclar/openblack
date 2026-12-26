@@ -1349,6 +1349,16 @@ CreatureLocomotionSystem::MoveResult CreatureLocomotionSystem::FleeFrom(entt::en
 
 bool CreatureLocomotionSystem::TurnToFace(entt::entity creature, glm::vec2 point)
 {
+	// A script can make a creature and tell it to face a point before the creature moved one time. In the original
+	// game, the creature turns on its next turn. Thus the creature starts where it stands now, and the turn is not lost.
+	auto& registry = Locator::entitiesRegistry::value();
+	if (auto* self = registry.TryGet<CreatureLocomotion>(creature); self != nullptr && !self->started)
+	{
+		if (const auto* transform = registry.TryGet<const Transform>(creature); transform != nullptr)
+		{
+			StartAt(*self, *transform);
+		}
+	}
 	const auto heading = HeadingToFace(creature, point);
 	return heading.has_value() && TurnToHeading(creature, *heading);
 }

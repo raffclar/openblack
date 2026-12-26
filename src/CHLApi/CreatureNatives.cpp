@@ -164,6 +164,7 @@
 #include "Help/HelpProfile.h"
 #include "Help/Spirits.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Input/GameActionMapInterface.h"
 #include "Input/LocalPlayer.h"
 #include "Locator.h"
@@ -1859,18 +1860,21 @@ void OpposingCreature() // 332 OPPOSING_CREATURE
 	    Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetPrimaryCreature(player) : std::nullopt;
 	const auto* body =
 	    creature.has_value() ? Locator::entitiesRegistry::value().TryGet<const ecs::components::Creature>(*creature) : nullptr;
-	const auto& table = Locator::infoConstants::value().scriptOpposingCreature;
+	// In Creature Isle, the table has a row for each of the two new species after the rows of the base game
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
 	const auto row = body != nullptr ? script::property_rules::ScriptCreatureType(body->species) : 0;
+	const auto* opposing =
+	    body != nullptr ? openblack::info::ScriptOpposingCreatureRowIn(Locator::infoConstants::value(), extras, row) : nullptr;
 	constexpr uint32_t k_Gods = 3;
-	if (body == nullptr || row >= table.size() || god >= k_Gods)
+	if (opposing == nullptr || god >= k_Gods)
 	{
 		// The game reads its table regardless (and without a creature fails)
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "No opposing creature for god {}", god);
 		Pushi(0);
 		return;
 	}
-	static_assert(std::tuple_size_v<decltype(table.at(row).byGod)> == k_Gods);
-	Pushi(static_cast<int32_t>(table.at(row).byGod.at(god)));
+	static_assert(std::tuple_size_v<decltype(opposing->byGod)> == k_Gods);
+	Pushi(static_cast<int32_t>(opposing->byGod.at(god)));
 }
 
 void GetBellyPosition() // 337 GET_BELLY_POSITION
