@@ -3048,6 +3048,8 @@ openblack_setup_and_add_test(test_screenshot_series debug/test_screenshot_series
 openblack_setup_and_add_test(test_creature_opinion_clock test_creature_opinion_clock.cpp)
 # In Creature Isle, magic reads the rows of the chicken and the crocodile
 openblack_setup_and_add_test(test_creature_isle_species_info test_creature_isle_species_info.cpp)
+# In Creature Isle, the help reads the rows of the dolphin and the water cannon
+openblack_setup_and_add_test(test_creature_isle_help_rows test_creature_isle_help_rows.cpp)
 openblack_setup_and_add_test(test_creature_miracle_effects test_creature_miracle_effects.cpp)
 openblack_setup_and_add_test(test_miracle_effect_reach test_miracle_effect_reach.cpp)
 openblack_setup_and_add_test(

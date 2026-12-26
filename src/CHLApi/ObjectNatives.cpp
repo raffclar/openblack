@@ -699,8 +699,7 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	case ObjectType::Cannon:
 	{
 		// In Creature Isle, a water cannon on the land. It always has its own row and its own size.
-		constexpr auto k_CannonRow = static_cast<MobileStaticInfo>(86);
-		const auto* row = GMobileStaticInfo::FindRow(k_CannonRow);
+		const auto* row = GMobileStaticInfo::FindRow(static_cast<MobileStaticInfo>(water_cannon::k_CannonRow));
 		if (row == nullptr)
 		{
 			break;
