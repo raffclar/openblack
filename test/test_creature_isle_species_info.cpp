@@ -55,6 +55,25 @@ size_t RowOffset(const info::FileLayout& layout, info::Table table, size_t row)
 	return offset;
 }
 
+/// The offset in a row of the creature table of the file, from the offset in the row of the base game. The columns that the
+/// file adds before that place move it.
+size_t FileOffset(const info::FileLayout& layout, size_t baseOffset)
+{
+	auto offset = baseOffset;
+	for (const auto& entry : layout.tables)
+	{
+		if (entry.table != info::Table::Creature)
+		{
+			continue;
+		}
+		for (const auto& column : entry.Columns())
+		{
+			offset += column.at <= baseOffset ? column.size : 0;
+		}
+	}
+	return offset;
+}
+
 class CreatureIsleSpeciesInfo: public ::testing::Test
 {
 protected:
@@ -73,7 +92,7 @@ protected:
 		std::vector<uint8_t> block(layout.BlockSize());
 		const auto row = RowOffset(layout, info::Table::Creature, k_FirstExtraRow);
 		Write(block, row + offsetof(GObjectInfo, combustionTemperature), 200.0f);
-		Write(block, row + offsetof(GCreatureInfo, innateTraits) + sizeof(float), 0.7f);
+		Write(block, row + FileOffset(layout, offsetof(GCreatureInfo, innateTraits) + sizeof(float)), 0.7f);
 		auto data = InfoFile::ReadBlock(block, layout);
 		ASSERT_TRUE(data.has_value());
 		Locator::infoConstants::emplace(*data->constants);
