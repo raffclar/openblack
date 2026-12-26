@@ -676,7 +676,7 @@ void PopulateContainer() // 109 POPULATE_CONTAINER
 	const auto type = Pop().intVal;
 	const auto count = populate::CountOf(Popf());
 	const auto container = PopObject();
-	if (!populate::IsValidType(type))
+	if (!script::object_types::IsCreatable(ObjectTypes(), type))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid type={}", type);
 		// The game leaves a value on the stack here although the statement gives none back

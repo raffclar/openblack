@@ -1944,8 +1944,7 @@ void IsOfType() // 192 IS_OF_TYPE
 	const auto subtype = Pop().uintVal;
 	const auto type = Pop().intVal;
 	const auto object = PopObject();
-	constexpr int32_t k_LastType = 41;
-	if (type < 1 || type > k_LastType)
+	if (!script::object_types::IsCreatable(ObjectTypes(), type))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Script object type {} out of range", type);
 		Pushb(false);
