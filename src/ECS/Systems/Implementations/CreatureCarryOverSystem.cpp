@@ -296,11 +296,13 @@ void CreatureCarryOverSystem::ReadIfNoneKept()
 		return;
 	}
 	auto file = std::make_shared<creaturemind::MindFileData>();
-	const auto read = creaturemind::ReadFile(path, *file, creaturemind::MindNames::FromVersion21, ecs::CreatureMindLimits());
+	const auto limits = ecs::CreatureMindLimits();
+	const auto read = creaturemind::ReadFile(path, *file, creaturemind::MindNames::FromVersion21, limits);
 	if (read != creaturemind::MindResult::Success)
 	{
+		const auto why = ecs::IsleSpeciesRefusal(file->speciesRow, read, limits);
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's kept creature could not be read from {}: {}",
-		                   player_profiles::PathForLog(path), creaturemind::ResultToStr(read));
+		                   player_profiles::PathForLog(path), why.value_or(creaturemind::ResultToStr(read)));
 		return;
 	}
 	if (creature_carry_over::RestoreLostLeashes(*file))

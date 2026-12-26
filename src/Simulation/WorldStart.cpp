@@ -24,6 +24,7 @@
 #include <string_view>
 #include <system_error>
 #include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -41,6 +42,7 @@
 
 #include "3D/AllMeshes.h"
 #include "3D/CameraEdits.h"
+#include "3D/CreatureBody.h"
 #include "3D/CreatureCaveTrophies.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandLightTable.h"
@@ -57,6 +59,7 @@
 #include "Common/ErrorReportsInterface.h"
 #include "Common/GameRandom.h"
 #include "Common/Platform.h"
+#include "Common/PlayerProfiles.h"
 #include "Common/RandomNumberManager.h"
 #include "Common/StringUtils.h"
 #include "Creature/CreatureArt.h"
@@ -103,6 +106,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "EngineConfig.h"
+#include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Gestures/GestureHints.h"
 #include "Graphics/Texture2D.h"
@@ -283,11 +287,10 @@ CreatureType SpeciesOfBodyFile(const std::filesystem::path& path, const morph::M
 
 /// The seven meshes that each body file of the folder Data/CTR names. The game finds the mesh of each look of a species
 /// by these names.
-std::vector<creature_art::BodyFileMeshes> ReadBodyFileMeshes()
+std::vector<creature_art::BodyFileMeshes> ReadBodyFileMeshes(const std::filesystem::path& folder)
 {
 	auto& fileSystem = Locator::filesystem::value();
 	std::vector<creature_art::BodyFileMeshes> files;
-	const auto folder = fileSystem.GetPath<filesystem::Path::Data>() / "CTR";
 	if (!fileSystem.Exists(folder))
 	{
 		return files;
@@ -398,6 +401,122 @@ void HoldCreatureRig(const std::filesystem::path& path, const std::filesystem::p
 	{
 		Locator::creatureArtSystem::value().HoldSpecies(species);
 	}
+}
+
+/// For the base game only, the folder of Creature Isle that it reads the Chicken and the Crocodile from
+std::optional<std::filesystem::path> SpeciesFolder()
+{
+	return Locator::edition::has_value() ? Locator::edition::value().GetSpeciesFolder() : std::nullopt;
+}
+
+/// Whether the species is a species of Creature Isle that the base game reads from the folder of Creature Isle: the
+/// Chicken or the Crocodile
+constexpr bool IsVisitingSpecies(CreatureType species)
+{
+	return species != CreatureType::Unknown && creature::InfoRow(species) >= k_BaseCreatureSpeciesCount;
+}
+
+/// A sub-folder of the folder of Creature Isle, in any letter case
+std::filesystem::path IsleSubFolder(const std::filesystem::path& folder, const std::filesystem::path& sub)
+{
+	return filesystem::FileSystemInterface::PathInAnyCase(folder, sub);
+}
+
+/// Registers the creature meshes of the folder. The body files give the ids of the mesh of each look. With no body
+/// files, the name of the mesh file gives its species and its look.
+void RegisterCreatureMeshes(const std::filesystem::path& folder,
+                            const std::unordered_map<std::string, std::vector<entt::id_type>>& meshIdsOfNames)
+{
+	auto& meshManager = Locator::resources::value().GetMeshes();
+	Locator::filesystem::value().Iterate(folder, false, [&meshManager, &meshIdsOfNames](const std::filesystem::path& f) {
+		const auto& fileName = f.stem().string();
+		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Loading creature mesh: {}", fileName);
+		try
+		{
+			if (string_utils::BeginsWith(fileName, "Hand"))
+			{
+				return;
+			}
+
+			std::vector<entt::id_type> meshIds;
+			if (meshIdsOfNames.empty())
+			{
+				meshIds.push_back(creature::GetIdFromMeshName(fileName));
+			}
+			else if (const auto found = meshIdsOfNames.find(string_utils::LowerCase(fileName)); found != meshIdsOfNames.end())
+			{
+				meshIds = found->second;
+			}
+			else
+			{
+				SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "No body file names the creature mesh {}", fileName);
+			}
+			for (const auto meshId : meshIds)
+			{
+				RegisterFile(meshManager, meshId, f, resources::L3DLoader::FromDiskTag {}, f);
+				if constexpr (k_HoldsCreatureArt)
+				{
+					HoldCreatureMesh(fileName, meshId, f);
+				}
+			}
+		}
+		catch (std::runtime_error& err)
+		{
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "{}", err.what());
+		}
+	});
+}
+
+/// Registers the meshes of the Chicken and the Crocodile from the folder of Creature Isle. The base game has no files
+/// of these species.
+void RegisterVisitingSpeciesMeshes(const std::filesystem::path& folder)
+{
+	const auto bodyFolder = IsleSubFolder(folder, std::filesystem::path("Data") / "CTR");
+	const auto meshFolder = IsleSubFolder(folder, std::filesystem::path("Data") / "CreatureMesh");
+	std::error_code error;
+	if (!std::filesystem::is_directory(bodyFolder, error) || !std::filesystem::is_directory(meshFolder, error))
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The folder of Creature Isle has no creature art in \"{}\"",
+		                   player_profiles::PathForLog(folder));
+		return;
+	}
+	auto bodies = ReadBodyFileMeshes(bodyFolder);
+	std::erase_if(bodies, [](const auto& file) { return !IsVisitingSpecies(file.species); });
+	if (bodies.empty())
+	{
+		return;
+	}
+	RegisterCreatureMeshes(meshFolder, creature_art::MeshIdsOfNames(bodies));
+}
+
+/// The base game adds the creature rows of the Chicken and the Crocodile from the info file of Creature Isle, so that it
+/// can load a creature that Creature Isle saved. Without the file, the game refuses a mind file of these species.
+void AddVisitingCreatureRows(const std::filesystem::path& folder, info::InfoExtras& extras)
+{
+	const auto path = IsleSubFolder(folder, std::filesystem::path("Scripts") / "info.dat");
+	std::error_code error;
+	if (!std::filesystem::is_regular_file(path, error))
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"),
+		                   "The folder of Creature Isle has no info file. The game refuses a creature file of a Chicken or a "
+		                   "Crocodile: {}",
+		                   player_profiles::PathForLog(path));
+		return;
+	}
+	InfoFile infoFile;
+	const auto isle = infoFile.LoadFromFile(path, info::LayoutOf(edition::Edition::CreatureIsle));
+	if (!isle.has_value())
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"),
+		                   "The game cannot read the info file of Creature Isle. It refuses a creature file of a Chicken or a "
+		                   "Crocodile: {}",
+		                   player_profiles::PathForLog(path));
+		return;
+	}
+	const auto rows = isle->extras->ExtraCreatureRows();
+	extras.AddVisitingCreatureRows(rows);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game read {} creature rows of Creature Isle from {}", rows.size(),
+	                   player_profiles::PathForLog(path));
 }
 
 /// The edition that the game plays. A program with no edition service plays the base game.
@@ -758,46 +877,13 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	view.StartupStep("clip sounds");
 	// The body files of the species name the mesh of each look. A mesh that no body file names is not a mesh of a
 	// species. With no body files, the name of the mesh file gives its species and its look.
-	const auto meshIdsOfNames = creature_art::MeshIdsOfNames(ReadBodyFileMeshes());
-	fileSystem.Iterate(
-	    fileSystem.GetPath<Path::CreatureMesh>(), false, [&meshManager, &meshIdsOfNames](const std::filesystem::path& f) {
-		    const auto& fileName = f.stem().string();
-		    SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Loading creature mesh: {}", fileName);
-		    try
-		    {
-			    if (string_utils::BeginsWith(fileName, "Hand"))
-			    {
-				    return;
-			    }
-
-			    std::vector<entt::id_type> meshIds;
-			    if (meshIdsOfNames.empty())
-			    {
-				    meshIds.push_back(creature::GetIdFromMeshName(fileName));
-			    }
-			    else if (const auto found = meshIdsOfNames.find(string_utils::LowerCase(fileName));
-			             found != meshIdsOfNames.end())
-			    {
-				    meshIds = found->second;
-			    }
-			    else
-			    {
-				    SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "No body file names the creature mesh {}", fileName);
-			    }
-			    for (const auto meshId : meshIds)
-			    {
-				    RegisterFile(meshManager, meshId, f, resources::L3DLoader::FromDiskTag {}, f);
-				    if constexpr (k_HoldsCreatureArt)
-				    {
-					    HoldCreatureMesh(fileName, meshId, f);
-				    }
-			    }
-		    }
-		    catch (std::runtime_error& err)
-		    {
-			    SPDLOG_LOGGER_ERROR(spdlog::get("game"), "{}", err.what());
-		    }
-	    });
+	const auto meshIdsOfNames = creature_art::MeshIdsOfNames(ReadBodyFileMeshes(fileSystem.GetPath<Path::Data>() / "CTR"));
+	RegisterCreatureMeshes(fileSystem.GetPath<Path::CreatureMesh>(), meshIdsOfNames);
+	// The base game also registers the meshes of the Chicken and the Crocodile of Creature Isle, when it found them
+	if (const auto folder = SpeciesFolder(); folder.has_value())
+	{
+		RegisterVisitingSpeciesMeshes(*folder);
+	}
 
 	// In Creature Isle, a female creature has a mesh of its own and the skins of the file of that mesh
 	if (const auto path = FemaleMeshOf(creature::k_FemaleSpecies); !path.empty())
@@ -979,6 +1065,12 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		{
 			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Failed to load game info data.");
 			return false;
+		}
+		// The base game also keeps the creature rows of the Chicken and the Crocodile, when it found the files of Creature
+		// Isle. The count of the species of the game does not change.
+		if (const auto folder = SpeciesFolder(); folder.has_value())
+		{
+			AddVisitingCreatureRows(*folder, *result->extras);
 		}
 		Locator::infoConstants::reset(result->constants.release());
 		Locator::infoExtras::reset(result->extras.release());
@@ -1346,67 +1438,88 @@ void LoadCreatureRigs()
 		return;
 	}
 	const auto specDirectory = fileSystem.FindPath(specPath).parent_path();
-	const auto meshDirectory = fileSystem.GetPath<filesystem::Path::CreatureMesh>();
 	auto& rigs = Locator::resources::value().GetCreatureRigs();
-	fileSystem.Iterate(directory, false, [&](const std::filesystem::path& path) {
-		if (string_utils::LowerCase(path.extension().string()) != ".cbn")
-		{
-			return;
-		}
-		if constexpr (k_HoldsCreatureArt)
-		{
-			HoldCreatureRig(path, specDirectory, meshDirectory);
-			return;
-		}
-		// Only the header of the species' animations is read now, for which species they are; the rest when the species
-		// is first wanted
-		pack::PackFile pack;
-		const auto stream = fileSystem.GetData(path);
-		const auto block =
-		    pack.ReadFile(*stream, {"Creature"}) == pack::PackResult::Success ? pack.GetUnreadBlock("Creature") : std::nullopt;
-		if (!block.has_value())
-		{
-			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Unable to read the Creature block of {}", path.string());
-			return;
-		}
-		if (block->size < sizeof(morph::MorphHeader))
-		{
-			return;
-		}
-		morph::MorphHeader header {};
-		stream->clear();
-		stream->seekg(static_cast<std::streamoff>(block->offset));
-		stream->read(reinterpret_cast<char*>(&header), sizeof(header));
-		const auto species = SpeciesOfBodyFile(path, header);
-		if (!*stream || species == CreatureType::Unknown)
-		{
-			return;
-		}
-		// The creature paints its skins from the files of its base, evil and good meshes when it first shows.
-		// Register them, so that the game loads them behind the loading screen.
-		auto& files = Locator::resources::value().GetL3DFiles();
-		const auto registerSkins = [&files, &meshDirectory](const std::array<char, 0x20>& field) {
-			const std::string_view raw(field.data(), field.size());
-			const std::string name(raw.substr(0, raw.find(char {})));
-			if (!name.empty())
+	// The rigs of a folder. For the folder of Creature Isle, the base game takes only the species that it has no files of.
+	const auto registerFrom = [&](const std::filesystem::path& rigFolder, const std::filesystem::path& specFolder,
+	                              const std::filesystem::path& meshDirectory, bool onlyVisiting) {
+		fileSystem.Iterate(rigFolder, false, [&](const std::filesystem::path& path) {
+			if (string_utils::LowerCase(path.extension().string()) != ".cbn")
 			{
-				const auto skinPath = meshDirectory / (name + ".l3d");
-				RegisterFile(files, creature_skin::MeshFileId(name), skinPath, resources::L3DFileLoader::FromDiskTag {},
-				             skinPath);
+				return;
 			}
-		};
-		registerSkins(header.baseMeshName);
-		registerSkins(header.variantMeshNames.at(static_cast<size_t>(creature::CreatureRig::Mesh::Evil) - 1));
-		registerSkins(header.variantMeshNames.at(static_cast<size_t>(creature::CreatureRig::Mesh::Good) - 1));
-		rigs.Register(
-		    creature::GetRigId(species),
-		    [path, block = *block, specDirectory, meshDirectory, species] {
-			    return resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {},
-			                                           ReadCreatureBlock(path, block), specDirectory, meshDirectory,
-			                                           FemaleMeshOf(species));
-		    },
-		    block->size);
-	});
+			if (onlyVisiting && !IsVisitingSpecies(creature_art::SpeciesOfAnimationFile(path.stem().string())))
+			{
+				return;
+			}
+			if constexpr (k_HoldsCreatureArt)
+			{
+				HoldCreatureRig(path, specFolder, meshDirectory);
+				return;
+			}
+			// Only the header of the species' animations is read now, for which species they are; the rest when the species
+			// is first wanted
+			pack::PackFile pack;
+			const auto stream = fileSystem.GetData(path);
+			const auto block = pack.ReadFile(*stream, {"Creature"}) == pack::PackResult::Success
+			                       ? pack.GetUnreadBlock("Creature")
+			                       : std::nullopt;
+			if (!block.has_value())
+			{
+				SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Unable to read the Creature block of {}", path.string());
+				return;
+			}
+			if (block->size < sizeof(morph::MorphHeader))
+			{
+				return;
+			}
+			morph::MorphHeader header {};
+			stream->clear();
+			stream->seekg(static_cast<std::streamoff>(block->offset));
+			stream->read(reinterpret_cast<char*>(&header), sizeof(header));
+			const auto species = SpeciesOfBodyFile(path, header);
+			if (!*stream || species == CreatureType::Unknown)
+			{
+				return;
+			}
+			// The creature paints its skins from the files of its base, evil and good meshes when it first shows.
+			// Register them, so that the game loads them behind the loading screen.
+			auto& files = Locator::resources::value().GetL3DFiles();
+			const auto registerSkins = [&files, &meshDirectory](const std::array<char, 0x20>& field) {
+				const std::string_view raw(field.data(), field.size());
+				const std::string name(raw.substr(0, raw.find(char {})));
+				if (!name.empty())
+				{
+					const auto skinPath = filesystem::FileSystemInterface::PathInAnyCase(meshDirectory, name + ".l3d");
+					RegisterFile(files, creature_skin::MeshFileId(name), skinPath, resources::L3DFileLoader::FromDiskTag {},
+					             skinPath);
+				}
+			};
+			registerSkins(header.baseMeshName);
+			registerSkins(header.variantMeshNames.at(static_cast<size_t>(creature::CreatureRig::Mesh::Evil) - 1));
+			registerSkins(header.variantMeshNames.at(static_cast<size_t>(creature::CreatureRig::Mesh::Good) - 1));
+			rigs.Register(
+			    creature::GetRigId(species),
+			    [path, block = *block, specFolder, meshDirectory, species] {
+				    return resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {},
+				                                           ReadCreatureBlock(path, block), specFolder, meshDirectory,
+				                                           FemaleMeshOf(species));
+			    },
+			    block->size);
+		});
+	};
+	registerFrom(directory, specDirectory, fileSystem.GetPath<filesystem::Path::CreatureMesh>(), false);
+	// The base game also reads the rigs of the Chicken and the Crocodile of Creature Isle, when it found them
+	if (const auto folder = SpeciesFolder(); folder.has_value())
+	{
+		const auto isleDirectory = IsleSubFolder(*folder, std::filesystem::path("Data") / "CTR");
+		std::error_code error;
+		if (std::filesystem::is_directory(isleDirectory, error))
+		{
+			// The body files of Creature Isle name the creature spec file of Creature Isle, which is in its folder
+			registerFrom(isleDirectory, IsleSubFolder(*folder, "Data"),
+			             IsleSubFolder(*folder, std::filesystem::path("Data") / "CreatureMesh"), true);
+		}
+	}
 }
 
 void LoadCreatureSkinArt()

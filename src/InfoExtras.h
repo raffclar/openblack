@@ -128,6 +128,10 @@ public:
 	/// the rows of the info struct do. The rows stop at the first row that has no balance row. The reader calls this
 	/// after it fills the rows.
 	void KeepCreatureRows();
+	/// Add creature rows from the info file of another game after the kept rows. The base game adds the rows of the
+	/// Chicken and the Crocodile from the file of Creature Isle, so that it can load a creature that Creature Isle saved.
+	/// The count of the species of the game does not change, so the scripts and the lands of the game see no new species.
+	void AddVisitingCreatureRows(std::span<const GCreatureInfo> rows);
 	/// The extra rows of the crop field type table, as field type rows. In Creature Isle the special crop of a trial is
 	/// such a row.
 	[[nodiscard]] std::span<const GFieldTypeInfo> ExtraFieldTypeRows() const noexcept { return _fieldTypeRows; }
