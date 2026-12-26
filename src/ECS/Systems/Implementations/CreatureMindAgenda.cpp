@@ -1961,6 +1961,22 @@ void CreatureMindSystem::GiveUpAction(entt::entity creature)
 	AbandonAction(creature);
 }
 
+bool CreatureMindSystem::FailUnequalFightStep(entt::entity creature)
+{
+	// The mind of a creature that started a fight stands still while the fight plays. But the fight step of its agenda
+	// continues, and it tests the sizes of the two creatures on each turn.
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* fighting = registry.TryGet<const CreatureFighting>(creature);
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	if (fighting == nullptr || !fighting->madeArena || mind == nullptr ||
+	    !FightTooUnequal(registry, creature, mind->idle, _fightSizeLimits))
+	{
+		return false;
+	}
+	GiveUpAction(creature);
+	return true;
+}
+
 void CreatureMindSystem::StopAndGiveUpAction(entt::entity creature)
 {
 	auto& registry = Locator::entitiesRegistry::value();
