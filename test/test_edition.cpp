@@ -69,7 +69,16 @@ TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 	                                                            .startQuestion = false,
 	                                                            .shownVersion = 100,
 	                                                            .settingsMapFile = true,
-	                                                            .settingsFilesInOwnFolder = true}));
+	                                                            .settingsFilesInOwnFolder = true,
+	                                                            .playsWithNoChallengeFile = true}));
+}
+
+// With no challenge file, the original Creature Isle loads no script and the start continues. In the base game,
+// openblack ends the start.
+TEST(Edition, OnlyCreatureIsleStartsWithNoChallengeFile)
+{
+	EXPECT_FALSE(StartFilesOf(Edition::Base).playsWithNoChallengeFile);
+	EXPECT_TRUE(StartFilesOf(Edition::CreatureIsle).playsWithNoChallengeFile);
 }
 
 // Only the base game has the start-of-game question

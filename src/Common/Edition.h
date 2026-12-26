@@ -72,6 +72,9 @@ struct StartFiles
 	/// edition. The file layer of the original Creature Isle reads only its own folder and its disc. Thus the challenge
 	/// file and the map script of the base game do not start a game of Creature Isle. The base game has no such folder.
 	bool settingsFilesInOwnFolder {false};
+	/// The game continues with no script when it does not find the challenge file. The original Creature Isle then loads
+	/// no script and starts no control script, and the start continues. openblack ends the start of the base game.
+	bool playsWithNoChallengeFile {false};
 
 	bool operator==(const StartFiles&) const = default;
 };

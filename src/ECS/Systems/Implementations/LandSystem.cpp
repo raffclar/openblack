@@ -1950,11 +1950,16 @@ bool LandSystem::StartChallengeScripts(bool startStory)
 {
 	auto& fileSystem = Locator::filesystem::value();
 	const auto challengePath = ChallengePath();
-	if (!fileSystem.Exists(challengePath))
+	const bool found = fileSystem.Exists(challengePath);
+	if (!found)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Challenge file not found at {}",
 		                    (fileSystem.GetGamePath() / challengePath).generic_string());
-		return false;
+		// Creature Isle continues with no script. The base game ends the start.
+		if (!edition::StartFilesOf(GameEdition()).playsWithNoChallengeFile)
+		{
+			return false;
+		}
 	}
 	auto& chlapi = Locator::chlapi::value();
 	auto& lhvm = Locator::vm::value();
@@ -1977,6 +1982,11 @@ bool LandSystem::StartChallengeScripts(bool startStory)
 	    },
 	    [](uint32_t object) { Locator::scriptObjects::value().AddReference(static_cast<entt::entity>(object)); },
 	    [](uint32_t object) { Locator::scriptObjects::value().RemoveReference(static_cast<entt::entity>(object)); });
+	if (!found)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game continues with no script");
+		return true;
+	}
 	try
 	{
 		lhvm.LoadBinary(fileSystem.ReadAll(challengePath));
