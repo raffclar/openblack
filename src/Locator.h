@@ -306,7 +306,8 @@ void InitializeWindow(const std::string& title, int width, int height, windowing
                       bool background = false);
 /// The game that the program plays, with the folder of the files of Creature Isle. The program calls it one time, before
 /// the other services.
-void InitializeEdition(edition::Edition edition, std::optional<std::filesystem::path> folder = std::nullopt);
+void InitializeEdition(edition::Edition edition, std::optional<std::filesystem::path> folder = std::nullopt,
+                       std::optional<std::filesystem::path> speciesFolder = std::nullopt);
 /// The services that the game and the dedicated server share, first of all: the profiler, the events, the files and the
 /// random numbers
 void InitializeSimulationCore();

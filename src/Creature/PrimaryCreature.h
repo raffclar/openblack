@@ -16,9 +16,18 @@
 
 #include <entt/entity/entity.hpp>
 
+#include "Enums.h"
+
 /// Which of a player's creatures is their primary one: the earliest they got that is still theirs
 namespace openblack::primary_creature
 {
+
+/// Whether a player can have a creature. A creature of the neutral player is a creature of no player. Code that asks
+/// for the creature of no player finds none. Each other player can have a creature.
+[[nodiscard]] constexpr bool HasCreatureOf(PlayerNames player) noexcept
+{
+	return player != PlayerNames::NEUTRAL;
+}
 
 /// Remembers that a player got a creature, after those they got before; a creature already listed keeps its place
 void Acquire(std::vector<entt::entity>& acquired, entt::entity creature);

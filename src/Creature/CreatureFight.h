@@ -399,6 +399,9 @@ struct FightRules
 	bool keepsInArenaMore {false};
 	/// An action that ends after the fight was called off goes to the finish, not to the stance
 	bool calledOffActionFinishes {false};
+	/// A creature that wins because its opponent has no life sets the stop of its fight. In Creature Isle, it does not set
+	/// the stop: its current animation goes to its usual next state.
+	bool winByLifeStops {true};
 
 	bool operator==(const FightRules&) const = default;
 };
@@ -412,7 +415,8 @@ struct FightRules
 		return {.attackChances = k_IsleAttackChances,
 		        .strikesBackAtBlows = true,
 		        .keepsInArenaMore = true,
-		        .calledOffActionFinishes = true};
+		        .calledOffActionFinishes = true,
+		        .winByLifeStops = false};
 	}
 	return {};
 }

@@ -372,6 +372,45 @@ TEST(CreatureDecisionTree, AnotherCreatureShowsItsDesireItsMiraclesAndWhatItCarr
 	EXPECT_EQ(creature_tree::CarryingValue(45), 44u);
 }
 
+TEST(CreatureDecisionTree, CreatureIsleHasMoreMiraclesAndObjectsToKnow)
+{
+	const auto& ranges = creature_tree::k_IsleValueRanges;
+	const auto range = [&ranges](Attribute attribute) { return ranges.at(static_cast<size_t>(attribute)); };
+	EXPECT_EQ(creature_tree::SpellKnowledgeValue(50, range(Attribute::SpellKnowledge)), 44u);
+	EXPECT_EQ(creature_tree::CarryingValue(50, range(Attribute::Carrying)), 45u);
+	EXPECT_EQ(range(Attribute::CreatureType), 19u);
+	EXPECT_EQ(range(Attribute::MobileObjectType), 41u);
+	EXPECT_EQ(creature_tree::AttributeRulesOf(edition::Edition::Base), creature_tree::AttributeRules {});
+	EXPECT_TRUE(creature_tree::AttributeRulesOf(edition::Edition::CreatureIsle).animalTypeForHarder);
+}
+
+TEST(CreatureDecisionTree, InCreatureIsleTheFifthAttributeIsTheAnimalType)
+{
+	const auto isle = creature_tree::AttributeRulesOf(edition::Edition::CreatureIsle);
+	const creature_tree::CommonFacts sheep {.animate = true, .harderThanMe = true, .animalType = 9};
+	EXPECT_EQ(creature_tree::CommonBelief(sheep, isle).Value(Attribute::HarderThanMe), 9u);
+	EXPECT_EQ(creature_tree::CommonBelief(sheep).Value(Attribute::HarderThanMe), 1u);
+	const creature_tree::CommonFacts rock {};
+	EXPECT_EQ(creature_tree::CommonBelief(rock, isle).Value(Attribute::HarderThanMe), creature_tree::k_NotAnAnimal);
+	EXPECT_EQ(creature_tree::CommonBelief(rock).Value(Attribute::HarderThanMe), 0u);
+	const creature_tree::CommonFacts pastTheTable {.animalType = 40};
+	EXPECT_EQ(creature_tree::CommonBelief(pastTheTable, isle).Value(Attribute::HarderThanMe), 30u);
+}
+
+TEST(CreatureDecisionTree, InCreatureIsleATreeSplitsOnEachAnimalType)
+{
+	const auto isle = creature_tree::AttributeRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_EQ(creature_tree::DistinctionTree(Attribute::HarderThanMe, 3, isle.ranges).nodes.size(), 32u);
+	EXPECT_EQ(creature_tree::DistinctionTree(Attribute::HarderThanMe, 1).nodes.size(), 3u);
+	std::vector<creature_tree::Episode> episodes;
+	for (uint32_t animal = 0; animal < 4; ++animal)
+	{
+		auto belief = creature_tree::CommonBelief({.animalType = animal}, isle);
+		episodes.push_back({.belief = belief, .feedback = animal % 2 == 0 ? 1.0f : -1.0f});
+	}
+	EXPECT_GT(creature_tree::Gain(episodes, Attribute::HarderThanMe, isle.ranges), 0.0f);
+}
+
 // The planner
 
 TEST(CreaturePlanner, DistancePriority)

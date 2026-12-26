@@ -2263,6 +2263,12 @@
   "query": "advisors.draws"
  },
  {
+  "description": "The anims of each advisor (0 the good one, 1 the evil one): its state, whether it plays a script anim now, the anim that the last script request gave it (it stays after the anim ends), whether it has a clip for that anim, and the clips that its pose of this frame uses",
+  "kind": "list",
+  "parameters": [],
+  "query": "advisors.anims"
+ },
+ {
   "description": "The creature systems' own state: the creature followed or in the cave, the hand on a creature, the hair, voices, footprints, physiology, the mind kept between lands and the web page",
   "kind": "object",
   "parameters": [],

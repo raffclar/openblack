@@ -55,6 +55,12 @@ std::optional<CreatureType> creature_mind_body::SpeciesFromRow(uint32_t row)
 	{
 		return static_cast<CreatureType>(row);
 	}
+	// The rows of the Chicken and the Crocodile of Creature Isle follow the rows of the base game. Their species come
+	// after the Giant Ape.
+	if (row < creaturemind::k_IsleSpeciesRows)
+	{
+		return static_cast<CreatureType>(row + 1);
+	}
 	return std::nullopt;
 }
 

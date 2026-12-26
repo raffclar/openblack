@@ -151,6 +151,12 @@ void PlayerSystem::Acquire(entt::entity creature, bool primary)
 
 std::optional<entt::entity> PlayerSystem::GetPrimaryCreature(PlayerNames name) const
 {
+	// A creature of the neutral player is a creature of no player, as a creature that a script makes. No player has
+	// no creature, thus code that asks for the creature of the player of such a creature finds none.
+	if (!primary_creature::HasCreatureOf(name))
+	{
+		return std::nullopt;
+	}
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto player = _players.find(name);
 	if (player == _players.end() || !registry.Valid(player->second))

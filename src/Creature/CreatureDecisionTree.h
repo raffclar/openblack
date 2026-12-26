@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+#include "Common/Edition.h"
+
 /// What a creature learns about the things it acts on. For each desire it keeps two decision trees: which things to act
 /// on to satisfy it, and which things to use doing so. Each tree learns from the latest examples of things it acted on
 /// and the feedback it had for them, and is grown again from scratch after every new example. A tree tests the
@@ -66,6 +68,40 @@ constexpr size_t k_AttributeCount = static_cast<size_t>(Attribute::_Count);
 /// The game's tables use this for no attribute
 constexpr uint32_t k_NoAttribute = k_AttributeCount;
 [[nodiscard]] const char* Name(Attribute attribute);
+
+/// How many values a script's forced tree gives each attribute a branch for, by attribute. These are the ranges of
+/// the game's attribute tests. The game tests the "on fire" attribute with the test of the dominant desire, so that
+/// attribute has the range of the dominant desire. A mobile object type and an abode type each have one value for each
+/// bit of a 15 bit number.
+using AttributeRanges = std::array<uint32_t, k_AttributeCount>;
+constexpr AttributeRanges k_ScriptValueRanges {3,  3, 2,  8,  2, 17, 24, 2,  9,     4, 17, 3,
+                                               41, 4, 43, 45, 3, 17, 2,  32, 32768, 2, 41};
+/// The ranges of Creature Isle. The fifth attribute is the animal type, with a value for each animal row and one more.
+/// Creature Isle also has more creature types, miracles and object types.
+constexpr AttributeRanges k_IsleValueRanges {3, 3, 2, 8, 31, 19, 24, 2, 9, 4, 17, 3, 41, 4, 45, 46, 3, 17, 2, 41, 32768, 2, 41};
+/// The value of the animal type attribute for a thing that is not an animal
+constexpr uint32_t k_NotAnAnimal = 30;
+/// The rules of the attributes that are not the same in the two games
+struct AttributeRules
+{
+	AttributeRanges ranges {k_ScriptValueRanges};
+	/// The fifth attribute of each belief is the animal type of the thing, not whether the thing is a creature that is
+	/// taller than the creature of the player of the creature
+	bool animalTypeForHarder {false};
+
+	bool operator==(const AttributeRules&) const = default;
+};
+[[nodiscard]] constexpr AttributeRules AttributeRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.ranges = k_IsleValueRanges, .animalTypeForHarder = true};
+	}
+	return {};
+}
 
 /// The kinds of thing a creature has beliefs about, as the game numbers them
 namespace belief_types
@@ -166,12 +202,15 @@ struct CommonFacts
 	std::optional<uint32_t> creaturesPlayer;
 	/// It is a creature that is taller than the creature of the creature's player
 	bool harderThanMe {false};
+	/// The animal row of an animal, none for any other thing
+	std::optional<uint32_t> animalType;
 	/// The species of a creature, 0 for any other thing
 	uint32_t creatureType {0};
 };
 /// The seven attributes every belief has. The allegiance is friendly only when the thing has the same player as the
 /// creature. A thing of no player has the last player number.
-[[nodiscard]] Belief CommonBelief(const CommonFacts& facts);
+/// In Creature Isle, the fifth attribute is the animal type of the thing.
+[[nodiscard]] Belief CommonBelief(const CommonFacts& facts, const AttributeRules& rules = {});
 /// The size of a forest by its trees: under 10 small, under 20 middle-sized, else big
 [[nodiscard]] uint32_t ForestSize(size_t trees);
 /// The height of a creature by the size it shows: under 0.25, under 0.75, under 1.25, or bigger
@@ -185,11 +224,13 @@ struct CommonFacts
 /// The desire that another creature shows: the desire that the action of its plan shows, at most the last desire value
 [[nodiscard]] uint32_t DominantDesireValue(uint32_t shownDesire);
 /// The miracle knowledge of another creature: how many miracles it knows, at most the last value
-[[nodiscard]] uint32_t SpellKnowledgeValue(size_t miraclesKnown);
+[[nodiscard]] uint32_t
+SpellKnowledgeValue(size_t miraclesKnown, uint32_t range = k_ScriptValueRanges[static_cast<size_t>(Attribute::SpellKnowledge)]);
 /// The object type that the carrying attribute keeps when the creature carries no thing
 constexpr uint32_t k_CarriesNothing = 29;
 /// What another creature carries: the object type of the thing in its hand, or k_CarriesNothing, at most the last value
-[[nodiscard]] uint32_t CarryingValue(std::optional<uint32_t> objectType);
+[[nodiscard]] uint32_t CarryingValue(std::optional<uint32_t> objectType,
+                                     uint32_t range = k_ScriptValueRanges[static_cast<size_t>(Attribute::Carrying)]);
 
 /// Whether a belief keeps the value of an attribute from the first time the creature saw the thing. The kind of thing,
 /// its origin, whether it lives, its player number, the job, sex and tribe of a villager, the size of a town and the
@@ -237,7 +278,8 @@ constexpr size_t k_NeutralBucket = 5;
 [[nodiscard]] float Entropy(std::span<const Episode> episodes);
 /// How much testing an attribute separates the examples, against how much it splits them; 0 if any example lacks it.
 /// Only the values in the attribute's range make parts. An example with a value out of the range is in no part.
-[[nodiscard]] float Gain(std::span<const Episode> episodes, Attribute attribute);
+[[nodiscard]] float Gain(std::span<const Episode> episodes, Attribute attribute,
+                         const AttributeRanges& ranges = k_ScriptValueRanges);
 
 struct Node
 {
@@ -261,7 +303,8 @@ struct Tree
 };
 /// Grows a tree from examples. The root can test only the allowed attributes that every kind of thing has. Below a test
 /// of the kind of thing, each branch can also test the allowed attributes of its own kind.
-[[nodiscard]] Tree Build(std::span<const Episode> episodes, std::span<const Attribute> allowed);
+[[nodiscard]] Tree Build(std::span<const Episode> episodes, std::span<const Attribute> allowed,
+                         const AttributeRanges& ranges = k_ScriptValueRanges);
 /// Where a thing ends in a tree
 struct Leaf
 {
@@ -284,16 +327,10 @@ constexpr float k_MostUsefulness = 0.125f;
 /// good it is and falling to 0 for the worst, but never above k_MostUsefulness, so that anything a little better than
 /// unknown is as useful as the best
 [[nodiscard]] float Usefulness(float utility);
-/// How many values a script's forced tree gives each attribute a branch for, by attribute. These are the ranges of
-/// the game's attribute tests. The game tests the "on fire" attribute with the test of the dominant desire, so that
-/// attribute has the range of the dominant desire. A mobile object type and an abode type each have one value for each
-/// bit of a 15 bit number.
-constexpr std::array<uint32_t, k_AttributeCount> k_ScriptValueRanges {3,  3, 2,  8,  2, 17, 24, 2,  9,     4, 17, 3,
-                                                                      41, 4, 43, 45, 3, 17, 2,  32, 32768, 2, 41};
 /// The tree that a script forces on a creature: the root tests the attribute, with a leaf for each value in the
 /// attribute's range. The leaf of the value given has the best step of the feedback scale, and the other leaves have
 /// the worst step. A value out of the range gives only leaves with the worst step.
-[[nodiscard]] Tree DistinctionTree(Attribute attribute, uint32_t value);
+[[nodiscard]] Tree DistinctionTree(Attribute attribute, uint32_t value, const AttributeRanges& ranges = k_ScriptValueRanges);
 /// The tree as lines of text, for the debug readouts
 [[nodiscard]] std::vector<std::string> Describe(const Tree& tree);
 

@@ -1535,8 +1535,10 @@ void CreatureMindSystem::LearnDistinction(entt::entity creature, uint32_t desire
 		mind->pendingTeaching.push_back({.distinction = true, .desire = desire, .attribute = attribute, .value = value});
 		return;
 	}
+	const auto* tables = GetTables();
+	const auto& ranges = tables != nullptr ? tables->attributeRules.ranges : creature_tree::k_ScriptValueRanges;
 	mind->learnt->trees.at(static_cast<size_t>(creature_mind_model::TreeKind::Activity)).at(desire) =
-	    creature_tree::DistinctionTree(static_cast<creature_tree::Attribute>(attribute), value);
+	    creature_tree::DistinctionTree(static_cast<creature_tree::Attribute>(attribute), value, ranges);
 }
 
 void CreatureMindSystem::LearnAction(entt::entity creature, CreatureActionLearningType type, uint32_t action)

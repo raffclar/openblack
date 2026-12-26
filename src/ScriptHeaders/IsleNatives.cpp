@@ -52,7 +52,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "END_CAMERA_CONTROL", .arguments = 0, .results = 0, .baseNumber = 31, .rule = Rule::Base},            // 028
     {.name = "SET_WIDESCREEN", .arguments = 1, .results = 0, .baseNumber = 32, .rule = Rule::Changed},             // 029
     {.name = "MOVE_GAME_THING", .arguments = 5, .results = 0, .baseNumber = 33, .rule = Rule::Base},               // 030
-    {.name = "SET_FOCUS", .arguments = 4, .results = 0, .baseNumber = 34, .rule = Rule::Base},                     // 031
+    {.name = "SET_FOCUS", .arguments = 4, .results = 0, .baseNumber = 34, .rule = Rule::Changed},                  // 031
     {.name = "HAS_CAMERA_ARRIVED", .arguments = 0, .results = 1, .baseNumber = 35, .rule = Rule::Base},            // 032
     {.name = "FLOCK_CREATE", .arguments = 3, .results = 1, .baseNumber = 36, .rule = Rule::Base},                  // 033
     {.name = "FLOCK_ATTACH", .arguments = 3, .results = 1, .baseNumber = 37, .rule = Rule::Base},                  // 034

@@ -33,7 +33,9 @@ TEST(CreatureMindFileBody, SpeciesRowsStartWithTheGiantApe)
 	EXPECT_EQ(SpeciesFromRow(1), CreatureType::Cow);
 	EXPECT_EQ(SpeciesFromRow(4), CreatureType::Wolf);
 	EXPECT_EQ(SpeciesFromRow(16), CreatureType::Gorilla);
-	EXPECT_FALSE(SpeciesFromRow(17).has_value());
+	EXPECT_EQ(SpeciesFromRow(17), CreatureType::Chicken);
+	EXPECT_EQ(SpeciesFromRow(18), CreatureType::Crocodile);
+	EXPECT_FALSE(SpeciesFromRow(19).has_value());
 	EXPECT_FALSE(SpeciesFromRow(1013008280).has_value());
 }
 
