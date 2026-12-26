@@ -145,7 +145,8 @@ TEST(CreatureActionCoverage, ActionsThatNothingStartsHaveNoSteps)
 	}
 }
 
-// The casts that only Creature Isle has are as the casts of the other creature spells
+// The casts that only Creature Isle has have the steps of the casts of the other creature spells. They take any creature,
+// also a creature in a fight.
 TEST(CreatureActionCoverage, TheCastsOfCreatureIsleAreAsTheOtherCastsOnACreature)
 {
 	const auto* freeze = creature_plan_actions::For("CastMakeCreatureFreeze");
@@ -155,7 +156,7 @@ TEST(CreatureActionCoverage, TheCastsOfCreatureIsleAreAsTheOtherCastsOnACreature
 		const auto* executor = creature_plan_actions::For(action);
 		ASSERT_NE(executor, nullptr) << action;
 		EXPECT_EQ(executor->build, freeze->build) << action;
-		EXPECT_EQ(executor->target, freeze->target) << action;
+		EXPECT_EQ(executor->target, creature_plan_actions::Target::Creature) << action;
 	}
 }
 

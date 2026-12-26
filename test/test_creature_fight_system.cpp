@@ -62,6 +62,7 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/CreatureFightSystem.h"
+#include "ECS/Systems/Implementations/CreatureMindSystemDetail.h"
 #include "ECS/Systems/Implementations/FightTranscriptSystem.h"
 #include "Resources/Resources.h"
 #include "camera/scenarios/FakeTemple.h"
@@ -133,6 +134,7 @@ public:
 class ForcedMinds final: public ecs::systems::CreatureMindSystemInterface
 {
 public:
+	[[nodiscard]] bool CastSkipsFighters() const override { return castSkipsFighters; }
 	void ProcessTurn() override {}
 	void PlanTurn() override {}
 	void LearnTurn() override {}
@@ -220,6 +222,7 @@ public:
 		}
 		return creature_mind::HandsCheck::Free;
 	}
+	bool castSkipsFighters {false};
 	std::vector<Forced> forced;
 	/// Each creature told to obey in a fight, with the creature that told it
 	std::vector<std::pair<entt::entity, entt::entity>> ordered;
@@ -3868,4 +3871,25 @@ TEST_F(CreatureFightSystemTest, TheBaseFightExitDoesNotHoldThePlayer)
 	// In the base game, a pick on the map of the temple leaves also while the view is on
 	ASSERT_TRUE(_fights.IsCameraOnFight());
 	EXPECT_TRUE(_fights.MapPickLeaves());
+}
+
+// The base game casts a creature miracle at a creature in a fight. Creature Isle does not, but it casts at a creature that
+// does not fight.
+TEST_F(CreatureFightSystemTest, OnlyCreatureIsleCastsNoCreatureMiracleAtAFighter)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto caster = MakeCreature(registry, PlayerNames::PLAYER_TWO, {160.0f, 0.0f, 0.0f});
+	auto& minds = static_cast<ForcedMinds&>(Locator::creatureMindSystem::emplace<ForcedMinds>());
+	const auto takes = [&](creature_plan_actions::Target target) {
+		return ecs::systems::mind_detail::Accepts(registry, target, _first, caster);
+	};
+	using creature_plan_actions::Target;
+	ASSERT_TRUE(registry.AllOf<CreatureFighting>(_first));
+	EXPECT_TRUE(takes(Target::CastableCreature));
+	minds.castSkipsFighters = true;
+	EXPECT_FALSE(takes(Target::CastableCreature));
+	EXPECT_TRUE(takes(Target::Creature));
+	registry.Remove<CreatureFighting>(_first);
+	EXPECT_TRUE(takes(Target::CastableCreature));
+	Locator::creatureMindSystem::reset();
 }
