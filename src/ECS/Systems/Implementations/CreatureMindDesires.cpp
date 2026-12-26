@@ -730,6 +730,11 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 	const bool fightMovesBody = fighting != nullptr && fighting->part == CreatureFighting::Part::Obeys;
 	if (mind.paused || fightMovesBody || registry.AllOf<CreatureKnockedOut>(entity))
 	{
+		// In Creature Isle, the fight step stops a fight between two creatures that are too different in size
+		if (!mind.paused && fightMovesBody && FailUnequalFightStep(entity))
+		{
+			return;
+		}
 		// A paused body still draws a gesture that it was told to draw
 		if (const auto* drawing = registry.TryGet<const CreatureGestureDrawing>(entity);
 		    mind.paused && drawing != nullptr && !drawing->inDance)
