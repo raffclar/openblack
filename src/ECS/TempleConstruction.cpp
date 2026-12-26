@@ -666,6 +666,15 @@ void construction::SetBuilt(entt::entity building, float built)
 	}
 }
 
+void construction::SetBuiltOfUnbuilt(entt::entity building, float built)
+{
+	if (!Entities().Valid(building) || !world_objects::IsBuilding(building))
+	{
+		return;
+	}
+	Apply(building, building_construction::SetBuilt(built));
+}
+
 void construction::MendBy(entt::entity building, float amount)
 {
 	const float life = world_objects::LifeOf(building);

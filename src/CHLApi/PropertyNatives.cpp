@@ -729,6 +729,34 @@ const script::property_numbers::Table& PropertyNumbers()
 	return Locator::chlapi::has_value() ? Locator::chlapi::value().GetPropertyNumbers() : script::property_numbers::k_BaseTable;
 }
 
+/// Whether the health of a thing is how much of it is built: only by the rule of the game, for a building that is not
+/// built
+bool HealthIsBuilt(entt::entity object)
+{
+	return PropertyNumbers().healthOfUnbuiltIsBuilt && ecs::world_objects::IsBuilding(object) &&
+	       !ecs::construction::IsBuilt(object);
+}
+
+/// How high the centre of the body of a thing in flight is above the land under it. Nothing for a thing with no body.
+std::optional<float> HeightOfFlight(entt::entity object)
+{
+	if (!Locator::entitiesRegistry::value().AllOf<ecs::components::InPhysics>(object) || !Locator::dynamicsSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto* entry = Locator::dynamicsSystem::value().Find(object);
+	if (entry == nullptr || entry->body == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto centre = entry->body->Centre();
+	const map_coords::MapCoords place {
+	    .x = map_coords::ToFixed(centre.x), .z = map_coords::ToFixed(centre.z), .altitude = 0.0f};
+	const float land =
+	    Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), place) : 0.0f;
+	return centre.y - land;
+}
+
 /// The number of the property in the scripts of the game that the program plays
 int32_t ScriptNumberOf(script::ObjectPropertyType prop)
 {
@@ -989,6 +1017,15 @@ void GetProperty() // 021 GET_PROPERTY
 			Pushf(0.0f);
 			return;
 		}
+		// In Creature Isle, a thing in flight gives the height of its body above the land under the body
+		if (prop == script::ObjectPropertyType::YPos && PropertyNumbers().yPositionFromFlight)
+		{
+			if (const auto height = HeightOfFlight(object); height.has_value())
+			{
+				Pushf(*height);
+				return;
+			}
+		}
 		// The map position of the thing, and its altitude as the height above the land
 		const auto place = ecs::thing_map_place::OfWithAltitude(registry, object);
 		if (prop == script::ObjectPropertyType::YPos)
@@ -1004,6 +1041,12 @@ void GetProperty() // 021 GET_PROPERTY
 		{
 			SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not an object");
 			CannotGetProperty(prop);
+			return;
+		}
+		// In Creature Isle, the health of a building that is not built is how much of it is built
+		if (HealthIsBuilt(object))
+		{
+			Pushf(ecs::construction::BuiltOf(object));
 			return;
 		}
 		StartCreatureBody(object);
@@ -1410,6 +1453,12 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		{
 			SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not an object");
 			CannotSetProperty(prop);
+			return;
+		}
+		// In Creature Isle, a set of the health of a building that is not built sets how much of it is built
+		if (HealthIsBuilt(object))
+		{
+			ecs::construction::SetBuiltOfUnbuilt(object, value);
 			return;
 		}
 		StartCreatureBody(object);
