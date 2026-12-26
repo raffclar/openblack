@@ -59,4 +59,12 @@ inline constexpr uint32_t k_IntegerIndefinite = 0x80000000U;
 	return plays >= k_CreaturePlaysLimit ? k_CreatureDefaultPlays : plays;
 }
 
+/// Whether the script gets the message "Object not living for set state" for a thing that is not a creature. The thing
+/// must be a living thing that does not drown. A living thing that is held or in flight takes no state, but it gives
+/// no message.
+[[nodiscard]] constexpr bool GivesNotLivingMessage(bool living, bool drowning) noexcept
+{
+	return !living || drowning;
+}
+
 } // namespace openblack::script::isle_play_anim

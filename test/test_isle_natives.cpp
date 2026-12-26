@@ -147,6 +147,9 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	// A move to a place takes the rules of Creature Isle
 	EXPECT_EQ(table[21].name, "SET_POSITION");
 	EXPECT_EQ(table[21].rule, Rule::Changed);
+	// A villager that turns to a point draws its new heading at once
+	EXPECT_EQ(table[31].name, "SET_FOCUS");
+	EXPECT_EQ(table[31].rule, Rule::Changed);
 	// A script can also set a lantern active
 	EXPECT_EQ(table[248].name, "SET_ACTIVE");
 	EXPECT_EQ(table[248].rule, Rule::Changed);
@@ -336,6 +339,14 @@ TEST(IslePlayAnim, ACreatureInAGroupComparesTheIntegerWithNoSign)
 	EXPECT_EQ(rules::GroupCreaturePlaysOf(30), 30u);
 	EXPECT_EQ(rules::GroupCreaturePlaysOf(31), 30u);
 	EXPECT_EQ(rules::GroupCreaturePlaysOf(5), 5u);
+}
+
+TEST(IslePlayAnim, OnlyAThingThatIsNotLivingOrThatDrownsGivesTheMessage)
+{
+	namespace rules = script::isle_play_anim;
+	EXPECT_FALSE(rules::GivesNotLivingMessage(true, false));
+	EXPECT_TRUE(rules::GivesNotLivingMessage(true, true));
+	EXPECT_TRUE(rules::GivesNotLivingMessage(false, false));
 }
 
 TEST(LandControls, TheBaseGameStartsTheStoryOnItsFirstLand)
