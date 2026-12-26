@@ -360,6 +360,8 @@ public:
 	/// Whether another creature seems friendly to the creature: the creature is not angry with it or afraid of it, and the
 	/// other creature is not angry with the creature
 	[[nodiscard]] virtual bool SeemsFriendly(entt::entity /*creature*/, entt::entity /*other*/) { return false; }
+	/// The rule of the edition: a creature does not cast a creature miracle at a creature in a fight
+	[[nodiscard]] virtual bool CastSkipsFighters() const { return false; }
 	/// A fire reaches the creature: it goes to put out a fire on something it cares for enough, once it has seen the
 	/// water miracle often enough to cast it, and runs from the burning thing otherwise
 	virtual void ReactToFire(entt::entity /*creature*/, entt::entity /*burning*/) {}

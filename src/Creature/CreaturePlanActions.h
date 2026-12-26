@@ -54,6 +54,8 @@ enum class Target : uint8_t
 	FightableCreature,
 	/// A creature that seems friendly, to amuse with a spell
 	FriendlyCreature,
+	/// A creature to cast a creature miracle at. In Creature Isle, not a creature in a fight.
+	CastableCreature,
 	/// Another creature that has no partner in a joint action now, and one that has
 	CreatureFreeForJoint,
 	CreatureNotFreeForJoint,
@@ -784,6 +786,18 @@ struct CastInfo
 /// pile fails when the creature already holds something that it can eat. The base game makes no steps and fails
 /// nothing.
 [[nodiscard]] bool FailsWithNoSteps(const Executor* executor, const Situation& situation, bool heldFoodFailsEatFromPile);
+/// The base game casts a creature miracle at any creature. Creature Isle does not cast it at a creature in a fight.
+[[nodiscard]] constexpr bool CastSkipsFighters(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
 /// The base game does not fail an eat from a food pile with food in the hand. Creature Isle does.
 [[nodiscard]] constexpr bool HeldFoodFailsEatFromPile(edition::Edition edition) noexcept
 {

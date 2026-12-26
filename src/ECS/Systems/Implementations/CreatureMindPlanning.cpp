@@ -395,6 +395,11 @@ bool Accepts(const ecs::Registry& registry, Target target, entt::entity entity, 
 		return mind_football::Accepts(registry, target, entity, self);
 	case Target::Creature:
 		return registry.AllOf<Creature>(entity);
+	case Target::CastableCreature:
+		// In Creature Isle, a creature does not cast a creature miracle at a creature in a fight
+		return registry.AllOf<Creature>(entity) &&
+		       !(registry.AllOf<CreatureFighting>(entity) && Locator::creatureMindSystem::has_value() &&
+		         Locator::creatureMindSystem::value().CastSkipsFighters());
 	case Target::CreatureFreeForJoint:
 		return registry.AllOf<Creature>(entity) && !registry.AllOf<CreaturePartner>(entity);
 	case Target::CreatureNotFreeForJoint:

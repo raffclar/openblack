@@ -76,7 +76,7 @@ public:
 	                            bool heldFoodFailsEatFromPile = false, bool scriptedWalkIgnoresFailedStart = false,
 	                            bool heldActSetsFaintMark = false,
 	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt,
-	                            bool strokeMealForced = false)
+	                            bool strokeMealForced = false, bool castSkipsFighters = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -93,6 +93,7 @@ public:
 	    , _heldActSetsFaintMark(heldActSetsFaintMark)
 	    , _fightSizeLimits(fightSizeLimits)
 	    , _strokeMealForced(strokeMealForced)
+	    , _castSkipsFighters(castSkipsFighters)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -180,6 +181,7 @@ public:
 	[[nodiscard]] bool IsLyingDead(entt::entity creature) override;
 	creature_mind::HandsCheck CheckHandsBeforeAction(entt::entity creature) override;
 	[[nodiscard]] bool SeemsFriendly(entt::entity creature, entt::entity other) override;
+	[[nodiscard]] bool CastSkipsFighters() const override { return _castSkipsFighters; }
 	bool ForceActivity(entt::entity creature, const ForcedActivity& forced) override;
 	void ReactToFire(entt::entity creature, entt::entity burning) override;
 	void ReactToNastyMagic(entt::entity creature, const glm::vec3& point, std::optional<size_t> learn) override;
@@ -831,6 +833,8 @@ private:
 	std::optional<creature_mind::FightSizeLimits> _fightSizeLimits;
 	/// The meal that a stroke makes the creature eat is a forced plan (see creature_learning::StrokeMealIsForced)
 	bool _strokeMealForced;
+	/// A creature does not cast a creature miracle at a creature in a fight (see creature_plan_actions::CastSkipsFighters)
+	bool _castSkipsFighters;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
