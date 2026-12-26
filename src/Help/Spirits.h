@@ -512,6 +512,10 @@ public:
 	[[nodiscard]] const std::array<float, 16>& Face() const { return _face; }
 	[[nodiscard]] int32_t SlotMode(size_t i) const { return _slotMode[i]; }
 	[[nodiscard]] const std::vector<AnimLayer>& Layers() const { return _layers; }
+	/// The anim that the last script request gave to the advisor. It stays after the anim ends.
+	[[nodiscard]] uint32_t ScriptAnim() const { return _scriptAnim; }
+	/// Whether the advisor has a clip for the anim slot
+	[[nodiscard]] bool HasClip(uint32_t anim) const { return Clip(anim) != nullptr; }
 	/// The gesture tags of the line being said that have not fired yet
 	[[nodiscard]] size_t TagsLeft() const { return _tags.size() - _nextTag; }
 	[[nodiscard]] const std::vector<AnimSound>& Sounds() const { return _sounds; }

@@ -12,6 +12,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 
 #include <L3DFile.h>
@@ -247,6 +248,36 @@ std::unique_ptr<ProviderInterface> AdvisorsProvider()
 		    }
 		    return items;
 	    }));
+	provider->Add(Query("anims",
+	                    "The anims of each advisor (0 the good one, 1 the evil one): its state, whether it plays a script "
+	                    "anim now, the anim that the last script request gave it (it stays after the anim ends), whether "
+	                    "it has a clip for that anim, and the clips that its pose of this frame uses",
+	                    {}, ResultKind::List),
+	              Serve<Locator::advisorSystem>(
+	                  "the advisors", [](const ecs::systems::AdvisorSystemInterface& advisors, const QueryContext& /*c*/) {
+		                  namespace spirits = help::spirits;
+		                  const auto& controller = advisors.GetController();
+		                  Json items = Json::array();
+		                  for (int advisor = 0; advisor < spirits::k_Dudes; ++advisor)
+		                  {
+			                  const auto& dude = controller.Dude(advisor);
+			                  Json clips = Json::array();
+			                  for (const auto& layer : dude.Layers())
+			                  {
+				                  clips.push_back({{"clip", layer.clip}, {"name", std::string(spirits::AnimName(layer.clip))}});
+			                  }
+			                  const auto anim = dude.ScriptAnim();
+			                  items.push_back({{"advisor", advisor},
+			                                   {"state", dude.State()},
+			                                   {"queued_state", dude.QueuedState()},
+			                                   {"playing_anim", dude.IsPlayingAnim()},
+			                                   {"script_anim", anim},
+			                                   {"script_anim_name", std::string(spirits::AnimName(anim))},
+			                                   {"script_anim_has_clip", dude.HasClip(anim)},
+			                                   {"pose_clips", std::move(clips)}});
+		                  }
+		                  return items;
+	                  }));
 	return provider;
 }
 
