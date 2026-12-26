@@ -708,12 +708,13 @@ CreatureMindLoader::result_type CreatureMindLoader::operator()(FromDiskTag, cons
 {
 	auto mind = std::make_shared<creature::CreatureMind>();
 	// Each game reads the mind files of its own versions
-	mind->result =
-	    creaturemind::ReadFile(creatureMindPath, mind->data, creaturemind::MindNames::Always, ecs::CreatureMindLimits());
+	const auto limits = ecs::CreatureMindLimits();
+	mind->result = creaturemind::ReadFile(creatureMindPath, mind->data, creaturemind::MindNames::Always, limits);
 	if (!mind->Loaded())
 	{
+		const auto why = ecs::IsleSpeciesRefusal(mind->data.speciesRow, mind->result, limits);
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Creature mind {}: {}", player_profiles::PathForLog(creatureMindPath),
-		                   creaturemind::ResultToStr(mind->result));
+		                   why.value_or(creaturemind::ResultToStr(mind->result)));
 	}
 	return mind;
 }
@@ -1061,7 +1062,8 @@ CreatureRigLoader::result_type CreatureRigLoader::operator()(FromBufferTag, cons
 		std::array<std::optional<l3d::L3DFile>, CreatureRig::k_MeshCount> meshes;
 		for (size_t i = 0; i < meshNames.size(); ++i)
 		{
-			const auto path = meshDirectory / (meshNames.at(i) + ".l3d");
+			// The body file can give the name in another letter case than the file on the disk
+			const auto path = filesystem::FileSystemInterface::PathInAnyCase(meshDirectory, meshNames.at(i) + ".l3d");
 			if (meshNames.at(i).empty() || !fileSystem.Exists(path))
 			{
 				continue;

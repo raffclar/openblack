@@ -716,7 +716,7 @@ void Game::StartEdition(const Arguments& args)
 		                    edition::RefusalText(*start.choice.refusal));
 	}
 	const auto edition = start.choice.edition;
-	InitializeEdition(edition, start.folder);
+	InitializeEdition(edition, start.folder, start.speciesFolder);
 	if (start.folder.has_value())
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"),
@@ -726,6 +726,13 @@ void Game::StartEdition(const Arguments& args)
 	else
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Edition: {} ({})", edition::Name(edition), edition::Id(edition));
+	}
+	if (start.speciesFolder.has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "The base game reads the Chicken and the Crocodile of Creature Isle from \"{}\", for the creature "
+		                   "files that Creature Isle saved.",
+		                   player_profiles::PathForLog(*start.speciesFolder));
 	}
 	// Each error report and crash report names the game
 	if (Locator::errorReports::has_value())

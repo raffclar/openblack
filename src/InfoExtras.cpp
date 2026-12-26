@@ -79,6 +79,11 @@ void InfoExtras::KeepCreatureRows()
 	}
 }
 
+void InfoExtras::AddVisitingCreatureRows(std::span<const GCreatureInfo> rows)
+{
+	_creatureRows.insert(_creatureRows.end(), rows.begin(), rows.end());
+}
+
 void InfoExtras::KeepFieldTypeRows()
 {
 	_fieldTypeRows = ExtraRowsAs<GFieldTypeInfo>(Table::FieldType);

@@ -224,10 +224,11 @@ Result BringMind(PlayerNames owner, std::shared_ptr<const creaturemind::MindFile
 
 Result Bring(PlayerNames owner, std::span<const uint8_t> file)
 {
-	// The bytes came from the player before the start, as the game reads the file of a creature
+	// The bytes came from the player before the start, as the game reads the file of a creature. Each computer of the
+	// game reads them with the same species rows, also when only some computers have the files of Creature Isle.
 	auto mind = std::make_shared<creaturemind::MindFileData>();
 	const auto readable = !file.empty() && creaturemind::Read(file, *mind, creaturemind::MindNames::FromVersion21,
-	                                                          CreatureMindLimits()) == creaturemind::MindResult::Success;
+	                                                          SyncedCreatureMindLimits()) == creaturemind::MindResult::Success;
 	return BringMind(owner, std::move(mind), !file.empty(), readable,
 	                 fmt::format("the creature file of {} bytes that its player sent", file.size()));
 }
