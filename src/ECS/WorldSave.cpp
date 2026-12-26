@@ -75,6 +75,7 @@
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureAudioSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
@@ -369,6 +370,19 @@ bool IsleClockUsed()
 	return Locator::scriptControlSystem::has_value() && !Locator::scriptControlSystem::value().GetIsleClock().IsUnused();
 }
 
+/// The section of the switches that the scripts of Creature Isle set for their fights
+systems::SavedStateInterface* FindIsleFight()
+{
+	return Locator::creatureFightSystem::has_value() ? Locator::creatureFightSystem::value().GetIsleSwitchState() : nullptr;
+}
+
+/// A save writes the section of the fight switches only when a script set one of them. The base game never sets them, so
+/// its saves do not change.
+bool IsleFightUsed()
+{
+	return Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().IsleSwitchesUsed();
+}
+
 using SystemFinder = systems::SavedStateInterface* (*)();
 using SectionTest = bool (*)();
 /// A section of the running state of a system
@@ -384,10 +398,12 @@ struct SavedSystem
 
 /// The section of the switch that shows the creature in the temple. A save of an older build does not have it.
 constexpr std::string_view k_CreatureCaveSection = "creatureCave";
+/// The section of the fight switches of Creature Isle. Only a save that has a switch set has it.
+constexpr std::string_view k_IsleFightSection = "isleFight";
 
 /// The systems that keep running state of their own, by the names of their sections. A load gives each system its state
 /// in this order: the map's lists first, then the systems that use them.
-constexpr std::array<SavedSystem, 51> k_SavedSystems {{
+constexpr std::array<SavedSystem, 52> k_SavedSystems {{
     {"map", &FindSystem<Locator::entitiesMap>},
     {"particles", &FindOldParticles, false},
     {"syncedParticles", &FindSystem<Locator::particleRuleSystem>},
@@ -410,6 +426,7 @@ constexpr std::array<SavedSystem, 51> k_SavedSystems {{
     {"dialogueControl", &FindSystem<Locator::dialogueControlSystem>},
     {"scriptControl", &FindSystem<Locator::scriptControlSystem>},
     {"isleClock", &FindIsleClock, true, &IsleClockUsed},
+    {k_IsleFightSection, &FindIsleFight, true, &IsleFightUsed},
     {"scriptSwitches", &FindSystem<Locator::chlapi>},
     {"leashSwitch", &FindSystem<Locator::leashSystem>},
     {"handDemo", &FindSystem<Locator::handDemoSystem>},
@@ -545,6 +562,12 @@ bool LoadSystems(const entt::meta_ctx& reflection, std::span<const uint8_t> byte
 	if (std::ranges::find(*sections, k_CreatureCaveSection, &reflection::NamedSection::name) == sections->end())
 	{
 		ShowCaveCreatureByStory();
+	}
+	// With no section, no switch was set in the save. The switches of the game before the load go away.
+	if (Locator::creatureFightSystem::has_value() &&
+	    std::ranges::find(*sections, k_IsleFightSection, &reflection::NamedSection::name) == sections->end())
+	{
+		Locator::creatureFightSystem::value().ResetIsleSwitches();
 	}
 	return read;
 }

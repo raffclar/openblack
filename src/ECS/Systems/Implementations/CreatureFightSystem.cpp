@@ -64,6 +64,7 @@
 #include "ECS/CreatureScars.h"
 #include "ECS/Map.h"
 #include "ECS/PosedModel.h"
+#include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ShownCreatureFaces.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
@@ -728,6 +729,42 @@ void CreatureFightSystem::PrepareLand()
 	{
 		[[maybe_unused]] const auto& avoid = LandAvoidOf(Locator::entitiesRegistry::value());
 	}
+}
+
+void IsleFightSwitchState::SaveState(reflection::BinaryWriter& out) const
+{
+	reflection::Save(out, _fights->_exitHeld);
+	reflection::Save(out, _fights->_fightLock);
+	reflection::Save(out, _fights->_fightQueueOnly);
+}
+
+bool IsleFightSwitchState::LoadState(reflection::BinaryReader& in)
+{
+	bool exitHeld = false;
+	int32_t lock = 0;
+	int32_t queueOnly = 0;
+	reflection::Load(in, exitHeld);
+	reflection::Load(in, lock);
+	reflection::Load(in, queueOnly);
+	if (in.Failed())
+	{
+		return false;
+	}
+	_fights->SetFightCameraExit(!exitHeld);
+	_fights->SetFightLock(lock);
+	_fights->SetFightQueueOnly(queueOnly);
+	return true;
+}
+
+void CreatureFightSystem::ResetIsleSwitches()
+{
+	// The base game also has a switch for the exit. Its value stays when no script of Creature Isle held the exit.
+	if (_exitHeld)
+	{
+		SetFightCameraExit(true);
+	}
+	_fightLock = 0;
+	_fightQueueOnly = 0;
 }
 
 void CreatureFightSystem::Reset()

@@ -907,6 +907,11 @@ void CHLApi::SaveState(ecs::reflection::BinaryWriter& out) const
 	ecs::reflection::Save(out, _highlightDrawOn);
 	ecs::reflection::Save(out, _scriptHelpOn);
 	ecs::reflection::Save(out, _scoreboardDrawOn);
+	// Only the scripts of Creature Isle stop the sounds of the villagers. The saves of the base game do not change.
+	if (!_villagerSoundOn)
+	{
+		ecs::reflection::Save(out, _villagerSoundOn);
+	}
 }
 
 bool CHLApi::LoadState(ecs::reflection::BinaryReader& in)
@@ -919,6 +924,11 @@ bool CHLApi::LoadState(ecs::reflection::BinaryReader& in)
 	if (in.Remaining() > 0)
 	{
 		ecs::reflection::Load(in, _scoreboardDrawOn);
+	}
+	_villagerSoundOn = true;
+	if (in.Remaining() > 0)
+	{
+		ecs::reflection::Load(in, _villagerSoundOn);
 	}
 	return !in.Failed();
 }
