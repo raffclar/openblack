@@ -140,6 +140,15 @@ public:
 	}
 	/// Keep the extra rows of the table of named people. The reader calls this after it fills the rows.
 	void KeepSpecialVillagerRows();
+	/// The extra rows of the table of the opposing creatures of the scripts. Creature Isle adds a row for each of its two
+	/// new species.
+	[[nodiscard]] std::span<const GScriptOpposingCreature> ExtraScriptOpposingCreatureRows() const noexcept
+	{
+		return _scriptOpposingCreatureRows;
+	}
+	/// Keep the extra rows of the table of the opposing creatures of the scripts. The reader calls this after it fills
+	/// the rows.
+	void KeepScriptOpposingCreatureRows();
 
 	/// The info ID of each row of each table, in the order of the file. Empty when the file has no list.
 	[[nodiscard]] const std::vector<uint32_t>& InfoIds() const noexcept { return _infoIds; }
@@ -175,6 +184,7 @@ private:
 	std::vector<GCreatureInfo> _creatureRows;
 	std::vector<GFieldTypeInfo> _fieldTypeRows;
 	std::vector<GSpecialVillagerInfo> _specialVillagerRows;
+	std::vector<GScriptOpposingCreature> _scriptOpposingCreatureRows;
 	std::vector<uint32_t> _infoIds;
 };
 
@@ -220,6 +230,11 @@ template <typename Row, size_t Count>
                                                                size_t row);
 /// The number of rows of the table of named people: the rows of the info struct and the extra rows after them
 [[nodiscard]] size_t SpecialVillagerRowCount(const InfoConstants& constants, const InfoExtras* extras);
+
+/// A row of the table of the opposing creatures of the scripts by its number in the file: a row of the info struct, or
+/// an extra row after them. The row stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GScriptOpposingCreature* ScriptOpposingCreatureRowIn(const InfoConstants& constants,
+                                                                         const InfoExtras* extras, size_t row);
 
 /// The first row of the creature action table that has this name, in the order of the file. Null when no row has the
 /// name.
