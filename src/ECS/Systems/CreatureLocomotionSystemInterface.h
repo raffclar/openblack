@@ -115,6 +115,9 @@ public:
 	/// Puts it at a point at once, as a script does. Its walk, turn, body action, face and head look stop, and it stands
 	/// there. What it plans to do does not change.
 	virtual void PlaceWithoutWalking(entt::entity creature, glm::vec3 position) = 0;
+	/// Puts a creature that fights at a point at once, as a script of Creature Isle does. Its body shows its own size
+	/// and keeps its last pose as both poses. Its walk, body action, face and head look continue.
+	virtual void PlaceInFight(entt::entity creature, glm::vec3 position) { Place(creature, position); }
 	/// Whether it is planning a route, turning or on its way
 	[[nodiscard]] virtual bool IsMoving(entt::entity creature) const = 0;
 	/// The fraction of its top speed that the creature keeps for its next walk. A creature with no speed yet has its
