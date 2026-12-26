@@ -92,7 +92,7 @@ Tap creature_leash_orders::OnDoubleTap(const Leash& leash, const Tapped& tapped)
 		           ? Tap::Untie
 		           : Tap::Nothing;
 	}
-	if (!tapped.object.has_value() || *tapped.object == leash.creature)
+	if (!tapped.object.has_value() || *tapped.object == leash.creature || tapped.cannotBeLeashed)
 	{
 		return Tap::Nothing;
 	}
