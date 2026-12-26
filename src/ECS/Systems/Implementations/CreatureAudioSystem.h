@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_set>
 
+#include "Creature/CreatureAudio.h"
 #include "ECS/Systems/CreatureAudioSystemInterface.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -34,6 +35,12 @@ namespace openblack::ecs::systems
 class CreatureAudioSystem final: public CreatureAudioSystemInterface
 {
 public:
+	/// Plays the sounds of the creatures by the rules of a game
+	explicit CreatureAudioSystem(creature_audio::EditionRules rules = {})
+	    : _rules(rules)
+	{
+	}
+
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
@@ -52,6 +59,7 @@ private:
 	/// The rules that decide whether the creature's sounds are asked for
 	[[nodiscard]] creature_audio::Gate GateOf(entt::entity creature) const;
 
+	creature_audio::EditionRules _rules;
 	bool _muted {false};
 	bool _otherVoices {true};
 	/// The voice banks that the system asked for. This is not a part of the game state.

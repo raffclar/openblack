@@ -248,6 +248,14 @@ std::optional<glm::vec3> GivenSpin(const glm::vec3& spin)
 	return spin != glm::vec3(0.0f) ? std::optional(spin) : std::nullopt;
 }
 
+bool IsBadScriptPlace(glm::vec2 metres)
+{
+	constexpr float k_Low = -1.0f;
+	constexpr float k_High = 50.0f;
+	const auto near = [](float value) { return value >= k_Low && value < k_High; };
+	return near(metres.x) && near(metres.y);
+}
+
 glm::vec3 TargetVelocity(const glm::vec3& from, const glm::vec3& to, float seconds)
 {
 	// Each step rounds to a float, in the game's order. The game takes away a zero from the two parts across the land.

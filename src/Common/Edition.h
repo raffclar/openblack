@@ -68,6 +68,10 @@ struct StartFiles
 	/// A settings file can name the map script with MAPFILE. Only the reader of Creature Isle knows this word. The base
 	/// game always reads its own map script.
 	bool settingsMapFile {false};
+	/// The game reads the challenge file and the map script that a settings file names only from the folder of the
+	/// edition. The file layer of the original Creature Isle reads only its own folder and its disc. Thus the challenge
+	/// file and the map script of the base game do not start a game of Creature Isle. The base game has no such folder.
+	bool settingsFilesInOwnFolder {false};
 
 	bool operator==(const StartFiles&) const = default;
 };
@@ -75,6 +79,12 @@ struct StartFiles
 /// The start files of the edition. The base game reads Map.txt and the Quests folder. Creature Isle reads IsleMap.txt
 /// and the challenge file in its CreatureIsles folder.
 [[nodiscard]] StartFiles StartFilesOf(Edition edition) noexcept;
+
+/// The path of a start file that a settings file names, relative to the folder of the game. When the edition reads such
+/// files only from its own folder, the path is in that folder, in any letter case. When the file is not there, the path
+/// is the folder and the name, and the game does not find the file. An absolute path stays as it is.
+[[nodiscard]] std::filesystem::path NamedStartFile(const std::filesystem::path& named, const StartFiles& files,
+                                                   const std::optional<std::filesystem::path>& editionFolder);
 
 /// Why the program does not start Creature Isle
 enum class Refusal : uint8_t

@@ -2113,8 +2113,13 @@ void SetFightQueueOnly() // Creature Isle 527 SET_FIGHT_QUEUE_ONLY
 
 void SetFightCameraExit() // Creature Isle 412 SET_FIGHT_CAMERA_EXIT
 {
-	// In Creature Isle, this switch has the work of SET_FIGHT_EXIT of the base game
-	SetFightExit();
+	// In Creature Isle, this switch has the work of SET_FIGHT_EXIT of the base game. When it does not allow the exit,
+	// it also holds the player in the fight.
+	const bool allowed = Pop().intVal != 0;
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().SetFightCameraExit(allowed);
+	}
 }
 
 void SetCreatureCanDrop() // Creature Isle 501 SET_CREATURE_CAN_DROP

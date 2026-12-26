@@ -277,15 +277,19 @@ void Game::ReadStartFiles()
 	const auto bytes = fileSystem.ReadAll(settingsFile);
 	const auto settings = launch_switches::SettingsOf(
 	    std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), files.settingsMapFile);
+	// Creature Isle reads the files of the settings file only from its own folder. The base game uses its usual folders.
+	const auto namedFile = [&files, &fileSystem](std::string_view named) {
+		return edition::NamedStartFile(std::filesystem::path(named), files, fileSystem.GetEditionFolder());
+	};
 	if (settings.questFolder.has_value())
 	{
-		_challengePath = std::filesystem::path(launch_switches::ChallengePath(*settings.questFolder));
+		_challengePath = namedFile(launch_switches::ChallengePath(*settings.questFolder));
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Settings file {}: the challenge file is {}",
 		                   player_profiles::PathForLog(settingsFile), player_profiles::PathForLog(*_challengePath));
 	}
 	if (settings.mapFile.has_value())
 	{
-		_mapScriptFile = std::filesystem::path(launch_switches::GamePath(*settings.mapFile));
+		_mapScriptFile = namedFile(launch_switches::GamePath(*settings.mapFile));
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Settings file {}: the map script is {}",
 		                   player_profiles::PathForLog(settingsFile), player_profiles::PathForLog(*_mapScriptFile));
 	}

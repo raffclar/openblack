@@ -457,6 +457,18 @@ TEST(ScriptHeading, InCreatureIsleAScriptCanGiveTheSpin)
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(ScriptPlace, InCreatureIsleAPlaceNearTheCornerOfTheMapIsBad)
+{
+	// Both x and z must be from -1 up to 50
+	EXPECT_TRUE(IsBadScriptPlace({0.0f, 0.0f}));
+	EXPECT_TRUE(IsBadScriptPlace({-1.0f, 49.9f}));
+	EXPECT_FALSE(IsBadScriptPlace({50.0f, 0.0f}));
+	EXPECT_FALSE(IsBadScriptPlace({0.0f, -1.1f}));
+	EXPECT_FALSE(IsBadScriptPlace({0.0f, 2000.0f}));
+	EXPECT_FALSE(IsBadScriptPlace({2000.0f, 2000.0f}));
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST(ScriptHeading, TheTumbleRoundsEachStepToAFloat)
 {
 	// The draw less 100 rounds to a float before the multiplication by the float 0.01

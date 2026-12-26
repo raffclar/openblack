@@ -483,8 +483,8 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 		}
 	}
 	const auto action = creature_mind_tables::FindAction(*tables, plan.action);
-	// The plan keeps the thing that it acts on and the thing that it uses. A plan for an action that uses a thing is not
-	// valid without that thing, and a script then sees it as played at once.
+	// The plan keeps the thing that its desire is about, the thing that it acts on and the thing that it uses. A plan for
+	// an action that uses a thing is not valid without that thing, and a script then sees it as played at once.
 	const auto toNumber = [](std::optional<entt::entity> thing) {
 		return thing.has_value() ? std::optional(entt::to_integral(*thing)) : std::nullopt;
 	};
@@ -494,6 +494,7 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 		                               .action = actionIndex,
 		                               .object = object,
 		                               .priority = plan.priority.value_or(std::numeric_limits<float>::max()),
+		                               .activityObject = toNumber(plan.activityObject),
 		                               .instrument = toNumber(plan.instrument)};
 	};
 	if (!agenda.has_value() || agenda->empty())

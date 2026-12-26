@@ -26,6 +26,7 @@
 #include "ECS/Components/TykeMaster.h"
 #include "ECS/FollowHeadingThing.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
@@ -280,7 +281,9 @@ void CreatureModeSystem::Update(std::chrono::microseconds dt, const Frame& frame
 	// C locks onto the player's creature, and lets go of it again. In Creature Isle, Shift+C does the same with the
 	// creature's tyke. Inside the temple only a mouse button of the action does this, to the player's camera of the world
 	// behind the temple.
-	if (Locator::gameActionSystem::has_value())
+	// While a script of Creature Isle holds the player in the fight view, these keys do nothing
+	if (Locator::gameActionSystem::has_value() &&
+	    (!Locator::creatureFightSystem::has_value() || Locator::creatureFightSystem::value().ZoomKeysAct()))
 	{
 		using input::BindableActionMap;
 		const auto& actions = Locator::gameActionSystem::value();

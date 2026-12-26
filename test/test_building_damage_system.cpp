@@ -29,8 +29,10 @@
 #include <gtest/gtest.h>
 
 #include "Common/GameRandom.h"
+#include "ECS/AbodeDamageEditionRules.h"
 #include "ECS/BuildingDamageWorld.h"
 #include "ECS/Components/BuildingDamage.h"
+#include "ECS/Components/Indestructible.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/Physics.h"
@@ -302,11 +304,11 @@ public:
 
 struct Fixture
 {
-	Fixture()
+	explicit Fixture(building_damage_edition::EditionRules rules = {})
 	{
 		auto made = std::make_unique<FakeWorld>();
 		world = made.get();
-		system = std::make_unique<BuildingDamageSystem>(std::move(made));
+		system = std::make_unique<BuildingDamageSystem>(std::move(made), rules);
 		house = world->MakeHouse();
 	}
 
@@ -429,6 +431,32 @@ TEST(BuildingDamageSystem, ABreakingRockBreaksAHoleWhereItStrikesAsItsThrowersHa
 	EXPECT_EQ(effect.source.appliedBy, std::optional(impact.hitBy));
 	// The house's own resting body came from no hand, so no creature learns from the throw
 	EXPECT_TRUE(f.world->deeds.empty());
+}
+
+TEST(BuildingDamageSystem, InCreatureIsleARockDoesNotBreakAnIndestructibleBuilding)
+{
+	Fixture f(building_damage_edition::EditionRulesOf(edition::Edition::CreatureIsle));
+	f.world->registry.Assign<Indestructible>(f.house);
+	const glm::vec3 wall = k_HousePosition + glm::vec3(0.0f, 2.0f, 0.0f);
+	f.RockStrikes(wall, damage::k_BreakingMomentum + 1.0f, PlayerNames::PLAYER_ONE);
+	f.RockStrikes(wall, damage::k_HardKnockMomentum + 1.0f, PlayerNames::PLAYER_ONE);
+	EXPECT_FALSE(f.world->registry.AllOf<BuildingDamage>(f.house));
+	EXPECT_TRUE(f.world->sounds.empty());
+	EXPECT_TRUE(f.world->effects.empty());
+	EXPECT_TRUE(f.world->dynamics.launched.empty());
+	// A building that is not indestructible breaks as in the base game
+	f.world->registry.Remove<Indestructible>(f.house);
+	f.RockStrikes(wall, damage::k_BreakingMomentum + 1.0f, PlayerNames::PLAYER_ONE);
+	EXPECT_TRUE(f.world->registry.AllOf<BuildingDamage>(f.house));
+}
+
+TEST(BuildingDamageSystem, InTheBaseGameARockBreaksAnIndestructibleBuilding)
+{
+	Fixture f(building_damage_edition::EditionRulesOf(edition::Edition::Base));
+	f.world->registry.Assign<Indestructible>(f.house);
+	f.RockStrikes(k_HousePosition + glm::vec3(0.0f, 2.0f, 0.0f), damage::k_BreakingMomentum + 1.0f, PlayerNames::PLAYER_ONE);
+	EXPECT_TRUE(f.world->registry.AllOf<BuildingDamage>(f.house));
+	ASSERT_EQ(f.world->sounds.size(), 1U);
 }
 
 TEST(BuildingDamageSystem, EveryPieceOfABuildingTakesAPlaceInTheCountOfThingsMadeAsItIsMade)

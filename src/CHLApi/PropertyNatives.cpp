@@ -1793,7 +1793,21 @@ void GetPosition() // 023 GET_POSITION
 	PushVec(position);
 }
 
-void SetPosition() // 024 SET_POSITION
+namespace
+{
+/// The rules that Creature Isle adds to SET_POSITION
+struct PlaceRules
+{
+	/// A move to a place near the corner of the map gets a warning
+	bool warnNearCorner {false};
+	/// A creature that is not in a fight fails what it does before it moves
+	bool failCreatureAction {false};
+};
+
+constexpr PlaceRules k_BasePlaceRules {};
+constexpr PlaceRules k_IslePlaceRules {.warnNearCorner = true, .failCreatureAction = true};
+
+void PlaceForScript(const PlaceRules& rules)
 {
 	auto position = PopVec();
 	// No object, or one that has gone, finds no transform: nothing moves
@@ -1817,6 +1831,12 @@ void SetPosition() // 024 SET_POSITION
 		if (inHand || flying)
 		{
 			return;
+		}
+		// Creature Isle gives the warning for each thing that is not a marker
+		if (rules.warnNearCorner && registry.Valid(object) && !registry.AllOf<ecs::components::ScriptMarker>(object) &&
+		    script::property_rules::IsBadScriptPlace(map_coords::ToMetres(map_coords::FromMetres({position.x, position.z}))))
+		{
+			ScriptMessage("Script setting a bad pos!");
 		}
 		// A flock is not in the map. Only its own place goes to the point, with the height of the point above the land.
 		// Its leader does not move.
@@ -1866,6 +1886,12 @@ void SetPosition() // 024 SET_POSITION
 		// A creature goes there at once, without a walk. Its walk stops, and the plan continues from the new place.
 		if (registry.AllOf<ecs::components::Creature>(object) && Locator::creatureLocomotionSystem::has_value())
 		{
+			// In Creature Isle, a creature that is not in a fight first fails what it does
+			if (rules.failCreatureAction && Locator::creatureMindSystem::has_value() &&
+			    !(Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().IsFighting(object)))
+			{
+				Locator::creatureMindSystem::value().FailAction(object);
+			}
 			const auto before = ecs::thing_map_place::Of(registry, object);
 			Locator::creatureLocomotionSystem::value().PlaceWithoutWalking(object, position);
 			ecs::thing_map_place::Keep(registry, object, place);
@@ -1895,6 +1921,17 @@ void SetPosition() // 024 SET_POSITION
 			registry.SetDirty();
 		}
 	}
+}
+} // namespace
+
+void SetPosition() // 024 SET_POSITION
+{
+	PlaceForScript(k_BasePlaceRules);
+}
+
+void SetPositionIsle() // Creature Isle 21 SET_POSITION
+{
+	PlaceForScript(k_IslePlaceRules);
 }
 
 void GetDistance() // 025 GET_DISTANCE

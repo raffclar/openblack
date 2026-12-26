@@ -168,6 +168,9 @@ struct PlayerPlace
 /// In Creature Isle, a script can give the spin of the thing that it sends. A spin of zero about each axis gives nothing:
 /// the thing gets a random spin.
 [[nodiscard]] std::optional<glm::vec3> GivenSpin(const glm::vec3& spin);
+/// In Creature Isle, a script that moves a thing to a place near the corner of the map gets a warning. The move
+/// continues. The place is near the corner when its x and its z, in metres, are both from -1 up to 50.
+[[nodiscard]] bool IsBadScriptPlace(glm::vec2 metres);
 /// The largest draw each axis of that spin takes
 constexpr float k_HeadingSpinDraw = 200.0f;
 /// The value that the spin takes away from the draw

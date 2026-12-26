@@ -42,7 +42,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "GET_PROPERTY", .arguments = 2, .results = 1, .baseNumber = 21, .rule = Rule::Base},                  // 018
     {.name = "SET_PROPERTY", .arguments = 3, .results = 0, .baseNumber = 22, .rule = Rule::Base},                  // 019
     {.name = "GET_POSITION", .arguments = 1, .results = 3, .baseNumber = 23, .rule = Rule::Base},                  // 020
-    {.name = "SET_POSITION", .arguments = 4, .results = 0, .baseNumber = 24, .rule = Rule::Base},                  // 021
+    {.name = "SET_POSITION", .arguments = 4, .results = 0, .baseNumber = 24, .rule = Rule::Changed},               // 021
     {.name = "GET_DISTANCE", .arguments = 6, .results = 1, .baseNumber = 25, .rule = Rule::Base},                  // 022
     {.name = "CALL", .arguments = 6, .results = 1, .baseNumber = 26, .rule = Rule::Base},                          // 023
     {.name = "CREATE", .arguments = 5, .results = 1, .baseNumber = 27, .rule = Rule::Base},                        // 024
