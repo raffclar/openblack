@@ -1603,6 +1603,34 @@ TEST(CreatureWatching, AVillagerShowsTheStateItGoesBackTo)
 	EXPECT_EQ(StateToLearnFrom({.state = 33, .distanceToGoal = 40.5f}), creature_watching::k_DecideWhatToDoState);
 }
 
+TEST(CreatureWatching, InCreatureIsleAVillagerShowsItsSkillsByOtherRules)
+{
+	using creature_watching::GoesAfterVillager;
+	using creature_watching::ShowsSkill;
+	using creature_watching::StateToLearnFrom;
+	const auto base = creature_watching::VillagerLessonRulesOf(edition::Edition::Base);
+	const auto isle = creature_watching::VillagerLessonRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_EQ(base, creature_watching::VillagerLessonRules {});
+	// On a path, the villager shows the state that it goes to
+	EXPECT_EQ(StateToLearnFrom({.state = 29, .finalState = 41}, base), 29u);
+	EXPECT_EQ(StateToLearnFrom({.state = 29, .finalState = 41}, isle), 41u);
+	// The path to the storage pit for food shows nothing while the pit is far
+	EXPECT_EQ(StateToLearnFrom({.state = 29, .finalState = 33, .distanceToGoal = 40.5f}, isle),
+	          creature_watching::k_DecideWhatToDoState);
+	// The villager shows how to build and how to use the pit only near its goal
+	for (size_t skill = 0; skill < 6; ++skill)
+	{
+		const bool onlyNear = skill == creature_watching::k_BuildSkill || skill == creature_watching::k_UseStoragePitSkill;
+		EXPECT_TRUE(ShowsSkill(skill, 40.0f, isle)) << skill;
+		EXPECT_EQ(ShowsSkill(skill, 40.5f, isle), !onlyNear) << skill;
+		EXPECT_TRUE(ShowsSkill(skill, 40.5f, base)) << skill;
+	}
+	// The creature goes after the villager only when it learns the skill
+	EXPECT_TRUE(GoesAfterVillager(false, base));
+	EXPECT_FALSE(GoesAfterVillager(false, isle));
+	EXPECT_TRUE(GoesAfterVillager(true, isle));
+}
+
 TEST(CreatureWatching, ACreatureWatchesVillagersWhenFreeToAndGrownUpEnough)
 {
 	using creature_watching::WatchesVillagers;

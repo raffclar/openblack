@@ -729,11 +729,15 @@ void CreatureMindSystem::WatchVillagerSkill(entt::entity creature, CreatureMindS
 		toGoal = gutils::GetDistanceInMetres(static_cast<glm::vec2>(glm::xz(registry.Get<const Transform>(villager).position)),
 		                                     wall_hug::ToPoint(walk->goalPlace));
 	}
-	const auto state = creature_watching::StateToLearnFrom({
-	    .state = action->states.at(static_cast<size_t>(LivingAction::Index::Top)),
-	    .finalState = action->states.at(static_cast<size_t>(LivingAction::Index::Final)),
-	    .distanceToGoal = toGoal,
-	});
+	const auto* tables = GetTables();
+	const auto rules = tables != nullptr ? tables->villagerLessons : creature_watching::VillagerLessonRules {};
+	const auto state = creature_watching::StateToLearnFrom(
+	    {
+	        .state = action->states.at(static_cast<size_t>(LivingAction::Index::Top)),
+	        .finalState = action->states.at(static_cast<size_t>(LivingAction::Index::Final)),
+	        .distanceToGoal = toGoal,
+	    },
+	    rules);
 	const auto& table = Locator::infoConstants::value().villagerStateTable;
 	if (state >= table.size())
 	{
@@ -741,12 +745,17 @@ void CreatureMindSystem::WatchVillagerSkill(entt::entity creature, CreatureMindS
 	}
 	const auto skill = table.at(state).teachesSkill;
 	const auto& known = mind.learnt->knowledge.skillsKnown;
-	if (skill >= known.size() || known.at(skill))
+	if (skill >= known.size() || known.at(skill) || !creature_watching::ShowsSkill(skill, toGoal, rules))
 	{
 		return;
 	}
-	// It takes in what the villager does, and goes after it to see more
+	// It takes in what the villager does, and goes after it to see more. In Creature Isle, it goes after the villager only
+	// when this sighting teaches it the skill.
 	WatchSkill(creature, skill);
+	if (!creature_watching::GoesAfterVillager(known.at(skill), rules))
+	{
+		return;
+	}
 	ForceActivity(creature, {.desire = creature_desires::Desire::Curiosity,
 	                         .action = k_FollowToWatchAction,
 	                         .actionObject = villager,
