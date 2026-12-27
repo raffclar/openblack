@@ -54,3 +54,10 @@ TEST(PrimaryCreature, ACreatureMadePrimaryComesBeforeThoseGotBefore)
 	primary_creature::MakePrimary(acquired, k_Second);
 	EXPECT_EQ(acquired, (std::vector<entt::entity> {k_Second, k_Third, k_First}));
 }
+
+TEST(PrimaryCreature, NoPlayerHasNoCreature)
+{
+	EXPECT_FALSE(primary_creature::HasCreatureOf(PlayerNames::NEUTRAL));
+	EXPECT_TRUE(primary_creature::HasCreatureOf(PlayerNames::PLAYER_ONE));
+	EXPECT_TRUE(primary_creature::HasCreatureOf(PlayerNames::PLAYER_SEVEN));
+}

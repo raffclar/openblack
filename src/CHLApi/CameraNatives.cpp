@@ -71,6 +71,7 @@
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerPose.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/CreatureSight.h"
@@ -708,7 +709,32 @@ void FacePoint(entt::entity object, glm::vec3 point)
 }
 } // namespace
 
-void SetFocus() // 034 SET_FOCUS
+namespace
+{
+/// In Creature Isle, a villager that a script turns also draws its new heading at once. Its drawn body in high detail
+/// continues to turn after that heading.
+void DrawHeadingAtOnce(entt::entity object)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.AllOf<ecs::components::Villager>(object))
+	{
+		return;
+	}
+	auto* pose = registry.TryGet<ecs::components::VillagerPose>(object);
+	const auto* transform = registry.TryGet<const Transform>(object);
+	if (pose == nullptr || transform == nullptr)
+	{
+		return;
+	}
+	if (const auto heading = ecs::villager_draw::HeadingOf(transform->rotation); heading.has_value())
+	{
+		pose->easedHeading = *heading;
+	}
+}
+
+/// The thing or each member of the group turns to face the point. When `drawAtOnce` is true, a single villager also
+/// draws its new heading at once. The members of a group do not.
+void SetFocusOf(bool drawAtOnce)
 {
 	const auto position = PopVec();
 	const auto object = PopObject();
@@ -731,6 +757,21 @@ void SetFocus() // 034 SET_FOCUS
 		return;
 	}
 	FacePoint(object, position);
+	if (drawAtOnce)
+	{
+		DrawHeadingAtOnce(object);
+	}
+}
+} // namespace
+
+void SetFocus() // 034 SET_FOCUS
+{
+	SetFocusOf(false);
+}
+
+void SetFocusIsle() // Creature Isle 031 SET_FOCUS
+{
+	SetFocusOf(true);
 }
 
 void HasCameraArrived() // 035 HAS_CAMERA_ARRIVED

@@ -339,8 +339,9 @@ uint32_t OriginOf(const ecs::Registry& registry, entt::entity thing)
 	return registry.AnyOf<Town, Abode, Field>(thing) ? origin::k_ManMade : origin::k_Natural;
 }
 
-/// The size that the creature of a creature's player shows: the first creature of the player, else the creature itself
-float SizeOfPlayersCreature(const ecs::Registry& registry, const Creature& me)
+/// The size that the creature of a creature's player shows. None when the player has no creature, or when the creature
+/// has no player.
+std::optional<float> SizeOfPlayersCreature(const ecs::Registry& registry, const Creature& me)
 {
 	if (Locator::playerSystem::has_value())
 	{
@@ -352,7 +353,26 @@ float SizeOfPlayersCreature(const ecs::Registry& registry, const Creature& me)
 			}
 		}
 	}
-	return ShownSize(me);
+	return std::nullopt;
+}
+
+/// The rules of the attributes of the game that runs
+creature_tree::AttributeRules AttributeRulesNow()
+{
+	const auto* tables = Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().GetTables() : nullptr;
+	return tables != nullptr ? tables->attributeRules : creature_tree::AttributeRules {};
+}
+
+/// The thing is a creature that is taller than the creature of the player of the creature that looks at it. It is
+/// never taller when that player has no creature.
+bool HarderThan(const ecs::Registry& registry, const Creature* creature, const Creature* me)
+{
+	if (creature == nullptr || me == nullptr)
+	{
+		return false;
+	}
+	const auto players = SizeOfPlayersCreature(registry, *me);
+	return players.has_value() && ShownSize(*creature) > *players;
 }
 
 /// How many trees a forest has, grown and growing
@@ -401,10 +421,12 @@ std::optional<uint32_t> CarriedObjectTypeOf(const ecs::Registry& registry, entt:
 }
 
 /// The attributes only the beliefs about villagers, creatures, buildings, towns and forests have
-void SetKindAttributes(const ecs::Registry& registry, entt::entity entity, const Creature* me, creature_tree::Belief& belief)
+void SetKindAttributes(const ecs::Registry& registry, entt::entity entity, const Creature* me, creature_tree::Belief& belief,
+                       const creature_tree::AttributeRanges& allRanges)
 {
 	using creature_tree::Attribute;
 	namespace types = creature_tree::belief_types;
+	const auto range = [&allRanges](Attribute attribute) { return allRanges.at(static_cast<size_t>(attribute)); };
 	const auto onFire = [entity]() -> uint32_t {
 		return creature_tree::OnFireValue(Locator::fireSystem::has_value() && Locator::fireSystem::value().IsOnFire(entity));
 	};
@@ -424,8 +446,10 @@ void SetKindAttributes(const ecs::Registry& registry, entt::entity entity, const
 		if (const auto* creature = registry.TryGet<const Creature>(entity))
 		{
 			belief.Set(Attribute::Height, creature_tree::CreatureHeight(ShownSize(*creature)));
-			belief.Set(Attribute::SpellKnowledge, creature_tree::SpellKnowledgeValue(MiraclesKnownBy(registry, entity)));
-			belief.Set(Attribute::Carrying, creature_tree::CarryingValue(CarriedObjectTypeOf(registry, entity)));
+			belief.Set(Attribute::SpellKnowledge,
+			           creature_tree::SpellKnowledgeValue(MiraclesKnownBy(registry, entity), range(Attribute::SpellKnowledge)));
+			belief.Set(Attribute::Carrying,
+			           creature_tree::CarryingValue(CarriedObjectTypeOf(registry, entity), range(Attribute::Carrying)));
 			belief.Set(Attribute::DominantDesire, creature_tree::DominantDesireValue(ShownDesireOf(registry, entity)));
 		}
 		break;
@@ -475,11 +499,13 @@ std::optional<creature_tree::Belief> HeartBeliefOf(const ecs::Registry& registry
 		return std::nullopt;
 	}
 	const auto* me = registry.TryGet<const Creature>(self);
-	auto belief = creature_tree::CommonBelief({
-	    .type = creature_tree::belief_types::k_CitadelPart,
-	    .player = PlayerNumberOf(building->owner),
-	    .creaturesPlayer = me != nullptr ? std::optional(PlayerNumberOf(me->owner)) : std::nullopt,
-	});
+	auto belief = creature_tree::CommonBelief(
+	    {
+	        .type = creature_tree::belief_types::k_CitadelPart,
+	        .player = PlayerNumberOf(building->owner),
+	        .creaturesPlayer = me != nullptr ? std::optional(PlayerNumberOf(me->owner)) : std::nullopt,
+	    },
+	    AttributeRulesNow());
 	const auto place = ecs::thing_map_place::Of(registry, heart);
 	belief.x = place.x;
 	belief.z = place.z;
@@ -528,16 +554,23 @@ std::optional<creature_tree::Belief> mind_detail::BeliefNowOf(const ecs::Registr
 	}
 	const auto* me = registry.TryGet<const Creature>(self);
 	const auto* creature = registry.TryGet<const Creature>(entity);
-	auto belief = creature_tree::CommonBelief({
-	    .type = kind,
-	    .origin = OriginOf(registry, entity),
-	    .animate = registry.AnyOf<Villager, Animal, Creature>(entity),
-	    .player = BeliefPlayerOf(registry, entity),
-	    .creaturesPlayer = me != nullptr ? std::optional(PlayerNumberOf(me->owner)) : std::nullopt,
-	    .harderThanMe = creature != nullptr && me != nullptr && ShownSize(*creature) > SizeOfPlayersCreature(registry, *me),
-	    .creatureType = creature != nullptr ? static_cast<uint32_t>(creature::InfoRow(creature->species)) : 0,
-	});
-	SetKindAttributes(registry, entity, me, belief);
+	const auto rules = AttributeRulesNow();
+	const auto* animal = registry.TryGet<const Animal>(entity);
+	auto belief = creature_tree::CommonBelief(
+	    {
+	        .type = kind,
+	        .origin = OriginOf(registry, entity),
+	        .animate = registry.AnyOf<Villager, Animal, Creature>(entity),
+	        .player = BeliefPlayerOf(registry, entity),
+	        .creaturesPlayer = me != nullptr ? std::optional(PlayerNumberOf(me->owner)) : std::nullopt,
+	        .harderThanMe = !rules.animalTypeForHarder && HarderThan(registry, creature, me),
+	        .animalType = animal != nullptr && animal->type != AnimalInfo::None
+	                          ? std::optional(static_cast<uint32_t>(animal->type))
+	                          : std::nullopt,
+	        .creatureType = creature != nullptr ? static_cast<uint32_t>(creature::InfoRow(creature->species)) : 0,
+	    },
+	    rules);
+	SetKindAttributes(registry, entity, me, belief, rules.ranges);
 	belief.x = place.x;
 	belief.z = place.z;
 	return belief;

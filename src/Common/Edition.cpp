@@ -89,7 +89,8 @@ StartFiles StartFilesOf(Edition edition) noexcept
 		        .startQuestion = false,
 		        .shownVersion = 100,
 		        .settingsMapFile = true,
-		        .settingsFilesInOwnFolder = true};
+		        .settingsFilesInOwnFolder = true,
+		        .playsWithNoChallengeFile = true};
 	}
 	return {.mapScript = "map.txt", .questFolder = "Quests"};
 }

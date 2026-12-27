@@ -97,6 +97,8 @@ struct Tables
 	/// How a desire lesson moves each kind of source's threshold
 	creature_learning::AllThresholdBounds thresholdBounds {};
 	std::array<std::vector<creature_tree::Attribute>, k_DesireCount> attributes {};
+	/// The ranges of the attributes and the meaning of the fifth attribute, by the game that runs
+	creature_tree::AttributeRules attributeRules {};
 	std::array<DesireTexts, k_DesireCount> texts {};
 	std::vector<creature_watching::SkillRule> skills;
 	std::vector<creature_watching::MiracleRule> miracles;
