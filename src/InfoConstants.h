@@ -1028,8 +1028,9 @@ struct GCreatureInfo: GLivingInfo
 	float sleepLength;
 	/// A meal's food value over this, and over its size, is the energy it gains
 	float foodToEnergy;
-	/// The species balance writes this value, but the game never reads it
-	float neverRead0x36c;
+	/// How many more times than usual a creature of the species must see a miracle before it knows it. The species balance
+	/// writes this value. The value of the creature row is never used.
+	float miracleSightingsMultiplier;
 	/// The poo a meal builds up for each unit of energy it gains
 	float pooPerEnergy;
 	/// Multiplies the alignment change that the plans of the creature make on each game turn
@@ -1070,7 +1071,7 @@ static_assert(offsetof(GCreatureInfo, strength) == 0x11c);
 static_assert(offsetof(GCreatureInfo, defenceMultiplierBurn) == 0x80);
 static_assert(offsetof(GCreatureInfo, secondsPerAgeTick) == 0x200);
 static_assert(offsetof(GCreatureInfo, headTurnRate) == 0x24c);
-static_assert(offsetof(GCreatureInfo, neverRead0x36c) == 0x36c);
+static_assert(offsetof(GCreatureInfo, miracleSightingsMultiplier) == 0x36c);
 static_assert(offsetof(GCreatureInfo, noveltyTurns) == 0x298);
 static_assert(offsetof(GCreatureInfo, maxGoalDistance) == 0x2b4);
 static_assert(offsetof(GCreatureInfo, empathySourceChange) == 0x328);
@@ -1618,8 +1619,8 @@ struct DifferentCreatureInfo
 	float sleepHeal;
 	uint32_t secondsPerAgeTick;
 	float pooPerEnergy;
-	/// Overrides the value of the creature row that the game never reads
-	float neverRead0x54;
+	/// How many more times than usual a creature of the species must see a miracle before it knows it
+	float miracleSightingsMultiplier;
 	/// Overrides the alignment change scale of the creature row
 	float alignmentChangeScale;
 };
