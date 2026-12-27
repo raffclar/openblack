@@ -482,6 +482,29 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewSpeciesAsCreatureRowsWithTheirBalanc
 	EXPECT_EQ(CreatureRowIn(constants, extras, k_Chicken + 2), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleGivesTheOpposingSpeciesOfItsNewSpecies)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The crocodile is the second row after the rows of the info struct. Its third god uses species 7 against it.
+	constexpr uint32_t k_Crocodile = 18;
+	PutWord(block, RowOffset(layout, Table::ScriptOpposingCreature, k_Crocodile) + 2 * sizeof(uint32_t), 7);
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	const auto gorilla = ScriptOpposingRowIn(constants, extras, 16);
+	ASSERT_TRUE(gorilla.has_value());
+	EXPECT_EQ(gorilla->byGod, constants.scriptOpposingCreature.at(16).byGod);
+	const auto crocodile = ScriptOpposingRowIn(constants, extras, k_Crocodile);
+	ASSERT_TRUE(crocodile.has_value());
+	EXPECT_EQ(crocodile->byGod.at(2), 7);
+	EXPECT_FALSE(ScriptOpposingRowIn(constants, extras, k_Crocodile + 1).has_value());
+	// The base game has no extra rows
+	EXPECT_FALSE(ScriptOpposingRowIn(constants, nullptr, 17).has_value());
+}
+
 TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 {
 	const auto& layout = LayoutOf(edition::Edition::Base);

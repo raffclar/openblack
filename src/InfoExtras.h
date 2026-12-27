@@ -205,6 +205,12 @@ template <typename Row, size_t Count>
 /// stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const GCreatureInfo* CreatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
 
+/// A row of the table of the creature species that each god uses against a species, by the species row in the file: a
+/// row of the info struct, or an extra row after them. In Creature Isle, the chicken and the crocodile have extra rows.
+/// Nothing when the table has no such row.
+[[nodiscard]] std::optional<GScriptOpposingCreature> ScriptOpposingRowIn(const InfoConstants& constants,
+                                                                         const InfoExtras* extras, size_t row);
+
 /// A row of the creature action table by its number in the file: a row of the info struct, or an extra row after them.
 /// The row stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras,

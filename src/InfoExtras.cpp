@@ -165,6 +165,20 @@ const GCreatureInfo* CreatureRowIn(const InfoConstants& constants, const InfoExt
 	                 row);
 }
 
+std::optional<GScriptOpposingCreature> ScriptOpposingRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	const auto& rows = constants.scriptOpposingCreature;
+	if (row < rows.size())
+	{
+		return rows.at(row);
+	}
+	if (extras == nullptr)
+	{
+		return std::nullopt;
+	}
+	return extras->ExtraRow<GScriptOpposingCreature>(Table::ScriptOpposingCreature, row - rows.size());
+}
+
 const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
 {
 	return KeptRowIn(constants.creatureAction,
