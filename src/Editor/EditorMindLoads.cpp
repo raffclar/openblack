@@ -15,6 +15,7 @@
 
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/CreatureMindLimitsRule.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
@@ -70,8 +71,10 @@ std::shared_ptr<const creaturemind::MindFileData> ReadMind(std::span<const uint8
 		return nullptr;
 	}
 	auto data = std::make_shared<creaturemind::MindFileData>();
-	// The creature tools read a file that they open with its names
-	if (creaturemind::Read(bytes, *data, creaturemind::MindNames::Always) != creaturemind::MindResult::Success)
+	// The creature tools read a file that they open with its names. Each computer of a network game reads the file with
+	// the same limits.
+	if (creaturemind::Read(bytes, *data, creaturemind::MindNames::Always, ecs::SyncedCreatureMindLimits()) !=
+	    creaturemind::MindResult::Success)
 	{
 		return nullptr;
 	}
