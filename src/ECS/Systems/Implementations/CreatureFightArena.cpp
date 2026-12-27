@@ -89,11 +89,11 @@ float RunShareOf(CreatureType species)
 {
 	if (Locator::infoConstants::has_value())
 	{
-		const auto& creatures = Locator::infoConstants::value().creature;
 		const auto row = creature::InfoRow(species);
-		if (row < creatures.size())
+		const auto* speciesInfo = LoadedCreatureRow(row);
+		if (speciesInfo != nullptr)
 		{
-			return creatures.at(row).runSpeed;
+			return speciesInfo->runSpeed;
 		}
 	}
 	return 0.0f;

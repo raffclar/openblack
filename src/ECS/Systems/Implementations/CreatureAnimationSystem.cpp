@@ -760,10 +760,9 @@ float HeadAcceleration(CreatureType species, float size)
 	auto rate = k_DefaultHeadTurnRate;
 	if (Locator::infoConstants::has_value())
 	{
-		const auto& creatures = Locator::infoConstants::value().creature;
-		if (const auto row = creature::InfoRow(species); row < creatures.size())
+		if (const auto* speciesInfo = LoadedCreatureRow(creature::InfoRow(species)); speciesInfo != nullptr)
 		{
-			rate = creatures.at(row).headTurnRate;
+			rate = speciesInfo->headTurnRate;
 		}
 	}
 	return creature_head_look::Acceleration(size, rate);

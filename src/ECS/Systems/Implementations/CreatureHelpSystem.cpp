@@ -131,9 +131,7 @@ const GCreatureInfo* SpeciesInfo(const ecs::Registry& registry, entt::entity cre
 	{
 		return nullptr;
 	}
-	const auto& creatures = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(body->species);
-	return row < creatures.size() ? &creatures.at(row) : nullptr;
+	return LoadedCreatureRow(creature::InfoRow(body->species));
 }
 
 help::BodyThresholds ThresholdsOf(const GCreatureInfo* info)

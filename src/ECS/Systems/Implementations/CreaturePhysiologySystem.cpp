@@ -86,9 +86,7 @@ const GCreatureInfo* SpeciesInfo(CreatureType species)
 	{
 		return nullptr;
 	}
-	const auto& creatures = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(species);
-	return row < creatures.size() ? &creatures.at(row) : nullptr;
+	return LoadedCreatureRow(creature::InfoRow(species));
 }
 
 /// What the species' body is like, from its row of the game's creature table
