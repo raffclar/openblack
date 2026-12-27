@@ -519,6 +519,36 @@ void AddVisitingCreatureRows(const std::filesystem::path& folder, info::InfoExtr
 	                   player_profiles::PathForLog(path));
 }
 
+/// The folder of the creature voice banks, in the folder of the files of a game
+const std::filesystem::path k_CreatureVoiceFolder = std::filesystem::path("Audio") / "SFX" / "Creature";
+
+/// The base game reads each voice bank of a species from the folder of Creature Isle when the base game has no bank of
+/// this name. Only the Chicken has such a bank. The other banks, and the bank that all creatures share, stay those of
+/// the base game.
+void LoadVisitingVoiceBanks(const std::filesystem::path& folder, audio::SoundRequestInterface& audioManager,
+                            const std::function<void(const std::filesystem::path&)>& loadSoundPack)
+{
+	const auto voiceFolder = IsleSubFolder(folder, k_CreatureVoiceFolder);
+	std::error_code error;
+	if (!std::filesystem::is_directory(voiceFolder, error))
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("audio"),
+		                   "The folder of Creature Isle has no creature voices. A Chicken from Creature Isle has no voice: {}",
+		                   player_profiles::PathForLog(voiceFolder));
+		return;
+	}
+	Locator::filesystem::value().Iterate(voiceFolder, false, [&audioManager, &loadSoundPack](const std::filesystem::path& f) {
+		const auto name = string_utils::LowerCase(f.filename().string());
+		if (!creature_audio::IsSpeciesVoiceBank(name) || audioManager.GetSoundGroups().contains(name))
+		{
+			return;
+		}
+		SPDLOG_LOGGER_INFO(spdlog::get("audio"), "The game reads the voice bank {} of Creature Isle",
+		                   player_profiles::PathForLog(f));
+		loadSoundPack(f);
+	});
+}
+
 /// The edition that the game plays. A program with no edition service plays the base game.
 edition::Edition GameEdition()
 {
@@ -1145,101 +1175,106 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	// Load all sound packs in the Audio directory
 	auto& audioManager = Locator::sounds::value();
 	const bool playsSamples = view.PlaysSoundSamples();
-	fileSystem.Iterate(
-	    fileSystem.GetPath<Path::Audio>(), true,
-	    [&audioManager, &soundManager, &fileSystem, playsSamples](const std::filesystem::path& f) {
-		    if (f.extension() != ".sad")
-		    {
-			    return;
-		    }
+	const auto loadSoundPack = [&audioManager, &soundManager, &fileSystem, playsSamples](const std::filesystem::path& f) {
+		if (f.extension() != ".sad")
+		{
+			return;
+		}
 
-		    // Only the samples' headers are read now: each sample is read from the file when it is wanted
-		    pack::PackFile soundPack;
-		    SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Opening sound pack {}", f.filename().string());
-		    auto result = soundPack.ReadFile(*fileSystem.GetData(f), {"LHAudioWaveData"});
-		    const auto waveData = soundPack.GetUnreadBlock("LHAudioWaveData");
-		    if (result == pack::PackResult::Success && soundPack.HasBlock("LHAudioBankSampleTable") && !waveData.has_value())
-		    {
-			    result = pack::PackResult::ErrMissingAudioWaveDataBlock;
-		    }
-		    const auto& audioHeaders = soundPack.GetAudioSampleHeaders();
-		    // As when the whole pack is read, a sample beyond the wave data spoils the pack
-		    if (result == pack::PackResult::Success && waveData.has_value() &&
-		        std::ranges::any_of(audioHeaders, [&waveData](const pack::AudioBankSampleHeader& header) {
-			        return static_cast<uint64_t>(header.offset) + header.size > waveData->size;
-		        }))
-		    {
-			    result = pack::PackResult::ErrFileTooSmall;
-		    }
-		    if (result != pack::PackResult::Success)
-		    {
-			    SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Unable to load sound pack {}: {}", f.filename().string(),
-			                        pack::ResultToStr(result));
-			    return;
-		    }
+		// Only the samples' headers are read now: each sample is read from the file when it is wanted
+		pack::PackFile soundPack;
+		SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Opening sound pack {}", f.filename().string());
+		auto result = soundPack.ReadFile(*fileSystem.GetData(f), {"LHAudioWaveData"});
+		const auto waveData = soundPack.GetUnreadBlock("LHAudioWaveData");
+		if (result == pack::PackResult::Success && soundPack.HasBlock("LHAudioBankSampleTable") && !waveData.has_value())
+		{
+			result = pack::PackResult::ErrMissingAudioWaveDataBlock;
+		}
+		const auto& audioHeaders = soundPack.GetAudioSampleHeaders();
+		// As when the whole pack is read, a sample beyond the wave data spoils the pack
+		if (result == pack::PackResult::Success && waveData.has_value() &&
+		    std::ranges::any_of(audioHeaders, [&waveData](const pack::AudioBankSampleHeader& header) {
+			    return static_cast<uint64_t>(header.offset) + header.size > waveData->size;
+		    }))
+		{
+			result = pack::PackResult::ErrFileTooSmall;
+		}
+		if (result != pack::PackResult::Success)
+		{
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Unable to load sound pack {}: {}", f.filename().string(),
+			                    pack::ResultToStr(result));
+			return;
+		}
 
-		    if (audioHeaders.empty())
-		    {
-			    SPDLOG_LOGGER_WARN(spdlog::get("audio"), "Empty sound pack found for {}. Skipping", f.filename().string());
-			    return;
-		    }
-		    auto soundName = std::filesystem::path(audioHeaders[0].name.data());
+		if (audioHeaders.empty())
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("audio"), "Empty sound pack found for {}. Skipping", f.filename().string());
+			return;
+		}
+		auto soundName = std::filesystem::path(audioHeaders[0].name.data());
 
-		    auto groupName = f.filename().string();
+		auto groupName = f.filename().string();
 
-		    // A hacky way of detecting if the sound is music as all music sounds end with "mpg"
-		    if (soundName.extension() == ".mpg")
-		    {
-			    auto buffers = std::queue<std::vector<uint8_t>>();
-			    auto packName = f.string();
-			    audioManager.AddMusicEntry(packName);
-		    }
-		    else
-		    {
-			    audioManager.CreateSoundGroup(groupName);
-			    const bool decodeAhead = std::ranges::find(k_DecodedAheadBanks, groupName) != k_DecodedAheadBanks.end();
-			    using BankSample = resources::SoundLoader::BankSample;
-			    const auto keep = !playsSamples ? BankSample::Length : (decodeAhead ? BankSample::Decoded : BankSample::Bytes);
-			    const bool held = k_HoldsSpeciesVoiceBanks && creature_audio::IsSpeciesVoiceBank(groupName);
-			    for (const auto& audioHeader : audioHeaders)
-			    {
-				    soundName = std::filesystem::path(audioHeader.name.data());
-				    // Banks have gaps between their samples, which are skipped without skipping the samples after them
-				    if (audioHeader.size == 0)
-				    {
-					    SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Empty sound buffer found for {}/{}. Skipping", groupName,
-					                        audioHeader.id);
-					    continue;
-				    }
+		// A hacky way of detecting if the sound is music as all music sounds end with "mpg"
+		if (soundName.extension() == ".mpg")
+		{
+			auto buffers = std::queue<std::vector<uint8_t>>();
+			auto packName = f.string();
+			audioManager.AddMusicEntry(packName);
+		}
+		else
+		{
+			audioManager.CreateSoundGroup(groupName);
+			const bool decodeAhead = std::ranges::find(k_DecodedAheadBanks, groupName) != k_DecodedAheadBanks.end();
+			using BankSample = resources::SoundLoader::BankSample;
+			const auto keep = !playsSamples ? BankSample::Length : (decodeAhead ? BankSample::Decoded : BankSample::Bytes);
+			const bool held = k_HoldsSpeciesVoiceBanks && creature_audio::IsSpeciesVoiceBank(groupName);
+			for (const auto& audioHeader : audioHeaders)
+			{
+				soundName = std::filesystem::path(audioHeader.name.data());
+				// Banks have gaps between their samples, which are skipped without skipping the samples after them
+				if (audioHeader.size == 0)
+				{
+					SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Empty sound buffer found for {}/{}. Skipping", groupName,
+					                    audioHeader.id);
+					continue;
+				}
 
-				    const auto stringId = fmt::format("{}/{}", groupName, audioHeader.id);
-				    const entt::id_type id = entt::hashed_string(stringId.c_str());
-				    SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Registering sound {}: {}", stringId, audioHeader.name.data());
-				    soundManager.RegisterLoad(id, audioHeader.size, resources::SoundLoader::FromBankFileTag {}, f,
-				                              waveData->offset, audioHeader, keep);
-				    if (held)
-				    {
-					    soundManager.Hold(id);
-				    }
-				    audioManager.AddToSoundGroup(groupName, id);
-			    }
+				const auto stringId = fmt::format("{}/{}", groupName, audioHeader.id);
+				const entt::id_type id = entt::hashed_string(stringId.c_str());
+				SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Registering sound {}: {}", stringId, audioHeader.name.data());
+				soundManager.RegisterLoad(id, audioHeader.size, resources::SoundLoader::FromBankFileTag {}, f, waveData->offset,
+				                          audioHeader, keep);
+				if (held)
+				{
+					soundManager.Hold(id);
+				}
+				audioManager.AddToSoundGroup(groupName, id);
+			}
 
-			    // What the bank plays for things happening in the game, such as trees rustling
-			    if (soundPack.HasBlock("LHAudioAnimArrayTable") && soundPack.HasBlock("LHAudioWaveNumTable"))
-			    {
-				    if (auto effects = audio::AnimEffectTable::Parse(soundPack.GetBlock("LHAudioAnimArrayTable"),
-				                                                     soundPack.GetBlock("LHAudioWaveNumTable")))
-				    {
-					    audioManager.AddAnimEffects(groupName, std::move(*effects));
-				    }
-				    else
-				    {
-					    SPDLOG_LOGGER_WARN(spdlog::get("audio"), "Malformed animation effects in sound pack {}",
-					                       f.filename().string());
-				    }
-			    }
-		    }
-	    });
+			// What the bank plays for things happening in the game, such as trees rustling
+			if (soundPack.HasBlock("LHAudioAnimArrayTable") && soundPack.HasBlock("LHAudioWaveNumTable"))
+			{
+				if (auto effects = audio::AnimEffectTable::Parse(soundPack.GetBlock("LHAudioAnimArrayTable"),
+				                                                 soundPack.GetBlock("LHAudioWaveNumTable")))
+				{
+					audioManager.AddAnimEffects(groupName, std::move(*effects));
+				}
+				else
+				{
+					SPDLOG_LOGGER_WARN(spdlog::get("audio"), "Malformed animation effects in sound pack {}",
+					                   f.filename().string());
+				}
+			}
+		}
+	};
+	fileSystem.Iterate(fileSystem.GetPath<Path::Audio>(), true, loadSoundPack);
+	// The base game also reads the voice bank of the Chicken from the folder of Creature Isle. The Crocodile uses the
+	// bank of the tortoise, which the base game has.
+	if (const auto folder = SpeciesFolder(); folder.has_value())
+	{
+		LoadVisitingVoiceBanks(*folder, audioManager, loadSoundPack);
+	}
 
 	// Which sample of the speech banks says each help text, for the lines the scripts have spoken
 	if (texts != nullptr)

@@ -16,6 +16,11 @@
 #include <gtest/gtest.h>
 
 #include "Editor/EditorMindLoads.h"
+#include "Locator.h"
+
+#define LOCATOR_IMPLEMENTATIONS 1
+
+#include "ECS/Systems/Implementations/EditionSystem.h"
 
 using namespace openblack;
 using namespace openblack::editor::mind_loads;
@@ -105,6 +110,21 @@ TEST(EditorMindLoads, OnlyBytesThatReadAreAMind)
 	EXPECT_EQ(ReadMind({}), nullptr);
 	const std::vector<uint8_t> noise {1, 2, 3, 4, 5, 6, 7};
 	EXPECT_EQ(ReadMind(noise), nullptr);
+}
+
+// Each computer of a network game reads the file with the species rows of the game. The base game refuses the Chicken,
+// and Creature Isle reads it.
+TEST(EditorMindLoads, TheToolsReadTheSpeciesRowsOfTheGame)
+{
+	creaturemind::MindFileData chicken;
+	chicken.speciesRow = 17;
+	const auto bytes = creaturemind::Write(chicken);
+	EXPECT_EQ(ReadMind(bytes), nullptr);
+	Locator::edition::emplace<ecs::systems::EditionSystem>(edition::Edition::CreatureIsle);
+	const auto read = ReadMind(bytes);
+	Locator::edition::reset();
+	ASSERT_NE(read, nullptr);
+	EXPECT_EQ(read->speciesRow, 17u);
 }
 
 TEST(EditorMindLoads, TheRuleTakesAKeptFileForACreatureOrAGoodNewCreature)

@@ -26,6 +26,7 @@
 #include "Common/FileDialog.h"
 #include "Creature/CreatureMindFileBody.h"
 #include "CreatureSpawner.h"
+#include "ECS/CreatureMindLimitsRule.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "Editor/EditorMindLoads.h"
 #include "FileSystem/FileSystemInterface.h"
@@ -127,7 +128,9 @@ void CreatureSpawner::UseMindFile(MindFileUse use, const std::filesystem::path& 
 	}
 
 	auto data = std::make_shared<creaturemind::MindFileData>();
-	const auto result = creaturemind::ReadFile(path, *data);
+	// This computer reads the file with the species rows that it keeps. In the base game, these include the Chicken and
+	// the Crocodile when it found the files of Creature Isle.
+	const auto result = creaturemind::ReadFile(path, *data, creaturemind::MindNames::Always, ecs::CreatureMindLimits());
 	if (result != creaturemind::MindResult::Success)
 	{
 		_lastMindFile = fmt::format("Couldn't load {}: {}", name, creaturemind::ResultToStr(result));
