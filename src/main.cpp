@@ -188,7 +188,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("version", "Write the version of openblack (the semantic version and the git commit) and exit. A game server of another version shows \"Wrong Version\" in the game list. The original game's -VERSION switch does the same.")
 		("g,game-path", "Path to the Data/ and Scripts/ directories of the original Black & White game. (Required)", cxxopts::value<std::string>())
 		("edition", "The game to play: base (Black & White, the default) or creature-isle (Creature Isle). Only a build with the developer tools starts Creature Isle. Creature Isle reads a file from its own folder first, then from the folder of the base game. Without its folder the base game starts, and the log tells why.", cxxopts::value<std::string>()->default_value("base"))
-		("creature-isle-path", "With --edition creature-isle, the folder of the files of Creature Isle. Without it, the game looks in the sub-folder CreatureIsle of the base game's folder, as the original installer puts it.", cxxopts::value<std::string>())
+		("creature-isle-path", "The folder of the files of Creature Isle. Without it, the game looks in the sub-folder CreatureIsle of the base game's folder, as the original installer puts it. The base game reads only the Chicken and the Crocodile from this folder, for the creature files that Creature Isle saved.", cxxopts::value<std::string>())
 		("W,width", "Window resolution in the x axis.", cxxopts::value<uint16_t>()->default_value("1280"))
 		("H,height", "Window resolution in the y axis.", cxxopts::value<uint16_t>()->default_value("1024"))
 		("V,vsync", "Enable Vertical Sync.")

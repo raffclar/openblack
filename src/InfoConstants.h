@@ -2307,6 +2307,9 @@ void ApplyCreatureBalance(InfoConstants& info);
 /// The number of rows of the creature table of the loaded info file: 17 in the base game, 19 in Creature Isle. With no
 /// info file, the number of the base game.
 [[nodiscard]] size_t CreatureSpeciesCount();
+/// The creature rows that the info of the game keeps: the species of the game, and in the base game also the Chicken and
+/// the Crocodile when it read them from the files of Creature Isle. A creature of each row can come from a mind file.
+[[nodiscard]] size_t KeptCreatureRowCount();
 /// A row of the creature table of the loaded info file, with its balance row applied. The rows after the rows of the
 /// info struct come from the extra rows of the file. Nothing when the file has no such row.
 [[nodiscard]] std::optional<GCreatureInfo> CreatureInfoRow(size_t row);

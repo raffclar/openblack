@@ -388,9 +388,10 @@ using openblack::input::GameActionMap;
 using openblack::lhvm::LHVM;
 using openblack::resources::Resources;
 
-void openblack::InitializeEdition(edition::Edition edition, std::optional<std::filesystem::path> folder)
+void openblack::InitializeEdition(edition::Edition edition, std::optional<std::filesystem::path> folder,
+                                  std::optional<std::filesystem::path> speciesFolder)
 {
-	Locator::edition::emplace<ecs::systems::EditionSystem>(edition, std::move(folder));
+	Locator::edition::emplace<ecs::systems::EditionSystem>(edition, std::move(folder), std::move(speciesFolder));
 }
 
 void openblack::InitializeSimulationCore()
