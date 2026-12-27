@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <ranges>
 
 #include <fmt/format.h>
 
@@ -250,6 +251,15 @@ void creature_learning::MarkNewestSeen(std::vector<Context>& contexts)
 	}
 	contexts.back().seen = true;
 	contexts.back().turnsSince = 0;
+}
+
+void creature_learning::MarkSeenAsTold(std::vector<Context>& contexts, uint32_t action)
+{
+	const auto newestFirst = contexts | std::views::reverse;
+	if (const auto told = std::ranges::find(newestFirst, action, &Context::action); told != newestFirst.end())
+	{
+		told->seen = true;
+	}
 }
 
 void creature_learning::SuppressOpposed(creature_desires::Desires& desires, Desire desire, const Dependencies& dependencies,

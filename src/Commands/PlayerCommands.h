@@ -1353,6 +1353,18 @@ struct DebugVillagerPath
 	[[nodiscard]] bool operator==(const DebugVillagerPath&) const = default;
 };
 
+/// In a network game, the help told the player what the player's creature wants. Thus the player saw the action that the
+/// creature then did. The mind of the creature keeps this on every computer at the same turn. Only the computer of the
+/// player tells the help, so that computer sends the command.
+struct CreatureActionSeen
+{
+	entt::entity creature {entt::null};
+	/// The number of the newest action that the creature remembered when the help told the player
+	uint32_t action {0};
+
+	bool operator==(const CreatureActionSeen& other) const = default;
+};
+
 /// What a command does
 using Action =
     std::variant<LeashKey, LeashTap, CreatureFeedback, HandTake, HandLetGo, HandTap, HandGive, LeashOrder, LeashPostTap,
@@ -1365,7 +1377,7 @@ using Action =
                  EditorCreatureEdit, EditorCreatureAct, DebugLandSkip, EditorVillagerEdit, EditorCreatureSpawn,
                  EditorLandStroke, EditorPath, EditorRemake, EditorMindLoad, EditorScript, EditorLandScript,
                  EditorScriptProgram, DebugAdvisor, DebugWorld, DebugConsoleLine, DebugMagic, DebugTownMiracle, DebugWeather,
-                 DebugSky, DebugPhysics, DebugParticle, DebugTempleVillager, DebugVillagerPath>;
+                 DebugSky, DebugPhysics, DebugParticle, DebugTempleVillager, DebugVillagerPath, CreatureActionSeen>;
 
 /// A command and the player that sent it
 struct Command
