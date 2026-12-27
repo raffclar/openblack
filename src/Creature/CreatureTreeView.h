@@ -103,6 +103,6 @@ constexpr const char* k_EmptyBranchLabel = "empty (mean of the node above)";
 /// A value of an attribute in words where the value has a name (an enemy, a villager), else the number
 [[nodiscard]] std::string ValueName(creature_tree::Attribute attribute, uint32_t value);
 /// The text of a node: the attribute that an inner node tests, or the value of a leaf and its count of examples
-[[nodiscard]] std::string NodeLabel(const creature_tree::Node& node);
+[[nodiscard]] std::string NodeLabel(const creature_tree::Node& node, const creature_tree::AttributeRules& rules = {});
 
 } // namespace openblack::creature_tree_view

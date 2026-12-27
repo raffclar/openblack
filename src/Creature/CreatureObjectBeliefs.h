@@ -88,8 +88,9 @@ struct Belief
 /// about a building does not: it keeps the attributes of the first sight, and the sight stirs no desire.
 [[nodiscard]] bool TakesInAgain(uint32_t kind);
 /// The creature takes in what it finds of the thing now. A new belief takes all the attributes. A belief that the
-/// creature has already takes only the attributes that change with the thing, if its kind takes in the thing again.
-void TakeIn(Belief& belief, bool isNew, const creature_tree::Belief& now);
+/// creature has already takes only the attributes that change with the thing, if its kind takes in the thing again. The
+/// rules of the game tell which attributes change.
+void TakeIn(Belief& belief, bool isNew, const creature_tree::Belief& now, const creature_tree::AttributeRules& rules = {});
 
 /// What the tests of the beliefs read of a belief: they find whether a thing suits a desire from these values, the
 /// world and the creature's learning
