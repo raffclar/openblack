@@ -22,8 +22,10 @@
 #include <gtest/gtest.h>
 
 #include "Creature/CreatureDesires.h"
+#include "Creature/CreatureMindTables.h"
 #include "Creature/CreaturePhysiology.h"
 #include "InfoConstants.h"
+#include "Locator.h"
 
 using namespace openblack;
 using namespace openblack::creature_physiology;
@@ -691,7 +693,7 @@ TEST(CreatureBalance, BalanceRowOverridesTheCreatureRow)
 	balance.defenceMultiplierHit = 0.11f;
 	balance.secondsPerAgeTick = 3600;
 	balance.pooPerEnergy = 0.6f;
-	balance.neverRead0x54 = 1.03f;
+	balance.miracleSightingsMultiplier = 1.03f;
 	balance.alignmentChangeScale = 0.2f;
 	ApplyCreatureBalance(*creature, balance);
 	EXPECT_FLOAT_EQ(creature->startScale, 0.22f);
@@ -702,12 +704,28 @@ TEST(CreatureBalance, BalanceRowOverridesTheCreatureRow)
 	EXPECT_FLOAT_EQ(creature->defenceMultiplierHit, 0.11f);
 	EXPECT_EQ(creature->secondsPerAgeTick, 3600u);
 	EXPECT_FLOAT_EQ(creature->pooPerEnergy, 0.6f);
-	EXPECT_FLOAT_EQ(creature->neverRead0x36c, 1.03f);
+	EXPECT_FLOAT_EQ(creature->miracleSightingsMultiplier, 1.03f);
 	EXPECT_FLOAT_EQ(creature->headTurnRate, 28.0f);
 	EXPECT_FLOAT_EQ(creature->alignmentChangeScale, 0.2f);
 	// What the balance row doesn't hold stays as it was
 	EXPECT_FLOAT_EQ(creature->startEnergy, 0.75f);
 	EXPECT_FLOAT_EQ(creature->comfortTemperature, 0.5f);
+}
+
+TEST(CreatureBalance, TheBalanceRowSetsHowManyTimesASpeciesMustSeeAMiracle)
+{
+	auto info = std::make_unique<InfoConstants>();
+	// The second species has a value in its creature row, and its balance row has another value
+	info->creature.at(1).miracleSightingsMultiplier = 1.7f;
+	info->differentCreature.at(1).miracleSightingsMultiplier = 2.2f;
+	ApplyCreatureBalance(*info);
+	const auto pastTheLastRow = info->creature.size();
+	Locator::infoConstants::emplace(*info);
+	const auto multiplier = creature_mind_tables::MiracleMultiplier(1);
+	const auto noRow = creature_mind_tables::MiracleMultiplier(pastTheLastRow);
+	Locator::infoConstants::reset();
+	EXPECT_FLOAT_EQ(multiplier, 2.2f);
+	EXPECT_FLOAT_EQ(noRow, 1.0f);
 }
 
 TEST(CreaturePhysiology, ThePlanNotTheBodySetsThePaceOfEnergyAndGrowth)
