@@ -79,6 +79,11 @@ void InfoExtras::KeepCreatureRows()
 	}
 }
 
+void InfoExtras::AddVisitingCreatureRows(std::span<const GCreatureInfo> rows)
+{
+	_creatureRows.insert(_creatureRows.end(), rows.begin(), rows.end());
+}
+
 void InfoExtras::KeepFieldTypeRows()
 {
 	_fieldTypeRows = ExtraRowsAs<GFieldTypeInfo>(Table::FieldType);
@@ -87,6 +92,11 @@ void InfoExtras::KeepFieldTypeRows()
 void InfoExtras::KeepSpecialVillagerRows()
 {
 	_specialVillagerRows = ExtraRowsAs<GSpecialVillagerInfo>(Table::SpecialVillager);
+}
+
+void InfoExtras::KeepScriptOpposingCreatureRows()
+{
+	_scriptOpposingCreatureRows = ExtraRowsAs<GScriptOpposingCreature>(Table::ScriptOpposingCreature);
 }
 
 namespace
@@ -165,20 +175,6 @@ const GCreatureInfo* CreatureRowIn(const InfoConstants& constants, const InfoExt
 	                 row);
 }
 
-std::optional<GScriptOpposingCreature> ScriptOpposingRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
-{
-	const auto& rows = constants.scriptOpposingCreature;
-	if (row < rows.size())
-	{
-		return rows.at(row);
-	}
-	if (extras == nullptr)
-	{
-		return std::nullopt;
-	}
-	return extras->ExtraRow<GScriptOpposingCreature>(Table::ScriptOpposingCreature, row - rows.size());
-}
-
 const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
 {
 	return KeptRowIn(constants.creatureAction,
@@ -200,6 +196,13 @@ const GSpecialVillagerInfo* SpecialVillagerRowIn(const InfoConstants& constants,
 size_t SpecialVillagerRowCount(const InfoConstants& constants, const InfoExtras* extras)
 {
 	return constants.specialVillager.size() + (extras != nullptr ? extras->ExtraSpecialVillagerRows().size() : 0);
+}
+
+const GScriptOpposingCreature* ScriptOpposingCreatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(
+	    constants.scriptOpposingCreature,
+	    extras != nullptr ? extras->ExtraScriptOpposingCreatureRows() : std::span<const GScriptOpposingCreature> {}, row);
 }
 
 const CreatureActionInfo* CreatureActionRowNamed(const InfoConstants& constants, const InfoExtras* extras,

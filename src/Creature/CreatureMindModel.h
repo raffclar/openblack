@@ -112,12 +112,14 @@ void Think(Learnt& learnt, std::string thought);
 /// Adds an example to a desire's tree and grows the tree again, testing the attributes allowed. The example gets the
 /// kind of lesson of the tree.
 void Learn(Learnt& learnt, TreeKind kind, creature_desires::Desire desire, creature_tree::Episode episode,
-           std::span<const creature_tree::Attribute> allowed);
+           std::span<const creature_tree::Attribute> allowed,
+           const creature_tree::AttributeRanges& ranges = creature_tree::k_ScriptValueRanges);
 /// A lesson about a thing: the desire learns the feedback, and every other desire that depends on it learns the
 /// feedback times how much it depends on it. Each tree grows again with the attributes allowed for its desire.
 void LearnSpread(Learnt& learnt, TreeKind kind, creature_desires::Desire desire, const creature_tree::Belief& belief,
                  float feedback, const creature_learning::Dependencies& dependencies,
-                 const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed);
+                 const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed,
+                 const creature_tree::AttributeRanges& ranges = creature_tree::k_ScriptValueRanges);
 /// The word to write for a leash type. The word stays as it is while it agrees with what the creature knows. Else it
 /// is 1 for a leash that the creature knows and 0 for a leash that it does not know.
 [[nodiscard]] constexpr uint32_t LeashWord(uint32_t word, bool known)
@@ -125,12 +127,14 @@ void LearnSpread(Learnt& learnt, TreeKind kind, creature_desires::Desire desire,
 	return (word != 0) == known ? word : (known ? 1u : 0u);
 }
 /// Grows every tree again from its examples
-void RebuildTrees(Learnt& learnt, const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed);
+void RebuildTrees(Learnt& learnt, const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed,
+                  const creature_tree::AttributeRanges& ranges = creature_tree::k_ScriptValueRanges);
 
 /// In Creature Isle, a tyke takes the lessons of its master about things. The lessons about whole things come first,
 /// then the lessons about the things to act on. Both go to the tyke's trees for whole things (a quirk of the game).
 void TakeLessonsOf(Learnt& tyke, const Learnt& master,
-                   const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed);
+                   const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed,
+                   const creature_tree::AttributeRanges& ranges = creature_tree::k_ScriptValueRanges);
 
 /// Everything a mind file sets
 struct LoadedMind

@@ -172,28 +172,30 @@ void creature_mind_model::Think(Learnt& learnt, std::string thought)
 }
 
 void creature_mind_model::Learn(Learnt& learnt, TreeKind kind, Desire desire, creature_tree::Episode episode,
-                                std::span<const creature_tree::Attribute> allowed)
+                                std::span<const creature_tree::Attribute> allowed, const creature_tree::AttributeRanges& ranges)
 {
 	const auto k = static_cast<size_t>(kind);
 	const auto d = static_cast<size_t>(desire);
 	auto& episodes = learnt.episodes.at(k).at(d);
 	episode.lessonKind = LessonKind(kind);
 	creature_tree::AddEpisode(episodes, episode);
-	learnt.trees.at(k).at(d) = creature_tree::Build(episodes, allowed);
+	learnt.trees.at(k).at(d) = creature_tree::Build(episodes, allowed, ranges);
 }
 
 void creature_mind_model::LearnSpread(Learnt& learnt, TreeKind kind, Desire desire, const creature_tree::Belief& belief,
                                       float feedback, const creature_learning::Dependencies& dependencies,
-                                      const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed)
+                                      const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed,
+                                      const creature_tree::AttributeRanges& ranges)
 {
 	for (const auto& [other, share] : creature_learning::Spread(desire, feedback, dependencies))
 	{
-		Learn(learnt, kind, other, {.belief = belief, .feedback = share}, allowed.at(static_cast<size_t>(other)));
+		Learn(learnt, kind, other, {.belief = belief, .feedback = share}, allowed.at(static_cast<size_t>(other)), ranges);
 	}
 }
 
 void creature_mind_model::TakeLessonsOf(Learnt& tyke, const Learnt& master,
-                                        const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed)
+                                        const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed,
+                                        const creature_tree::AttributeRanges& ranges)
 {
 	constexpr auto k_Whole = static_cast<size_t>(TreeKind::Activity);
 	constexpr auto k_ActOn = static_cast<size_t>(TreeKind::ActOn);
@@ -207,18 +209,19 @@ void creature_mind_model::TakeLessonsOf(Learnt& tyke, const Learnt& master,
 				creature_tree::AddEpisode(episodes, episode);
 			}
 		}
-		tyke.trees.at(k_Whole).at(d) = creature_tree::Build(episodes, allowed.at(d));
+		tyke.trees.at(k_Whole).at(d) = creature_tree::Build(episodes, allowed.at(d), ranges);
 	}
 }
 
 void creature_mind_model::RebuildTrees(Learnt& learnt,
-                                       const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed)
+                                       const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed,
+                                       const creature_tree::AttributeRanges& ranges)
 {
 	for (size_t k = 0; k < k_TreeKinds; ++k)
 	{
 		for (size_t d = 0; d < k_DesireCount; ++d)
 		{
-			learnt.trees.at(k).at(d) = creature_tree::Build(learnt.episodes.at(k).at(d), allowed.at(d));
+			learnt.trees.at(k).at(d) = creature_tree::Build(learnt.episodes.at(k).at(d), allowed.at(d), ranges);
 		}
 	}
 }

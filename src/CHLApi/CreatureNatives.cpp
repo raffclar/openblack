@@ -1860,13 +1860,13 @@ void OpposingCreature() // 332 OPPOSING_CREATURE
 	    Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetPrimaryCreature(player) : std::nullopt;
 	const auto* body =
 	    creature.has_value() ? Locator::entitiesRegistry::value().TryGet<const ecs::components::Creature>(*creature) : nullptr;
-	// In Creature Isle, the chicken and the crocodile have rows after the rows of the info struct
-	const auto row = body != nullptr ? script::property_rules::ScriptCreatureType(body->species) : 0;
+	// In Creature Isle, the table has a row for each of the two new species after the rows of the base game
 	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
-	const auto opposing =
-	    body != nullptr ? info::ScriptOpposingRowIn(Locator::infoConstants::value(), extras, row) : std::nullopt;
+	const auto row = body != nullptr ? script::property_rules::ScriptCreatureType(body->species) : 0;
+	const auto* opposing =
+	    body != nullptr ? openblack::info::ScriptOpposingCreatureRowIn(Locator::infoConstants::value(), extras, row) : nullptr;
 	constexpr uint32_t k_Gods = 3;
-	if (!opposing.has_value() || god >= k_Gods)
+	if (opposing == nullptr || god >= k_Gods)
 	{
 		// The game reads its table regardless (and without a creature fails)
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "No opposing creature for god {}", god);

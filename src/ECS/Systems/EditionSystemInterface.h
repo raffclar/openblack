@@ -27,6 +27,9 @@ public:
 	[[nodiscard]] virtual edition::Edition GetEdition() const = 0;
 	/// The folder of the files of Creature Isle. The base game has no such folder.
 	[[nodiscard]] virtual const std::optional<std::filesystem::path>& GetFolder() const = 0;
+	/// For the base game only, the folder of Creature Isle that it reads the Chicken and the Crocodile from. Nothing when
+	/// the folder is not on the disk, and nothing in Creature Isle.
+	[[nodiscard]] virtual const std::optional<std::filesystem::path>& GetSpeciesFolder() const = 0;
 };
 
 } // namespace openblack::ecs::systems

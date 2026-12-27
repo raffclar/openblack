@@ -128,6 +128,10 @@ public:
 	/// the rows of the info struct do. The rows stop at the first row that has no balance row. The reader calls this
 	/// after it fills the rows.
 	void KeepCreatureRows();
+	/// Add creature rows from the info file of another game after the kept rows. The base game adds the rows of the
+	/// Chicken and the Crocodile from the file of Creature Isle, so that it can load a creature that Creature Isle saved.
+	/// The count of the species of the game does not change, so the scripts and the lands of the game see no new species.
+	void AddVisitingCreatureRows(std::span<const GCreatureInfo> rows);
 	/// The extra rows of the crop field type table, as field type rows. In Creature Isle the special crop of a trial is
 	/// such a row.
 	[[nodiscard]] std::span<const GFieldTypeInfo> ExtraFieldTypeRows() const noexcept { return _fieldTypeRows; }
@@ -140,6 +144,15 @@ public:
 	}
 	/// Keep the extra rows of the table of named people. The reader calls this after it fills the rows.
 	void KeepSpecialVillagerRows();
+	/// The extra rows of the table of the opposing creatures of the scripts. Creature Isle adds a row for each of its two
+	/// new species.
+	[[nodiscard]] std::span<const GScriptOpposingCreature> ExtraScriptOpposingCreatureRows() const noexcept
+	{
+		return _scriptOpposingCreatureRows;
+	}
+	/// Keep the extra rows of the table of the opposing creatures of the scripts. The reader calls this after it fills
+	/// the rows.
+	void KeepScriptOpposingCreatureRows();
 
 	/// The info ID of each row of each table, in the order of the file. Empty when the file has no list.
 	[[nodiscard]] const std::vector<uint32_t>& InfoIds() const noexcept { return _infoIds; }
@@ -175,6 +188,7 @@ private:
 	std::vector<GCreatureInfo> _creatureRows;
 	std::vector<GFieldTypeInfo> _fieldTypeRows;
 	std::vector<GSpecialVillagerInfo> _specialVillagerRows;
+	std::vector<GScriptOpposingCreature> _scriptOpposingCreatureRows;
 	std::vector<uint32_t> _infoIds;
 };
 
@@ -205,12 +219,6 @@ template <typename Row, size_t Count>
 /// stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const GCreatureInfo* CreatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
 
-/// A row of the table of the creature species that each god uses against a species, by the species row in the file: a
-/// row of the info struct, or an extra row after them. In Creature Isle, the chicken and the crocodile have extra rows.
-/// Nothing when the table has no such row.
-[[nodiscard]] std::optional<GScriptOpposingCreature> ScriptOpposingRowIn(const InfoConstants& constants,
-                                                                         const InfoExtras* extras, size_t row);
-
 /// A row of the creature action table by its number in the file: a row of the info struct, or an extra row after them.
 /// The row stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras,
@@ -226,6 +234,11 @@ template <typename Row, size_t Count>
                                                                size_t row);
 /// The number of rows of the table of named people: the rows of the info struct and the extra rows after them
 [[nodiscard]] size_t SpecialVillagerRowCount(const InfoConstants& constants, const InfoExtras* extras);
+
+/// A row of the table of the opposing creatures of the scripts by its number in the file: a row of the info struct, or
+/// an extra row after them. The row stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GScriptOpposingCreature* ScriptOpposingCreatureRowIn(const InfoConstants& constants,
+                                                                         const InfoExtras* extras, size_t row);
 
 /// The first row of the creature action table that has this name, in the order of the file. Null when no row has the
 /// name.

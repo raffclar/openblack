@@ -260,6 +260,16 @@ size_t openblack::CreatureSpeciesCount()
 	return Locator::infoConstants::value().creature.size() + extra;
 }
 
+size_t openblack::KeptCreatureRowCount()
+{
+	if (!Locator::infoConstants::has_value())
+	{
+		return k_BaseCreatureSpeciesCount;
+	}
+	const auto extra = Locator::infoExtras::has_value() ? Locator::infoExtras::value().ExtraCreatureRows().size() : 0;
+	return Locator::infoConstants::value().creature.size() + extra;
+}
+
 const GCreatureInfo* openblack::LoadedCreatureRow(size_t row)
 {
 	if (!Locator::infoConstants::has_value())

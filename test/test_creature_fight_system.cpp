@@ -2061,6 +2061,29 @@ TEST_F(CreatureFightSystemTest, AnOpponentWithNoLifeLeftLosesTheDuelToTheCreatur
 	Locator::guidanceSystem::reset();
 }
 
+// In Creature Isle, a creature that wins because its opponent has no life does not set the stop of its fight. Its
+// current animation goes to its usual next state.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureFightSystemTest, InCreatureIsleAWinByLifeDoesNotStopTheFight)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	ecs::systems::CreatureFightSystem isle(fight::HitCountOf(edition::Edition::CreatureIsle),
+	                                       fight::FightRulesOf(edition::Edition::CreatureIsle));
+	for (const auto self : {_first, _second})
+	{
+		fight::Enter(registry.Get<CreatureFighting>(self).fighter, fight::State::Stance);
+		registry.Get<CreatureFighting>(self).fighter.health = 0.6f;
+	}
+	registry.Assign<CreatureNeeds>(_first).needs.life = 1.0f;
+	registry.Assign<CreatureNeeds>(_second).needs.life = 0.0f;
+	isle.FightTurn(_first);
+	const auto& won = registry.Get<const CreatureFighting>(_first);
+	EXPECT_TRUE(won.ended);
+	EXPECT_FALSE(won.fighter.stopping);
+	EXPECT_EQ(won.stage, CreatureFighting::Stage::Respond);
+	EXPECT_EQ(registry.Get<const CreatureFightRecord>(_first).wins, 1u);
+}
+
 TEST_F(CreatureFightSystemTest, TheOrderToRespondAfterAWinByLifeStopsTheLoserWhichRespondsAlone)
 {
 	auto& body = static_cast<CountedGains&>(Locator::creaturePhysiologySystem::emplace<CountedGains>());

@@ -435,6 +435,34 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewNamedPeopleAsNamedRows)
 	EXPECT_EQ(SpecialVillagerRowIn(constants, extras, 68), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsTheOpposingCreaturesOfItsNewSpecies)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The first word of each new row tells the rows apart
+	for (uint32_t row = 17; row < 19; ++row)
+	{
+		PutWord(block, RowOffset(layout, Table::ScriptOpposingCreature, row), 0xD00 + row);
+	}
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	// The table of the file has the 17 species of the base game, and a row for each of the two new species after them
+	ASSERT_EQ(extras->ExtraScriptOpposingCreatureRows().size(), 2);
+	EXPECT_EQ(ScriptOpposingCreatureRowIn(constants, extras, 16), &constants.scriptOpposingCreature.at(16));
+	for (uint32_t row = 17; row < 19; ++row)
+	{
+		const auto* found = ScriptOpposingCreatureRowIn(constants, extras, row);
+		ASSERT_NE(found, nullptr);
+		EXPECT_EQ(found->byGod.at(0), 0xD00 + row);
+	}
+	EXPECT_EQ(ScriptOpposingCreatureRowIn(constants, extras, 19), nullptr);
+	// The base game has no extra rows
+	EXPECT_EQ(ScriptOpposingCreatureRowIn(constants, nullptr, 17), nullptr);
+}
+
 TEST(InfoFileReader, CreatureIsleKeepsItsNewFeatureRowsAsFeatureRows)
 {
 	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
@@ -482,29 +510,6 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewSpeciesAsCreatureRowsWithTheirBalanc
 	EXPECT_EQ(CreatureRowIn(constants, extras, k_Chicken + 2), nullptr);
 }
 
-TEST(InfoFileReader, CreatureIsleGivesTheOpposingSpeciesOfItsNewSpecies)
-{
-	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
-	auto block = PatternBlock(layout.BlockSize());
-	// The crocodile is the second row after the rows of the info struct. Its third god uses species 7 against it.
-	constexpr uint32_t k_Crocodile = 18;
-	PutWord(block, RowOffset(layout, Table::ScriptOpposingCreature, k_Crocodile) + 2 * sizeof(uint32_t), 7);
-	const auto data = InfoFile::ReadBlock(block, layout);
-	ASSERT_TRUE(data.has_value());
-	const auto& constants = *data->constants;
-	const auto* extras = data->extras.get();
-
-	const auto gorilla = ScriptOpposingRowIn(constants, extras, 16);
-	ASSERT_TRUE(gorilla.has_value());
-	EXPECT_EQ(gorilla->byGod, constants.scriptOpposingCreature.at(16).byGod);
-	const auto crocodile = ScriptOpposingRowIn(constants, extras, k_Crocodile);
-	ASSERT_TRUE(crocodile.has_value());
-	EXPECT_EQ(crocodile->byGod.at(2), 7);
-	EXPECT_FALSE(ScriptOpposingRowIn(constants, extras, k_Crocodile + 1).has_value());
-	// The base game has no extra rows
-	EXPECT_FALSE(ScriptOpposingRowIn(constants, nullptr, 17).has_value());
-}
-
 TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 {
 	const auto& layout = LayoutOf(edition::Edition::Base);
@@ -533,6 +538,33 @@ TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 	EXPECT_TRUE(extras->ExtraCreatureRows().empty());
 	EXPECT_EQ(CreatureRowIn(constants, extras, constants.creature.size() - 1), &constants.creature.back());
 	EXPECT_EQ(CreatureRowIn(constants, extras, constants.creature.size()), nullptr);
+}
+
+TEST(InfoFileReader, TheBaseGameKeepsTheCreatureRowsOfCreatureIsleAfterItsOwnRows)
+{
+	// The base game reads the info file of Creature Isle and keeps only its rows of the Chicken and the Crocodile
+	const auto& isleLayout = LayoutOf(edition::Edition::CreatureIsle);
+	const auto isle = InfoFile::ReadBlock(PatternBlock(isleLayout.BlockSize()), isleLayout);
+	ASSERT_TRUE(isle.has_value());
+	const auto& baseLayout = LayoutOf(edition::Edition::Base);
+	auto base = InfoFile::ReadBlock(PatternBlock(baseLayout.BlockSize()), baseLayout);
+	ASSERT_TRUE(base.has_value());
+	const auto& constants = *base->constants;
+	auto& extras = *base->extras;
+	const auto rows = isle->extras->ExtraCreatureRows();
+	ASSERT_EQ(rows.size(), 2);
+	extras.AddVisitingCreatureRows(rows);
+
+	const auto* chicken = CreatureRowIn(constants, &extras, constants.creature.size());
+	ASSERT_NE(chicken, nullptr);
+	EXPECT_EQ(chicken, extras.ExtraCreatureRows().data());
+	EXPECT_EQ(std::bit_cast<uint32_t>(chicken->strength), std::bit_cast<uint32_t>(rows.front().strength));
+	EXPECT_EQ(std::bit_cast<uint32_t>(chicken->combustionTemperature),
+	          std::bit_cast<uint32_t>(rows.front().combustionTemperature));
+	EXPECT_NE(CreatureRowIn(constants, &extras, constants.creature.size() + 1), nullptr);
+	EXPECT_EQ(CreatureRowIn(constants, &extras, constants.creature.size() + 2), nullptr);
+	// The count of the rows of the table of the game does not change, so the game has no new species
+	EXPECT_EQ(RowCountOf(constants.creature, &extras, Table::Creature), constants.creature.size());
 }
 
 TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)

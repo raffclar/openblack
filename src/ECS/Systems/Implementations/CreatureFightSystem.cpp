@@ -2187,7 +2187,10 @@ void CreatureFightSystem::WinByOpponentsLife(entt::entity winner, entt::entity l
 	NoteStage(winner, fighting.stage, CreatureFighting::Stage::Respond);
 	fighting.stage = CreatureFighting::Stage::Respond;
 	fighting.played = false;
-	fighting.fighter.stopping = true;
+	if (_rules.winByLifeStops)
+	{
+		fighting.fighter.stopping = true;
+	}
 }
 
 void CreatureFightSystem::EndFightFor(entt::entity creature, std::optional<bool> won, uint32_t lifePayments)
