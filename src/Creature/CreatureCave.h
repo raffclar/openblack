@@ -40,11 +40,13 @@ struct ScrollRules
 {
 	/// The first ordinary skill that the actions-learnt scroll tells of
 	size_t firstSkill;
+	/// The personality scroll tells what the creature thinks of each creature that it knows
+	bool opinionsOfCreatures;
 };
 /// The base game tells of the skills after building
-inline constexpr ScrollRules k_BaseScrollRules {.firstSkill = 1};
-/// Creature Isle tells of building too
-inline constexpr ScrollRules k_IsleScrollRules {.firstSkill = 0};
+inline constexpr ScrollRules k_BaseScrollRules {.firstSkill = 1, .opinionsOfCreatures = true};
+/// Creature Isle tells of building too. It does not tell what the creature thinks of other creatures.
+inline constexpr ScrollRules k_IsleScrollRules {.firstSkill = 0, .opinionsOfCreatures = false};
 /// The rules of the scrolls in each game
 [[nodiscard]] constexpr ScrollRules ScrollRulesOf(edition::Edition edition) noexcept
 {
@@ -112,6 +114,8 @@ struct Snapshot
 	std::vector<Skill> skills;
 	/// The first skill that the actions-learnt scroll tells of: 1 (after building) in the base game, 0 in Creature Isle
 	size_t firstScrollSkill {k_BaseScrollRules.firstSkill};
+	/// The personality scroll tells what the creature thinks of each creature that it knows
+	bool scrollTellsOpinionsOfCreatures {k_BaseScrollRules.opinionsOfCreatures};
 	/// Each miracle of the game's table, by its place in it
 	struct Miracle
 	{
