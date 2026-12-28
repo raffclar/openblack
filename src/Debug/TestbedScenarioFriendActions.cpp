@@ -339,15 +339,17 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .id = "friends.give_toy",
 	    .name = "Give a toy to a friend",
 	    .facet = Facet::Mind,
-	    .description = "A tiger and a lion of no player stand 30 apart. A toy ball lies at the feet of the tiger. A "
-	                   "script tells the lion to smile at the tiger, then tells the tiger to give the ball to the lion.",
-	    .expected = "The lion points at the tiger. The tiger picks up the ball, walks up to the lion and puts the ball "
-	                "down. The lion picks it up. When the lion is free, it strokes, shakes, smells or examines the ball.",
+	    .description =
+	        "A tiger and a lion of no player stand 30 apart. A toy ball lies at the feet of the tiger. A "
+	        "script tells the lion to smile at the tiger, then at once tells the tiger to give the ball to the lion.",
+	    .expected = "The lion points at the tiger. The tiger picks up the ball and walks up to the lion. In the base game, "
+	                "it then stands there with the ball, because it cannot come near enough. In Creature Isle, it puts the "
+	                "ball down. The lion picks it up. When the lion is free, it strokes, shakes, smells or examines it.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
 	    .creatures = {Asker(), Partner()},
 	    .objects = {{.type = MobileStaticInfo::ToyBall, .offset = {-k_Apart * 0.5f, -8.0f}}},
-	    .commands = {Smile(1, 0), Do("GiveFriendToy", 1, k_ActionDelay, 0)},
+	    .commands = {Smile(1, 0), Do("GiveFriendToy", 1, 1.0f, 0)},
 	});
 	all.push_back({
 	    .id = "friends.give_food",
@@ -356,9 +358,9 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .description = "A tiger and a lion of no player stand 30 apart. A toy ball lies at the feet of the tiger, and a "
 	                   "sheep stands near it. A script tells the lion to smile at the tiger, then at once tells the "
 	                   "tiger to give food to the lion, with the ball as the thing to give.",
-	    .expected = "In the base game, the tiger gives the ball. In Creature Isle, it gives the sheep, because it looks for "
-	                "the best thing to eat itself, and it stops at its own height from the lion. The lion then picks up the "
-	                "thing.",
+	    .expected = "In the base game, the tiger takes the ball to the lion. It then stands there with the ball, because it "
+	                "cannot come near enough. In Creature Isle, it takes the sheep, because it looks for the best thing to "
+	                "eat itself. It stops at its own height from the lion and puts the sheep down.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
 	    .creatures = {Asker(), Partner()},
@@ -372,8 +374,8 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .facet = Facet::Mind,
 	    .description = "The same two creatures and the toy ball, but no sheep. A script tells the lion to smile at the "
 	                   "tiger, then at once tells the tiger to give food to the lion, with the ball as the thing to give.",
-	    .expected = "In the base game, the tiger gives the ball. In Creature Isle, it finds nothing to eat, so its plan "
-	                "fails and it gives nothing.",
+	    .expected = "In the base game, the tiger takes the ball to the lion and stands there with it. In Creature Isle, it "
+	                "finds nothing to eat, so its plan fails and it takes nothing.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
 	    .creatures = {Asker(), Partner()},
