@@ -80,6 +80,8 @@ struct Row
 	Display display {Display::AsTicked};
 	/// True for each value that is of the first tyke of the player's creature, in Creature Isle. Empty when no value is.
 	std::vector<bool> tykes;
+	/// The values of more than one player have a sum that says something. An average has no such sum.
+	bool sumHasMeaning {true};
 };
 
 /// The rows of the creature tab in each game
@@ -101,6 +103,28 @@ struct CreatureTabRules
 		return {.peopleKilled = false, .tykes = false};
 	case edition::Edition::CreatureIsle:
 		return {.peopleKilled = true, .tykes = true};
+	}
+	return {};
+}
+
+/// The totals of the rows in each game
+struct TotalRules
+{
+	/// With more than one value, Creature Isle writes no total after a row whose sum has no meaning. The base game writes
+	/// the sum.
+	bool leavesOutMeaninglessSums {false};
+
+	bool operator==(const TotalRules&) const = default;
+};
+/// The rule of the totals of a game
+[[nodiscard]] constexpr TotalRules TotalRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.leavesOutMeaninglessSums = false};
+	case edition::Edition::CreatureIsle:
+		return {.leavesOutMeaninglessSums = true};
 	}
 	return {};
 }
@@ -141,8 +165,9 @@ struct Page
 
 /// A value written as its row writes it
 [[nodiscard]] std::string Format(const Row& row, float value);
-/// The players' values added up, which a row writes after them; none for a percent row
-[[nodiscard]] std::optional<float> Total(const Row& row);
+/// The players' values added up, which a row writes after them; none for a percent row, and none where the rules of the
+/// game leave the total out
+[[nodiscard]] std::optional<float> Total(const Row& row, const TotalRules& rules = {});
 /// Whether a row is drawn as a bar
 [[nodiscard]] bool DrawnAsBar(const Row& row, bool graphicTicked);
 

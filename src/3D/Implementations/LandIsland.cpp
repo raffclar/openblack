@@ -36,6 +36,7 @@
 #include "3D/LandBlock.h"
 #include "3D/LandData.h"
 #include "3D/LandHeights.h"
+#include "3D/LandMask.h"
 #include "3D/LandNormal.h"
 #include "3D/LandReuse.h"
 #include "3D/MapCoords.h"
@@ -248,9 +249,9 @@ float LandIslandInterface::GetScriptLandHeight(glm::vec3 position) const
 	return GetAltitude(ToMapCoords(position.x), ToMapCoords(position.z));
 }
 
-LandIsland::LandIsland(const std::filesystem::path& path)
+LandIsland::LandIsland(const std::filesystem::path& path, const land_mask::LandMask* mask)
 {
-	LoadFromFile(path);
+	LoadFromFile(path, mask);
 }
 
 LandIsland::LandIsland(const LandData& data)
@@ -260,7 +261,7 @@ LandIsland::LandIsland(const LandData& data)
 
 LandIsland::~LandIsland() noexcept = default;
 
-void LandIsland::LoadFromFile(const std::filesystem::path& path)
+void LandIsland::LoadFromFile(const std::filesystem::path& path, const land_mask::LandMask* mask)
 {
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Loading Land from file: {}", path.string());
 	lnd::LNDFile lnd;
@@ -272,7 +273,12 @@ void LandIsland::LoadFromFile(const std::filesystem::path& path)
 		                    lnd::ResultToStr(result));
 		throw lnd::ResultToStr(result);
 	}
-	Build(LandData::FromLnd(lnd));
+	auto data = LandData::FromLnd(lnd);
+	if (mask != nullptr)
+	{
+		land_mask::Apply(*mask, data);
+	}
+	Build(data);
 }
 
 void LandIsland::Build(const LandData& data)

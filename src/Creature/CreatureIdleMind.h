@@ -610,6 +610,12 @@ struct Step
 		/// In Creature Isle, a cast that the creature makes on the way to the main step of its agenda, as the Fast
 		/// miracle on itself before a long walk. It does all that a cast does, but it is never the main step.
 		CastBeforeWalk,
+		/// In Creature Isle, an order that the creature gives to another creature (the step's object) that it did not ask to
+		/// be its partner. The other creature stops what it does and does the order at once, as for Order.
+		OrderUnasked,
+		/// In Creature Isle, the creature shows whether it likes the face of a die (the step's object) after a throw. It
+		/// waits while its body plays an action. When the object is not a die, the rest of the agenda is given up.
+		RespondToDie,
 	};
 	Kind kind {Kind::Wait};
 	float seconds {0.0f};
@@ -909,6 +915,9 @@ struct Senses
 	bool heldCarried {true};
 	/// Whether the object a step waits for is on the map, none when the object is gone
 	std::optional<bool> objectInMap;
+	/// The face of the die of a step that responds to a die, or a number that is not a face when the die shows none. None
+	/// when the object of the step is not a die.
+	std::optional<int32_t> dieFace;
 	/// Whether the object that a step waits to be still moves
 	bool objectMoving {false};
 	/// Whether the body of the creature that a step waits for plays an action or moves
@@ -1169,6 +1178,8 @@ struct Commands
 	{
 		uint32_t partner {0};
 		std::shared_ptr<const Step> step;
+		/// The creature did not ask the other creature to be its partner, so the order needs no partner
+		bool unasked {false};
 	};
 	std::optional<PartnerOrder> order;
 	/// The partner to make stand still in its mind (true) or to let go free again (false)

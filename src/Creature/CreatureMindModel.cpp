@@ -480,7 +480,7 @@ void creature_mind_model::ToIsleFile(creaturemind::MindFileData& file, const Isl
 		file.learningCounts->resize(k_IsleLearningCounts, {.a = 0, .b = 0, .c = 0});
 	}
 	const auto flag = [](bool on) { return on ? uint32_t {1} : uint32_t {0}; };
-	file.tattooBits = file.tattooBits.value_or(0);
+	file.tattooBits = values.tattooBits.value_or(file.tattooBits.value_or(0));
 	file.unknown5 = std::array<int32_t, 2> {values.tyke ? 1 : 0, values.masterPlace};
 	file.follow = flag(values.follow);
 	file.homeDistance = values.homeDistance;

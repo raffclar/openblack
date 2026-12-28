@@ -90,7 +90,8 @@ StartFiles StartFilesOf(Edition edition) noexcept
 		        .shownVersion = 100,
 		        .settingsMapFile = true,
 		        .settingsFilesInOwnFolder = true,
-		        .playsWithNoChallengeFile = true};
+		        .playsWithNoChallengeFile = true,
+		        .savesStartFiles = true};
 	}
 	return {.mapScript = "map.txt", .questFolder = "Quests"};
 }

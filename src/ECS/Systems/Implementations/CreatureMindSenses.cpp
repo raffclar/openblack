@@ -89,6 +89,7 @@
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/CreaturePartner.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingReaction.h"
@@ -106,6 +107,7 @@
 #include "ECS/CreatureCarried.h"
 #include "ECS/CreatureExplorationLand.h"
 #include "ECS/CreatureHome.h"
+#include "ECS/Dice.h"
 #include "ECS/LearningMarker.h"
 #include "ECS/Map.h"
 #include "ECS/ObjectPhysics.h"
@@ -450,6 +452,33 @@ std::optional<bool> WaitedForInMap(const ecs::Registry& registry, const creature
 		return std::nullopt;
 	}
 	return ecs::InMapCells(registry, object) && !registry.AnyOf<InHand, HeldByCreature, InPhysics, CarriedByTornado>(object);
+}
+
+bool UsesDieOfGame(const ecs::Registry& registry, const creature_plan_actions::Executor& executor,
+                   std::optional<uint32_t> object, std::optional<uint32_t> instrument)
+{
+	const auto die = executor.use == creature_plan_actions::Target::Die ? instrument : object;
+	if (!die.has_value())
+	{
+		return false;
+	}
+	const auto thing = static_cast<entt::entity>(*die);
+	return registry.Valid(thing) && registry.AllOf<Die>(thing);
+}
+
+std::optional<int32_t> FaceOfAnsweredDie(const ecs::Registry& registry, const creature_mind::IdleMind& idle)
+{
+	if (idle.step >= idle.agenda.size() || idle.agenda[idle.step].kind != creature_mind::Step::Kind::RespondToDie ||
+	    !idle.agenda[idle.step].object.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto die = static_cast<entt::entity>(*idle.agenda[idle.step].object);
+	if (!registry.Valid(die) || !registry.AllOf<Die>(die))
+	{
+		return std::nullopt;
+	}
+	return ecs::dice::FaceOf(registry, die);
 }
 
 bool WaitedForMoving(const ecs::Registry& registry, const creature_mind::IdleMind& idle)

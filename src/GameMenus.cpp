@@ -69,6 +69,7 @@
 #include "ECS/Systems/ComputerSettingsSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/EditorSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/GameKeysSystemInterface.h"
@@ -185,6 +186,14 @@ gui::conditions_box::Figures ConditionsFigures()
 
 const gui::TextDatabase* Game::MakeInterface()
 {
+	// Each save of Creature Isle keeps the names of the start files, and each load puts them back
+	if (Locator::saveGameSystem::has_value() && Locator::edition::has_value() &&
+	    edition::StartFilesOf(Locator::edition::value().GetEdition()).savesStartFiles)
+	{
+		Locator::saveGameSystem::value().SetStartFiles(
+		    {.get = [this]() { return StartFilesToSave(); },
+		     .put = [this](const gamesave::StartFileNames& names) { TakeSavedStartFiles(names); }});
+	}
 	// The game's menu, which greets the player by their profile's name and shows their creature's name and their
 	// symbol; before a first start's player has a profile, by the name they log in with
 	auto [playerName, settings] = simulation::ProfileMenuSettings();

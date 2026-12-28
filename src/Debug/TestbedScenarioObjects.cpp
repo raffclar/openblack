@@ -799,6 +799,36 @@ void testbed_scenarios::AddObjects(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "ThrowDie"}},
 	});
 
+	const auto diceAlone = [](std::string_view id, std::string_view name, std::string_view description,
+	                          std::string_view expected, bool rollCheck) {
+		return Scenario {
+		    .id = id,
+		    .name = name,
+		    .facet = Facet::Objects,
+		    .description = description,
+		    .expected = expected,
+		    .environment = {.dispenserGrid = false},
+		    .framing = {.shot = Shot::Follow, .distance = 1.3f},
+		    .creatures = {Content(CreatureType::Tiger, {0.0f, 0.0f})},
+		    .objects = {{.type = MobileStaticInfo::ToyDie, .offset = {0.0f, -k_Reach}, .dieRollCheck = rollCheck}},
+		    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "SinglePlayerDiceGame"}},
+		};
+	};
+	all.push_back(diceAlone(
+	    "objects.play_dice_alone", "Playing dice alone (Creature Isle)",
+	    "A grown tiger with a die in front of it. A script tells the tiger to play dice alone. Start it with --edition "
+	    "creature-isle.",
+	    "In Creature Isle, the tiger throws the die one to four times. Each time it picks the die up, throws it a short way, "
+	    "watches it fly, and then plays a sad or an angry move. It is never happy, because the throw of a creature does not "
+	    "count as a roll. The game ends early when the tiger stands too near the place to throw at. In the base game "
+	    "nothing occurs.",
+	    true));
+	all.push_back(diceAlone(
+	    "objects.play_dice_no_roll_check", "Playing dice alone with no roll check (Creature Isle)",
+	    "A grown tiger with a die in front of it. The die shows its face after each throw, as when a script turns the roll "
+	    "check off. A script tells the tiger to play dice alone. Start it with --edition creature-isle.",
+	    "As the game of dice alone, but a six makes the tiger happy.", false));
+
 	{
 		constexpr glm::vec2 k_ToyTemple {-300.0f, 100.0f};
 		constexpr float k_ToyTempleTurn = 36.0f;

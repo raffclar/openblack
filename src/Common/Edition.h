@@ -75,6 +75,8 @@ struct StartFiles
 	/// The game continues with no script when it does not find the challenge file. The original Creature Isle then loads
 	/// no script and starts no control script, and the start continues. openblack ends the start of the base game.
 	bool playsWithNoChallengeFile {false};
+	/// A saved game keeps the names of the start files, and a load puts them back. Only Creature Isle does this.
+	bool savesStartFiles {false};
 
 	bool operator==(const StartFiles&) const = default;
 };

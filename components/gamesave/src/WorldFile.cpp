@@ -168,6 +168,34 @@ std::optional<std::string> openblack::gamesave::EditionOf(const WorldFile& file)
 	return edition;
 }
 
+Chunk openblack::gamesave::ToStartFilesChunk(const StartFileNames& names)
+{
+	ByteWriter writer;
+	PutText(writer, names.questFolder);
+	PutText(writer, names.mapScript);
+	PutText(writer, names.settingsFile);
+	return {.tag = k_StartFilesTag, .bytes = writer.Take()};
+}
+
+std::optional<StartFileNames> openblack::gamesave::StartFileNamesOf(const WorldFile& file)
+{
+	const auto block = FindChunk(file, k_StartFilesTag);
+	if (!block.has_value())
+	{
+		return std::nullopt;
+	}
+	ByteReader reader(*block);
+	auto questFolder = GetText(reader);
+	auto mapScript = questFolder.has_value() ? GetText(reader) : std::nullopt;
+	auto settingsFile = mapScript.has_value() ? GetText(reader) : std::nullopt;
+	if (!settingsFile.has_value() || reader.Failed())
+	{
+		return std::nullopt;
+	}
+	return StartFileNames {
+	    .questFolder = std::move(*questFolder), .mapScript = std::move(*mapScript), .settingsFile = std::move(*settingsFile)};
+}
+
 std::optional<std::span<const uint8_t>> openblack::gamesave::FindChunk(const WorldFile& file, const Tag& tag)
 {
 	const auto found = std::ranges::find(file.chunks, tag, &Chunk::tag);

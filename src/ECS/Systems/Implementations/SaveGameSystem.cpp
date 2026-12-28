@@ -1151,6 +1151,11 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	world.chunks.push_back(gamesave::ToChunk(game));
 	// Each save names its game, so that the other game refuses it
 	world.chunks.push_back(gamesave::ToEditionChunk(RunningEdition()));
+	// In Creature Isle, a save also keeps the names of the files that start a new game
+	if (_startFiles.get)
+	{
+		world.chunks.push_back(gamesave::ToStartFilesChunk(_startFiles.get()));
+	}
 
 	const auto creatures = CreaturesInOrder();
 	std::vector<gamesave::SavedCreature> saved;
@@ -1479,8 +1484,21 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 	// A save of the whole world loads its own land, whatever land is open
 	if (game.has_value() && ecs::world_save::HasWholeWorld(*world))
 	{
+		// In Creature Isle, the next new game starts from the files that the save names. A save of an older build names no
+		// files, and the names of the game then stay.
+		const auto names = _startFiles.put ? gamesave::StartFileNamesOf(*world) : std::nullopt;
+		const auto namesBefore = names.has_value() && _startFiles.get ? std::optional(_startFiles.get()) : std::nullopt;
+		if (names.has_value())
+		{
+			_startFiles.put(*names);
+		}
 		if (!LoadWholeWorld(slot, *world, *game))
 		{
+			// The land that was open starts again from its own files
+			if (namesBefore.has_value())
+			{
+				_startFiles.put(*namesBefore);
+			}
 			StartLandAgain();
 			return false;
 		}

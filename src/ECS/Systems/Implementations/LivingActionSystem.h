@@ -19,6 +19,7 @@
 #include "ECS/ClipSoundPlayer.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
+#include "ECS/VillagerDrawRules.h"
 #include "Resources/KeptHandles.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -47,9 +48,12 @@ class LivingActionSystem final: public LivingActionSystemInterface
 {
 public:
 	LivingActionSystem() = default;
-	/// The villagers of a game, with the rules of the script states of that game
-	explicit LivingActionSystem(villager_script_rules::EditionRules scriptRules)
+	/// The villagers of a game, with the rules of the script states of that game and the turn of its villagers in high
+	/// detail
+	explicit LivingActionSystem(villager_script_rules::EditionRules scriptRules,
+	                            villager_draw::HighDetailTurn highDetailTurn = villager_draw::HighDetailTurn::EasedTwice)
 	    : _scriptRules(scriptRules)
+	    , _highDetailTurn(highDetailTurn)
 	{
 	}
 
@@ -96,6 +100,7 @@ public:
 
 private:
 	villager_script_rules::EditionRules _scriptRules;
+	villager_draw::HighDetailTurn _highDetailTurn {villager_draw::HighDetailTurn::EasedTwice};
 
 	enum class SetResult : uint8_t
 	{

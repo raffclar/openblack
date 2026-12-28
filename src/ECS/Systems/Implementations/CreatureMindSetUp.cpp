@@ -111,6 +111,7 @@
 #include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Feature.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Flock.h"
@@ -135,6 +136,7 @@
 #include "ECS/Components/RouteIgnoresThings.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/SpecialTattoos.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/StoragePit.h"
@@ -195,6 +197,7 @@
 #include "MagicLiving.h"
 #include "ObjectMeasures.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/IsleScriptMarkRules.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 #include "Sound/MusicMood.h"
 
@@ -252,6 +255,12 @@ creature_mind_model::IsleMindValues IsleValuesOf(const ecs::Registry& registry, 
 	if (const auto* needs = registry.TryGet<const CreatureNeeds>(creature); needs != nullptr)
 	{
 		values.life = needs->needs.life;
+	}
+	const auto* tattoos = registry.TryGet<const SpecialTattoos>(creature);
+	const bool female = registry.AllOf<FemaleCreature>(creature);
+	if (tattoos != nullptr || female)
+	{
+		values.tattooBits = script::isle_marks::MindFileBits(tattoos != nullptr ? tattoos->marks : uint8_t {0}, female);
 	}
 	return values;
 }
@@ -333,6 +342,11 @@ void TakeIsleValues(ecs::Registry& registry, entt::entity creature, const creatu
 	if (file.rightHandOnly.has_value())
 	{
 		Mark<CreatureRightHandOnly>(registry, creature, *file.rightHandOnly != 0);
+	}
+	// A creature with no marks writes 0. The bit of a female creature does not change the body of a creature that is there.
+	if (file.tattooBitsAgain.has_value() && (registry.AllOf<SpecialTattoos>(creature) || *file.tattooBitsAgain != 0))
+	{
+		registry.AssignOrReplace<SpecialTattoos>(creature, *file.tattooBitsAgain);
 	}
 	TakeLinkValues(registry, creature, file);
 	// The creature keeps the game turn of its last cast of Fast on itself before a long walk
@@ -808,10 +822,17 @@ void CreatureMindSystem::RestoreMind(entt::entity creature, std::shared_ptr<cons
 	{
 		return;
 	}
+	// The saved world gave the creature its marks already. The mind file of a save of an older build does not have them.
+	const auto* marked = registry.TryGet<const SpecialTattoos>(creature);
+	const auto savedMarks = marked != nullptr ? std::optional(*marked) : std::nullopt;
 	// The creature starts as a new creature, with the mind of its file
 	SetUpMind(creature, *body, *state);
 	state->pendingFile = std::move(mind);
 	TakeUpFile(creature, *state, FileBase::Fresh);
+	if (savedMarks.has_value())
+	{
+		registry.AssignOrReplace<SpecialTattoos>(creature, *savedMarks);
+	}
 	const auto* tables = GetTables();
 	if (!plan.has_value() || tables == nullptr || plan->action >= tables->actions.size())
 	{

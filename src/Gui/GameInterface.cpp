@@ -2918,7 +2918,7 @@ void GameInterface::DrawTipBubble(glm::u16vec2 resolution, glm::ivec2 mouse)
 		{
 			help::tip_bubble::FollowHand(scroll, pointer.y);
 		}
-		if (help::tip_bubble::Inside(*placement, pointer))
+		if (help::tip_bubble::Inside(*placement, pointer) && bubble.TakesPointer())
 		{
 			bubble.Hover();
 			bubble.SetUnderPointer(placement->depth);

@@ -74,6 +74,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/CreatureCarried.h"
 #include "ECS/CreatureExplorationLand.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
@@ -206,13 +207,17 @@ bool CreatureMindSystem::RequestPartner(entt::entity asker, entt::entity asked, 
 	return true;
 }
 
-void CreatureMindSystem::TakeOrder(entt::entity partner, entt::entity asker, const creature_mind::Step& ordered)
+void CreatureMindSystem::TakeOrder(entt::entity partner, entt::entity asker, const creature_mind::Step& ordered, bool unasked)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	auto* mind = registry.Valid(partner) ? registry.TryGet<CreatureMindState>(partner) : nullptr;
 	auto* link = registry.TryGet<CreaturePartner>(partner);
 	const auto* tables = GetTables();
-	if (mind == nullptr || link == nullptr || link->partner != asker || tables == nullptr || !mind->desires.has_value())
+	if (mind == nullptr || tables == nullptr || !mind->desires.has_value())
+	{
+		return;
+	}
+	if (!unasked && (link == nullptr || link->partner != asker))
 	{
 		return;
 	}
@@ -264,8 +269,12 @@ void CreatureMindSystem::TakeOrder(entt::entity partner, entt::entity asker, con
 			               });
 		}
 	}
-	// The new agenda is the joint action's own, so the joint action goes on
-	Note(*link, *mind);
+	// The new agenda is the joint action's own, so the joint action goes on. An order from a creature that did not ask can
+	// come to a creature that has no joint action.
+	if (link != nullptr)
+	{
+		Note(*link, *mind);
+	}
 }
 
 void CreatureMindSystem::SetDemobilised(entt::entity partner, bool demobilised)
@@ -608,6 +617,7 @@ void CreatureMindSystem::SituateFriend(entt::entity creature, const creature_pla
 	case Build::SitOnTopOfHillWithFriend:
 	case Build::EatFromFieldWithFriend:
 	case Build::PlayThrowingGameWithFriend:
+	case Build::PlayDiceWithCreature:
 	case Build::GiveFriendToy:
 	case Build::ShowFriendCitadel:
 	case Build::ShowFriendHome:
@@ -632,6 +642,7 @@ void CreatureMindSystem::SituateFriend(entt::entity creature, const creature_pla
 	    .height = k_FriendHeightOfSizeOne * ShownSize(*body),
 	    .position = at->position,
 	    .radius = object_measures::TwoDRadius(registry, friendly),
+	    .handFull = ecs::creature_carried::CarriedBy(registry, friendly).has_value(),
 	};
 	const auto selfPoint = glm::vec2(self->position.x, self->position.z);
 	// It sees the friend when the friend is near, or near for the height of the friend

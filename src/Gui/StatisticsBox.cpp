@@ -570,8 +570,9 @@ void StatisticsBox::Open(statistics::BoxFigures figures, PlayerNames local, bool
 {
 	_figures = std::move(figures);
 	_local = local;
-	_creatureTab = statistics_box::CreatureTabRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
-	                                                                                : edition::Edition::Base);
+	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	_creatureTab = statistics_box::CreatureTabRulesOf(gameEdition);
+	_totals = statistics_box::TotalRulesOf(gameEdition);
 	_window->SetGods(_figures.players.size());
 	// With the window of gods the list makes room under it for the scroll bar
 	_list->rect.max.y = _window->IsShown() ? k_GodWindowLayout.view.max.y : k_ListBottom;
@@ -793,7 +794,7 @@ void StatisticsBox::DrawRow(const DialogPainter& painter, const List::ItemPlace&
 			                 Widen(Format(row, row.values[i])), Small(), ValueColour(row, i, _figures.landNumber));
 		}
 	}
-	if (const auto total = Total(row); total.has_value())
+	if (const auto total = Total(row, _totals); total.has_value())
 	{
 		painter.DrawText({ColumnCentre(place.right, values, values), y}, width * 5, Justify::Centre, Widen(Format(row, *total)),
 		                 Small(), k_TotalColour);

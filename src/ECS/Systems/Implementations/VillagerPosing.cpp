@@ -97,7 +97,7 @@ std::optional<glm::vec2> SlopeLift(const LandIslandInterface* land, const Transf
 /// clip carries it along, turning after the way it faces. One in the physics, in the god's hand or in the hand of a
 /// creature is drawn where it is, turned as it is.
 void PlaceDrawing(const PoseStores& stores, entt::entity entity, const Transform& transform, VillagerPose& pose, bool glides,
-                  float turnFraction, uint32_t elapsed)
+                  float turnFraction, uint32_t elapsed, ecs::villager_draw::HighDetailTurn turn)
 {
 	pose.slopeLift.reset();
 	if (stores.AnyOf<InPhysics, InHand, HeldByCreature>(entity))
@@ -117,7 +117,7 @@ void PlaceDrawing(const PoseStores& stores, entt::entity entity, const Transform
 	const auto* highDetail = stores.TryGet<HighDetail>(entity);
 	const auto headings =
 	    ecs::villager_draw::StepHeadings(pose.easedHeading, pose.detailedHeading, *facing, elapsed, highDetail != nullptr,
-	                                     highDetail != nullptr && highDetail->orders.turnAtOnce);
+	                                     highDetail != nullptr && highDetail->orders.turnAtOnce, turn);
 	pose.easedHeading = headings.eased;
 	pose.detailedHeading = headings.detailed;
 	pose.drawnHeading = headings.drawn;
@@ -236,7 +236,7 @@ void LivingActionSystem::UpdatePoses(std::chrono::milliseconds frameGameTime, fl
 		if (job.clip == nullptr)
 		{
 			pose.bones.clear();
-			PlaceDrawing(stores, job.entity, transform, pose, false, turnFraction, elapsed);
+			PlaceDrawing(stores, job.entity, transform, pose, false, turnFraction, elapsed, _highDetailTurn);
 			return;
 		}
 		const auto& clip = *job.clip;
@@ -267,7 +267,7 @@ void LivingActionSystem::UpdatePoses(std::chrono::milliseconds frameGameTime, fl
 		pose.place = animals::AdvanceClip(timing, pose.place, played);
 		// While it walks with a clip that carries it along, it is drawn gliding from where it stood as the turn began
 		const bool glides = ecs::villager_draw::Glides(states.at(state).movesWithGround != 0, clip.IsPlayedByTime());
-		PlaceDrawing(stores, job.entity, transform, pose, glides, turnFraction, elapsed);
+		PlaceDrawing(stores, job.entity, transform, pose, glides, turnFraction, elapsed, _highDetailTurn);
 		// One drawn in high detail changes from clip to clip over a moment
 		if (stores.AllOf<HighDetail>(job.entity))
 		{

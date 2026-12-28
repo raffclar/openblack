@@ -140,8 +140,9 @@ std::optional<gesture::TrailSymbol> GestureSystem::TrailSymbolOf(GestureType ges
 	return std::nullopt;
 }
 
-GestureSystem::GestureSystem(gesture_hints::EditionRules rules)
+GestureSystem::GestureSystem(gesture_hints::EditionRules rules, gesture::SeedShakeRule seedShake)
     : _rules(rules)
+    , _seedShake(seedShake)
 {
 }
 
@@ -350,6 +351,7 @@ gesture::HandContext GestureSystem::ContextOf(const Frame& frame)
 			                                           .askedPowerUp = _askedPowerUp,
 			                                           .canPowerUp = seed->hasIcon};
 			context.inInfluence = Locator::magicSystem::value().IsHandInInfluence();
+			context.seedShake = _seedShake;
 		}
 	}
 	// A thing other than a seed in the hand, which a scribble in the player's influence shakes out

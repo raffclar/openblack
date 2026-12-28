@@ -174,6 +174,19 @@ TEST(VillagerDraw, AHighDetailVillagerIsDrawnWithItsBodysHeading)
 	EXPECT_FLOAT_EQ(ordinary.drawn, ordinary.eased);
 }
 
+TEST(VillagerDraw, InCreatureIsleOnlyTheBodyOfAHighDetailVillagerEases)
+{
+	const auto turn = villager_draw::HighDetailTurnOf(edition::Edition::CreatureIsle);
+	const auto step = villager_draw::StepHeadings(0.0f, 0.0f, 0.5f, 10, true, false, turn);
+	EXPECT_FLOAT_EQ(step.eased, 0.5f);
+	// The body turns at its own speed, and nothing holds it back
+	EXPECT_NEAR(step.drawn, 0.03927f, 1e-6f);
+	// An ordinary villager turns as in the base game
+	const auto ordinary = villager_draw::StepHeadings(0.0f, std::nullopt, 0.5f, 10, false, false, turn);
+	EXPECT_NEAR(ordinary.drawn, 0.03f, 1e-6f);
+	EXPECT_EQ(villager_draw::HighDetailTurnOf(edition::Edition::Base), villager_draw::HighDetailTurn::EasedTwice);
+}
+
 TEST(VillagerDraw, HeadingsAndModelTurnsMatch)
 {
 	for (const float heading : {0.0f, 1.0f, -2.5f, 3.0f})

@@ -47,6 +47,7 @@
 
 #include "3D/L3DMesh.h"
 #include "3D/LandLightTable.h"
+#include "3D/LandMask.h"
 #include "3D/Light.h"
 #include "3D/LowResolutionTextures.h"
 #include "3D/SkyDome.h"
@@ -1314,6 +1315,17 @@ HandDemoLoader::result_type HandDemoLoader::operator()(FromDiskTag, const std::f
 		                         std::string(hnd::ResultToStr(result)));
 	}
 	return file;
+}
+
+LandMaskLoader::result_type LandMaskLoader::operator()(FromDiskTag, const std::filesystem::path& path) const
+{
+	auto mask = land_mask::Parse(Locator::filesystem::value().ReadAll(path));
+	if (!mask.has_value())
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The land mask {} does not have the size of a mask", path.generic_string());
+		return nullptr;
+	}
+	return std::make_shared<land_mask::LandMask>(std::move(*mask));
 }
 
 LandThumbnailLoader::result_type LandThumbnailLoader::operator()(FromDiskTag, const std::filesystem::path& path) const

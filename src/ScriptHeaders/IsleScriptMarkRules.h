@@ -24,6 +24,8 @@ namespace openblack::script::isle_marks
 inline constexpr uint8_t k_FighterBit = 0x01;
 inline constexpr uint8_t k_BrotherhoodBit = 0x02;
 inline constexpr uint8_t k_FighterAlwaysBit = 0x04;
+/// The bit of a female creature. The byte of the tattoos keeps it in a mind file, but no script sets it.
+inline constexpr uint8_t k_FemaleBit = 0x80;
 
 /// The bit of the tattoo type that the script gives. The Brotherhood (1) and the super gods (2) use the same bit. The
 /// fighter (3) and the fighter that always shows (4) have one bit each. Another type has no bit, and the function does
@@ -48,6 +50,12 @@ inline constexpr uint8_t k_FighterAlwaysBit = 0x04;
 [[nodiscard]] constexpr uint8_t WithTattoo(uint8_t marks, uint8_t bit, bool shown) noexcept
 {
 	return shown ? static_cast<uint8_t>(marks | bit) : static_cast<uint8_t>(marks & static_cast<uint8_t>(~bit));
+}
+
+/// The byte that a mind file keeps for the marks of a creature
+[[nodiscard]] constexpr uint8_t MindFileBits(uint8_t marks, bool female) noexcept
+{
+	return female ? static_cast<uint8_t>(marks | k_FemaleBit) : marks;
 }
 
 /// The distance from its home that a creature keeps: the distance of the script cut to a whole number towards zero, as a

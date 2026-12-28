@@ -484,6 +484,7 @@ Game::~Game() noexcept
 		Locator::saveGameSystem::value().SetShowBox({});
 		Locator::saveGameSystem::value().SetReportProblem({});
 		Locator::saveGameSystem::value().SetHelpRecordFile({});
+		Locator::saveGameSystem::value().SetStartFiles({});
 	}
 	Locator::screenFade::reset();
 	Locator::gameInterface::reset();

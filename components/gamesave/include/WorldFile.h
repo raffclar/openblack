@@ -71,6 +71,8 @@ inline constexpr Tag k_WaitingCommandsTag {'C', 'M', 'D', 'S'};
 inline constexpr Tag k_ScriptMusicChannelTag {'S', 'M', 'C', 'H'};
 /// The block of the game that wrote the file: the id of its edition as text
 inline constexpr Tag k_EditionTag {'E', 'D', 'T', 'N'};
+/// The names of the files that start a new game. Only a save of Creature Isle has this block.
+inline constexpr Tag k_StartFilesTag {'S', 'T', 'R', 'T'};
 
 struct Chunk
 {
@@ -143,6 +145,23 @@ inline constexpr std::string_view k_BaseEditionId = "base";
 /// The id of the game that wrote the file. A file from before the block is of the base game. None when the block does
 /// not read.
 [[nodiscard]] std::optional<std::string> EditionOf(const WorldFile& file);
+
+/// The names of the files that start a new game, as the settings file and the command line write them. In Creature Isle, a
+/// save keeps them, and a load puts them back. An empty name is the usual file of the edition, or no settings file.
+struct StartFileNames
+{
+	/// The folder of the challenge file
+	std::string questFolder;
+	std::string mapScript;
+	std::string settingsFile;
+
+	bool operator==(const StartFileNames&) const = default;
+};
+
+[[nodiscard]] Chunk ToStartFilesChunk(const StartFileNames& names);
+/// The names that the file keeps. None when the file has no such block, as a save of an older build, or when the block
+/// does not read.
+[[nodiscard]] std::optional<StartFileNames> StartFileNamesOf(const WorldFile& file);
 
 /// A creature that the world file keeps: its whole record, its player's leash on it, and the step of its agenda
 struct SavedCreature
