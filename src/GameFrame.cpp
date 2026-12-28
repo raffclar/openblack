@@ -502,8 +502,9 @@ bool Game::StartTurnsBesideDraw(bool besideEncode)
 	// While the game stops for a minimised window, no turn plays
 	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
 	// A picture that a tool takes after a step with a fixed frame time shows the last stepped frame again. A turn beside
-	// the draw of that frame moves the bodies of the creatures but not their eyes, so the turn plays in the next frame.
-	const bool toolSteps = Locator::inspector::has_value() && Locator::inspector::value().RunsFixedStep();
+	// the draw of that frame moves the bodies of the creatures but not their eyes, so the turn plays in the next frame. The
+	// held frames start no turn also, because the next stepped frame would then get no time.
+	const bool toolSteps = Locator::inspector::has_value() && Locator::inspector::value().InFixedStep();
 	if (toolSteps || _scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked ||
 	    gameStops || !turn_beside_draw::PlaysBesideWhileTurnWaits(turnWaits, loop.turnStoppedBeside))
 	{

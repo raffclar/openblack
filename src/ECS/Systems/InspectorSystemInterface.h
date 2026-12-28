@@ -88,9 +88,9 @@ public:
 	/// Tools: true when the game will stay paused after a step with a fixed frame time once the inspector next serves a
 	/// frame: it is held now, or the step ends then.
 	[[nodiscard]] virtual bool HoldsFixedStepAtService() const { return false; }
-	/// Tools: true while a step with a fixed frame time runs. The turns then do not play beside the draw, so that the
-	/// world stays as the last stepped frame drew it.
-	[[nodiscard]] virtual bool RunsFixedStep() const { return false; }
+	/// Tools: true from the start of a step with a fixed frame time until the game plays again. The turns then do not play
+	/// beside the draw, so that the world stays as the last stepped frame drew it.
+	[[nodiscard]] virtual bool InFixedStep() const { return false; }
 	/// Tools: true while a picture that the inspector asked for needs the next frames to play
 	[[nodiscard]] virtual bool PictureWaits() const { return false; }
 	/// Tools: how many queries that can change what a held frame draws the inspector did, for example an edit that makes
