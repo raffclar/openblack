@@ -226,7 +226,7 @@ std::optional<std::filesystem::path> Game::AskForSkirmishLand()
 		                    ? std::u16string(Locator::gameInterface::value().GetTexts().Get(*land.titleText))
 		                    : land.stem);
 	}
-	Locator::gameInterface::value().ShowSkirmishBox(std::move(names));
+	Locator::gameInterface::value().ShowSkirmishBox(std::move(names), SkirmishTykeKept());
 	gui::menu_backdrop::Fade fade;
 	auto last = Milliseconds();
 	std::optional<std::filesystem::path> picked;
@@ -265,6 +265,7 @@ std::optional<std::filesystem::path> Game::AskForSkirmishLand()
 		{
 			picked = Locator::filesystem::value().GetPath<filesystem::Path::Playgrounds>() /
 			         _skirmishLands.at(*answer.land).fileName;
+			AskForSkirmishTyke(answer);
 		}
 		gui::menu_backdrop::StepFade(fade, !box.IsActive(), frame);
 		const auto mouse = input::WindowPointer();

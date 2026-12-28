@@ -1031,7 +1031,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	};
 #endif
 	Locator::creatureCarryOverSystem::emplace<CreatureCarryOverSystem>(
-	    profiles.creatureMinds, []() { return Locator::playerProfileSystem::value().CreatureFile(); }, std::move(mindWritten));
+	    profiles.creatureMinds, []() { return Locator::playerProfileSystem::value().CreatureFile(); }, std::move(mindWritten),
+	    creature_carry_over::SkirmishTakesTyke(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+	                                                                         : edition::Edition::Base));
 	// Each game has its own autosave slots, and only the base game has the slots of the previous land and the next land
 	Locator::saveGameSystem::emplace<SaveGameSystem>(
 	    SlotRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));

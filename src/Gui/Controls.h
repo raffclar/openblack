@@ -213,6 +213,7 @@ public:
 	[[nodiscard]] std::string_view GetKind() const override { return "check box"; }
 
 	void SetChecked(bool checked) noexcept { _checked = checked; }
+	[[nodiscard]] bool IsChecked() const noexcept { return _checked; }
 	std::function<void(bool)> onChange;
 
 private:

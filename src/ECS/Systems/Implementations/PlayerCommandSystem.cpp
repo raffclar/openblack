@@ -1677,7 +1677,13 @@ void PlayerCommandSystem::BringPlayersCreature()
 		return;
 	}
 	auto& carryOver = openblack::Locator::creatureCarryOverSystem::value();
-	openblack::ecs::creature_from_file::BringKept(_sender, carryOver.KeptOrRead());
+	const auto brought = openblack::ecs::creature_from_file::BringKept(_sender, carryOver.KeptOrRead());
+	// In Creature Isle, the tyke comes after its master when the player asked for it in the skirmish box. With no master,
+	// the god brings no tyke.
+	if (carryOver.TakeTykeAsked() && brought.creature.has_value())
+	{
+		openblack::ecs::creature_from_file::BringTyke(_sender, *brought.creature, carryOver.ReadTyke());
+	}
 }
 
 void PlayerCommandSystem::StartGodsAtSentAlignments(std::span<const PlayerNames> joined)

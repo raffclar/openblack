@@ -27,6 +27,7 @@ namespace openblack::gui
 {
 
 class BigButton;
+class CheckBox;
 class GameFont;
 class List;
 class TextDatabase;
@@ -37,8 +38,9 @@ class TextDatabase;
 /// A box of 780 by 580 in the middle of the dialog space. "Choose a map for skirmish game." is across its top, on a light
 /// grey band at half opacity. The list of the lands is under the text. Back is an arrow at the bottom left, and Start
 /// Game an arrow at the bottom right. Start Game shows only while the player has picked a land. The box keeps the land
-/// that the player picked when it opens again. Escape does nothing. The box fades in over half a second and out over a
-/// fifth.
+/// that the player picked when it opens again. In Creature Isle, "Use Apprentice" is a check box in the middle of the
+/// bottom while the profile keeps a tyke. It starts checked, and it stays as the player left it. Escape does nothing. The box
+/// fades in over half a second and out over a fifth.
 class SkirmishBox
 {
 public:
@@ -56,6 +58,7 @@ public:
 	static constexpr DialogRect k_List {.min = {100, 110}, .max = {700, 490}};
 	static constexpr glm::ivec2 k_BackPosition {30, 530};
 	static constexpr glm::ivec2 k_StartPosition {730, 530};
+	static constexpr glm::ivec2 k_TykePosition {380, 500};
 	static constexpr int k_ArrowSize = 40;
 
 	SkirmishBox(const TextDatabase& texts, const GameFont& font);
@@ -66,8 +69,8 @@ public:
 	~SkirmishBox();
 
 	/// Brings the box up with the names of the lands, in the order of the list. The land picked before stays picked
-	/// while the list has a land at its place.
-	void Show(std::vector<std::u16string> lands);
+	/// while the list has a land at its place. The check box of the tyke shows only when the profile keeps a tyke.
+	void Show(std::vector<std::u16string> lands, bool tykeKept = false);
 	/// The box shows and takes the input
 	[[nodiscard]] bool IsActive() const noexcept { return _active; }
 	/// The box shows, or it fades out
@@ -82,11 +85,12 @@ public:
 	void Update(float deltaSeconds);
 	void Draw(const DialogPainter& painter) const;
 
-	/// What the player chose, and for Start the place in the list of the land picked
+	/// What the player chose, and for Start the place in the list of the land picked and whether the tyke comes too
 	struct Answer
 	{
 		Choice choice {Choice::None};
 		std::optional<size_t> land;
+		bool bringsTyke {false};
 	};
 	/// What the player chose, once
 	[[nodiscard]] Answer TakeAnswer() noexcept { return std::exchange(_answer, Answer {}); }
@@ -108,6 +112,7 @@ private:
 	Dialog _dialog;
 	List* _list {nullptr};
 	BigButton* _start {nullptr};
+	CheckBox* _tyke {nullptr};
 	Answer _answer;
 	bool _active {false};
 	Zoomer _fade;
