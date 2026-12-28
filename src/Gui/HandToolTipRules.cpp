@@ -72,7 +72,7 @@ std::vector<Offer> OverTakeable(bool moving, std::optional<uint32_t> tapToolTip)
 	return offers;
 }
 
-Offer TapOffer(TapKind kind)
+Offer TapOffer(TapKind kind, std::optional<uint32_t> buildingName)
 {
 	switch (kind)
 	{
@@ -83,7 +83,7 @@ Offer TapOffer(TapKind kind)
 	case TapKind::Knock:
 		break;
 	}
-	return {.index = k_Tap, .action = ToolTipAction::Apply};
+	return {.index = buildingName.value_or(k_Tap), .action = ToolTipAction::Apply};
 }
 
 Offer ScrollOffer(bool started, std::optional<uint32_t> kindToolTipText, uint32_t firstToolTipText)

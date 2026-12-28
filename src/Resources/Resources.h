@@ -118,6 +118,7 @@ public:
 	}
 	AdvisorModelManager& GetAdvisorModels() override { return _advisorModels; }
 	LandThumbnailManager& GetLandThumbnails() override { return _landThumbnails; }
+	LandMaskManager& GetLandMasks() override { return _landMasks; }
 
 private:
 	template <typename Func>
@@ -174,5 +175,6 @@ private:
 	LoadQueue _loadQueue {LoadQueue::DefaultThreadCount()};
 	AdvisorModelManager _advisorModels;
 	LandThumbnailManager _landThumbnails;
+	LandMaskManager _landMasks;
 };
 } // namespace openblack::resources

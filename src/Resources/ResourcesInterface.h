@@ -45,6 +45,7 @@ using VideoManager = ResourceManager<VideoLoader>;
 using ParticleBitmapManager = ResourceManager<ParticleBitmapLoader>;
 using AdvisorModelManager = ResourceManager<AdvisorModelLoader>;
 using LandThumbnailManager = ResourceManager<LandThumbnailLoader>;
+using LandMaskManager = ResourceManager<LandMaskLoader>;
 
 class ResourcesInterface
 {
@@ -120,6 +121,8 @@ public:
 	virtual AdvisorModelManager& GetAdvisorModels() = 0;
 	/// The thumbnails of the network lands, by the paths of their ".thm" files
 	virtual LandThumbnailManager& GetLandThumbnails() = 0;
+	/// The masks of the lands of Creature Isle, by the paths of their ".raw" files
+	virtual LandMaskManager& GetLandMasks() = 0;
 };
 
 } // namespace openblack::resources
