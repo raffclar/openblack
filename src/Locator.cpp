@@ -29,6 +29,7 @@
 #include "3D/Implementations/TempleInterior.h"
 #include "3D/Implementations/UnloadedIsland.h"
 #include "3D/LandData.h"
+#include "3D/LandMask.h"
 #include "3D/PlayersSymbols.h"
 #include "CHLApi.h"
 #include "Common/BuildVersion.h"
@@ -1198,7 +1199,10 @@ void InitializeLevelWith(MakeLand&& makeLand)
 
 void openblack::InitializeLevel(const std::filesystem::path& path)
 {
-	InitializeLevelWith([&path] { Locator::terrainSystem::emplace<LandIsland>(path); });
+	// The mask of the land goes on its cells before the land is built. Only Creature Isle has masks.
+	const auto mask = land_mask::Load(land_mask::FileOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base, path));
+	InitializeLevelWith([&path, &mask] { Locator::terrainSystem::emplace<LandIsland>(path, mask.get()); });
 }
 
 void openblack::InitializeLevel(const LandData& land)
