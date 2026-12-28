@@ -19,6 +19,8 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "3D/CreatureBody.h"
 #include "Common/GameRandom.h"
@@ -104,6 +106,11 @@ class CreatureKickPose: public ::testing::Test
 protected:
 	void SetUp() override
 	{
+		// The kick writes a debug line to the game log, which a Debug build keeps
+		if (spdlog::get("game") == nullptr)
+		{
+			spdlog::create<spdlog::sinks::null_sink_st>("game");
+		}
 		Locator::entitiesRegistry::emplace<Registry>();
 		Locator::resources::emplace<resources::Resources>();
 		Locator::gameRandom::emplace<ZeroRandom>();
