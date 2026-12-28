@@ -24,6 +24,7 @@
 #include "Common/PortableMath.h"
 #include "Common/X87Vector.h"
 #include "Creature/CreatureDance.h"
+#include "Creature/CreatureDiceGame.h"
 #include "Creature/CreatureEmoteAgendas.h"
 #include "Creature/CreatureFight.h"
 #include "Creature/CreatureLayers.h"
@@ -1085,6 +1086,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::Apply:
 	case Step::Kind::Build:
 	case Step::Kind::CastPlan:
+	case Step::Kind::RespondToDie:
 		return HandsNeed::Free;
 	case Step::Kind::MakeDisciple:
 	case Step::Kind::UseUpHeld:
@@ -1147,6 +1149,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::RenderImmobile:
 	case Step::Kind::RequestPartner:
 	case Step::Kind::Order:
+	case Step::Kind::OrderUnasked:
 	case Step::Kind::Demobilise:
 	case Step::Kind::Remobilise:
 	case Step::Kind::WaitForStill:
@@ -1693,7 +1696,10 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 	case Step::Kind::RequestPartner:
 		return SubState::RequestPartner;
 	case Step::Kind::Order:
+	case Step::Kind::OrderUnasked:
 		return SubState::OrderCreature;
+	case Step::Kind::RespondToDie:
+		return SubState::RespondToDie;
 	case Step::Kind::Demobilise:
 		return SubState::DemobiliseObject;
 	case Step::Kind::Remobilise:
@@ -1970,6 +1976,27 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			commands.finishSpells = true;
 			return commands;
 		}
+		if (step.kind == Step::Kind::RespondToDie)
+		{
+			// The creature waits while its body plays an action. While the body only moves, each turn picks a move that the
+			// body refuses.
+			const bool onlyMoves = senses.onlyMoves && (!handsChecked || senses.hands != HandsState::Busy);
+			if (bodyBusy && !onlyMoves)
+			{
+				return commands;
+			}
+			if (!senses.dieFace.has_value())
+			{
+				GiveUpAgenda(mind);
+				return commands;
+			}
+			if (bodyBusy)
+			{
+				static_cast<void>(creature_dice_game::ReactionTo(*senses.dieFace, gameRandom));
+				RefusedStart(mind, step, senses, gameRandom, commands);
+				return commands;
+			}
+		}
 		// Nothing starts while the body still plays an action. A stop starts while the body moves, to stop it, and a
 		// faint starts at once. The steps of a teleport also start at once. A walk to a point or to a thing starts
 		// while the body only moves: the new walk takes the place of the old one at once. A step that tries to start its
@@ -2016,6 +2043,10 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 		{
 		case Step::Kind::Action:
 			commands.playOnce = step.animation;
+			commands.mirrored = PickIndividualSide(gameRandom, senses);
+			break;
+		case Step::Kind::RespondToDie:
+			commands.playOnce = creature_dice_game::ReactionTo(*senses.dieFace, gameRandom);
 			commands.mirrored = PickIndividualSide(gameRandom, senses);
 			break;
 		case Step::Kind::Static:
@@ -2278,9 +2309,11 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			FinishStep(mind);
 			break;
 		case Step::Kind::Order:
+		case Step::Kind::OrderUnasked:
 			if (step.object.has_value() && step.ordered != nullptr)
 			{
-				commands.order = Commands::PartnerOrder {.partner = *step.object, .step = step.ordered};
+				commands.order = Commands::PartnerOrder {
+				    .partner = *step.object, .step = step.ordered, .unasked = step.kind == Step::Kind::OrderUnasked};
 			}
 			FinishStep(mind);
 			break;
@@ -2643,6 +2676,12 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			commands.easeSwap = true;
 		}
 		break;
+	case Step::Kind::RespondToDie:
+		if (!senses.bodyBusy)
+		{
+			FinishStep(mind);
+		}
+		break;
 	case Step::Kind::WaitInMap:
 		if (!senses.objectInMap.has_value())
 		{
@@ -2729,6 +2768,7 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	case Step::Kind::MakeDisciple:
 	case Step::Kind::RequestPartner:
 	case Step::Kind::Order:
+	case Step::Kind::OrderUnasked:
 	case Step::Kind::Demobilise:
 	case Step::Kind::Remobilise:
 		FinishStep(mind);

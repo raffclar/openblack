@@ -386,6 +386,9 @@ struct ObjectSetup
 	std::optional<uint32_t> landTown;
 	/// A scaffold clears its ground when a hand lets it go, as when a script marks it to destroy the things in its way
 	bool clearsGround {false};
+	/// A toy die shows a face, as a die that a script makes in Creature Isle. The value says whether the die must roll
+	/// before it shows a face.
+	std::optional<bool> dieRollCheck;
 	/// A villager is made at this age, rather than as a grown up of 30
 	std::optional<uint32_t> villagerAge;
 	/// A villager of the town lives in the scenario's object of this index, a building of the town

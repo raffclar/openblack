@@ -280,6 +280,22 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .commands = {Smile(1, 0), Do("PlayThrowingGameWithFriend", 1, k_ActionDelay, 0)},
 	});
 	all.push_back({
+	    .id = "friends.play_dice",
+	    .name = "Play dice with another creature (Creature Isle)",
+	    .facet = Facet::Mind,
+	    .description = "A tiger and a lion of no player stand 30 apart. A die lies at the feet of the tiger, and it shows a "
+	                   "face with no roll check. A script tells the lion to smile at the tiger, then tells the tiger to play "
+	                   "dice with the lion. Start it with --edition creature-isle.",
+	    .expected = "In Creature Isle, the tiger throws the die one to four times and shows whether it likes the face. After "
+	                "each throw it gives the lion five orders, one in each turn. The lion shows whether it likes the face "
+	                "too, and then it watches the tiger. The lion does not throw the die. In the base game nothing occurs.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
+	    .creatures = {Asker(), Partner()},
+	    .objects = {{.type = MobileStaticInfo::ToyDie, .offset = {-k_Apart * 0.5f, -8.0f}, .dieRollCheck = false}},
+	    .commands = {Smile(1, 0), Do("TwoPlayerDiceGame", 1, k_ActionDelay, 0)},
+	});
+	all.push_back({
 	    .id = "friends.give_toy",
 	    .name = "Give a toy to a friend",
 	    .facet = Facet::Mind,

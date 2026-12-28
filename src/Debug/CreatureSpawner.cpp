@@ -640,6 +640,9 @@ void CreatureSpawner::DrawMind(entt::entity entity) noexcept
 		case creature_mind::Step::Kind::Gesture:
 			ImGui::Text("Drawing a gesture for %.1f s", static_cast<double>(idle.stepSeconds));
 			break;
+		case creature_mind::Step::Kind::RespondToDie:
+			ImGui::Text("Responding to the face of a die");
+			break;
 		case creature_mind::Step::Kind::WaitInMap:
 			ImGui::Text("Waiting for a thing to land for %.1f s", static_cast<double>(idle.stepSeconds));
 			break;

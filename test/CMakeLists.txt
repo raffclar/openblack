@@ -1248,6 +1248,9 @@ openblack_setup_and_add_test(
   test_creature_planned_build test_creature_planned_build.cpp
 )
 openblack_setup_and_add_test(
+  test_creature_dice_game test_creature_dice_game.cpp
+)
+openblack_setup_and_add_test(
   test_creature_isle_spell_learning test_creature_isle_spell_learning.cpp
 )
 openblack_setup_and_add_test(test_creature_fart test_creature_fart.cpp)

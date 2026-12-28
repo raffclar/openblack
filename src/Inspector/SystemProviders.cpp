@@ -404,6 +404,10 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "navigation_on";
 	case Kind::CastBeforeWalk:
 		return "cast_before_walk";
+	case Kind::OrderUnasked:
+		return "order_unasked";
+	case Kind::RespondToDie:
+		return "respond_to_die";
 	case Kind::Empty:
 		return "empty";
 	}

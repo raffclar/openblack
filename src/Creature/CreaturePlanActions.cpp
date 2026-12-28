@@ -20,6 +20,7 @@
 #include "Creature/CreatureBringHome.h"
 #include "Creature/CreatureCastAgenda.h"
 #include "Creature/CreatureDance.h"
+#include "Creature/CreatureDiceGame.h"
 #include "Creature/CreatureEmoteAgendas.h"
 #include "Creature/CreatureExplorationAgendas.h"
 #include "Creature/CreatureFireAgenda.h"
@@ -139,6 +140,16 @@ constexpr std::array k_Executors {
     Executor {.action = "StrokToy", .target = Target::CuddlyToy, .build = Build::StrokeToy},
     Executor {.action = "TakeToyHome", .target = Target::ToyAwayFromHome, .build = Build::TakeToyHome},
     Executor {.action = "ThrowDie", .target = Target::Die, .build = Build::ThrowDie, .activity = Activity::PlayWithObject},
+    // In Creature Isle, playing dice alone, and with another creature that it does not ask first
+    Executor {.action = "SinglePlayerDiceGame",
+              .target = Target::Die,
+              .build = Build::PlayDiceAlone,
+              .activity = Activity::PlayWithObject},
+    Executor {.action = "TwoPlayerDiceGame",
+              .target = Target::Creature,
+              .use = Target::Die,
+              .build = Build::PlayDiceWithCreature,
+              .activity = Activity::PlayWithObject},
     Executor {.action = "PlayThrowingGameWithPlayer",
               .use = Target::Toy,
               .build = Build::ThrowToPlayer,
@@ -293,8 +304,9 @@ constexpr std::array k_Executors {
               .build = Build::ShowFriendAttackMiracle},
     Executor {
         .action = "ShowFriendSpellMagicFood", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendMakingMiracle},
-    Executor {
-        .action = "ShowFriendSpellMagicWood", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendMakingMiracle},
+    Executor {.action = "ShowFriendSpellMagicWood",
+              .target = Target::CreatureFreeForJoint,
+              .build = Build::ShowFriendMakingMiracle},
     Executor {.action = "ShowFriendObject", .target = Target::CreatureFreeForJoint, .build = Build::Never},
     Executor {.action = "ShowFriendHome", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendHome},
     Executor {.action = "ConfuseFriend", .target = Target::CreatureFreeForJoint, .build = Build::ConfuseFriend},
@@ -568,7 +580,7 @@ constexpr std::array k_Executors {
 };
 
 /// The actions of the game's table that need a thing to use, by their names there
-constexpr std::array<std::string_view, 37> k_NeedThingToUse {
+constexpr std::array<std::string_view, 38> k_NeedThingToUse {
     "StoneAndEat",
     "Hurl",
     "ShowPlayerAnObject",
@@ -606,7 +618,16 @@ constexpr std::array<std::string_view, 37> k_NeedThingToUse {
     "StealWoodFromStoragePit",
     "WaterTreeForTown",
     "WaterTreePU1ForTown",
+    // Only Creature Isle has this action
+    "TwoPlayerDiceGame",
 };
+
+/// The creature itself as a player of a dice game
+creature_dice_game::Player PlayerOf(const Situation& situation)
+{
+	return {
+	    .creature = situation.self, .point = situation.position, .height = situation.height, .handFull = situation.handFull};
+}
 
 /// The trip to the shoal to bring food out of the sea, none when it already has food in its hand; it walks straight to the
 /// shoal
@@ -1284,6 +1305,24 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::ThrowDie:
 		return creature_mind::ThrowDie(situation.handFull ? std::nullopt : object, *object, situation.position,
 		                               situation.height, random);
+	case Build::PlayDiceAlone:
+		// Only with a die of a game. A toy die that is not one makes the action a failure.
+		if (!situation.dieOfGame)
+		{
+			return std::nullopt;
+		}
+		return creature_dice_game::PlayAlone(PlayerOf(situation), *object, random);
+	case Build::PlayDiceWithCreature:
+		if (!situation.dieOfGame || !situation.instrument.has_value() || !situation.friendly.has_value())
+		{
+			return std::nullopt;
+		}
+		return creature_dice_game::PlayWithFriend(PlayerOf(situation),
+		                                          {.creature = *object,
+		                                           .point = situation.friendly->point,
+		                                           .height = situation.friendly->height,
+		                                           .handFull = situation.friendly->handFull},
+		                                          *situation.instrument, random);
 	case Build::BreakRock:
 		return creature_mind::BreakRock(situation.handFull ? std::nullopt : object, *object, situation.position,
 		                                situation.height);
