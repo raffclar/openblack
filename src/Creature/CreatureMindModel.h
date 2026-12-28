@@ -205,11 +205,14 @@ struct IsleMindValues
 	uint32_t selfFastTurn {0};
 	/// The life of the creature, 0 to 1
 	float life {1.0f};
+	/// The byte of the special tattoos and the female mark (see script::isle_marks). None when the creature has no marks
+	/// of its own, as in the base game: then the byte of the file stays.
+	std::optional<uint8_t> tattooBits;
 };
 
 /// Makes the file a Creature Isle file of version 50, as the original Creature Isle writes it. The fields that
 /// openblack does not keep in the creature stay as the file had them, or get the value of a new creature:
-/// - the tattoo bits byte is 0;
+/// - the byte of the tattoo bits, when the creature has no marks of its own, is 0;
 /// - the new learning row is 0.
 void ToIsleFile(creaturemind::MindFileData& file, const IsleMindValues& values);
 
