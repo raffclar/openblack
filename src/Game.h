@@ -113,6 +113,10 @@ namespace graphics
 {
 struct DrawnFrame;
 }
+namespace gamesave
+{
+struct StartFileNames;
+}
 namespace online
 {
 class LanDiscoveryInterface;
@@ -721,6 +725,8 @@ private:
 	bool _continueAsked {false};
 	/// The switches of the original game's command line
 	launch_switches::Switches _launchSwitches;
+	/// The names of the start files that the settings file or a loaded game gives. None for the usual files.
+	launch_switches::SettingsFile _namedStartFiles;
 	std::optional<std::filesystem::path> _challengePath;
 	/// The map script that the settings file names. None for the map script of the edition.
 	std::optional<std::filesystem::path> _mapScriptFile;
@@ -963,6 +969,11 @@ private:
 	/// Finds the challenge file and the map script: the usual files of the edition, or the files that the settings file of
 	/// the -SETTINGS: switch names. The game reads the settings file one time, at the first call.
 	void ReadStartFiles();
+	/// The next new game starts from the named files, and from the usual file of the edition for each name that is none
+	void UseStartFiles(launch_switches::SettingsFile named);
+	/// The names of the start files for a saved game, and the names that a loaded game puts back
+	[[nodiscard]] gamesave::StartFileNames StartFilesToSave();
+	void TakeSavedStartFiles(const gamesave::StartFileNames& names);
 	/// The challenge file: in its usual folder, or in the folder that the settings file names
 	[[nodiscard]] const std::filesystem::path& ChallengePath();
 	void HandleInterfaceAction();

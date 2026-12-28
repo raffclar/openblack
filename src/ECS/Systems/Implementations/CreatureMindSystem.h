@@ -753,6 +753,11 @@ private:
 	/// In Creature Isle, an action of a creature ended for a cause. When the first tyke of the creature looks at it with no
 	/// end, the tyke stops that action as a failure (CreatureMindTyke.cpp).
 	void EndLongLookOfTyke(entt::entity master);
+	/// In Creature Isle, a creature completed an action. Each of its tykes that looks at something with no end stops that
+	/// action as a failure, before the tykes learn from the action. No order then holds the tyke (CreatureMindTyke.cpp).
+	void EndLongLooksOfTykes(entt::entity master);
+	/// The creature stops its action as a failure when the action is the look with no end (CreatureMindTyke.cpp)
+	void EndLongLook(entt::entity tyke);
 	/// In Creature Isle, a tyke completed an action. When its master would use another sort of thing, the master shows
 	/// that it is angry with the tyke, and the tyke learns from it. Whether the master did this (CreatureMindTyke.cpp).
 	bool ScoldTyke(entt::entity tyke, components::CreatureMindState& mind, const creature_planner::Plan& plan);

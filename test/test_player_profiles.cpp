@@ -536,6 +536,30 @@ TEST(PlayerProfileSystem, DeletingAProfileDeletesItsCreaturesMindFileButNotItsPh
 	EXPECT_TRUE(std::filesystem::exists(physique));
 }
 
+// The original Creature Isle deletes only the mind file of the creature. The files of its tyke and its physique stay.
+TEST(PlayerProfileSystem, DeletingAProfileInCreatureIsleKeepsThePhysiqueAndTheTyke)
+{
+	const ProfilesFolder folder("player_profiles_isle_delete_creature");
+	const auto store = StoreIn(folder.Path() / "CreatureIsle");
+	ecs::systems::PlayerProfileSystem system(store, FakeMachine());
+	system.CreateProfile(u"Ann", 0);
+	const auto file = system.CreatureFile();
+	ASSERT_TRUE(file.has_value());
+	std::filesystem::create_directories(*store.creatureMinds);
+	const auto mind = *store.creatureMinds / *file;
+	const auto physique = *store.creatureMinds / creaturemind::PhysiqueFileName(*file);
+	const auto tyke = *store.creatureMinds / ("T" + *file);
+	for (const auto& path : {mind, physique, tyke})
+	{
+		std::ofstream(path) << "file";
+	}
+
+	EXPECT_TRUE(system.DeleteProfile(u"Ann"));
+	EXPECT_FALSE(std::filesystem::exists(mind));
+	EXPECT_TRUE(std::filesystem::exists(physique));
+	EXPECT_TRUE(std::filesystem::exists(tyke));
+}
+
 TEST(PlayerProfileSystem, CreatureIslePlaysTheProfileAndTheCreatureOfTheBaseGame)
 {
 	const ProfilesFolder folder("player_profiles_isle_takes_base");
