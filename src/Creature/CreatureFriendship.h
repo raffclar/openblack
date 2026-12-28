@@ -48,6 +48,9 @@ struct FriendRule
 	bool bothMustBeWell {false};
 	/// In Creature Isle, a creature does not miss a friend that it sees
 	bool seenIsNotMissed {false};
+	/// In Creature Isle, two friends that sleep together sleep until each has rested. In the base game, they lie down for
+	/// a fixed time.
+	bool sleepUntilRested {false};
 };
 /// The rule of a game
 [[nodiscard]] FriendRule FriendRuleOf(edition::Edition game);

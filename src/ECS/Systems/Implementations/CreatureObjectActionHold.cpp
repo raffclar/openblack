@@ -624,7 +624,7 @@ void CreatureObjectActionSystem::LetGoHeldThings(std::optional<entt::entity> cre
 	{
 		const auto eater = registry.Get<const HeldByCreature>(entity).creature;
 		CreatureObjectAction ended {.kind = Kind::Eat, .eaten = entity};
-		Swallow(eater, ended, FoodValueOf(entity));
+		SwallowEaten(eater, ended);
 	}
 	for (const auto entity : loose)
 	{

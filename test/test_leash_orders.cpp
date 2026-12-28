@@ -469,3 +469,58 @@ TEST(LeashOrders, TheBaseGameLooksOnlyAtWhatTheCreatureHolds)
 	EXPECT_TRUE(CarriesForGroundOrder(k_Base, true, false));
 	EXPECT_FALSE(CarriesForGroundOrder(k_Base, false, false));
 }
+
+TEST(LeashOrders, ADyingCreatureThatIsVeryWeakRefusesOrdersInCreatureIsle)
+{
+	constexpr auto k_Isle = OrderRulesOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_TRUE(RefusesWhileDying(k_Isle, true, 0.0f, 1.0f, 0.0f));
+	EXPECT_TRUE(RefusesWhileDying(k_Isle, true, 1.0f, 0.0f, 0.0f));
+	EXPECT_TRUE(RefusesWhileDying(k_Isle, true, 1.0f, 1.0f, 1.0f));
+	// The limits themselves do not refuse
+	EXPECT_FALSE(RefusesWhileDying(k_Isle, true, 0.01f, 0.01f, 0.99f));
+	EXPECT_FALSE(RefusesWhileDying(k_Isle, false, 0.0f, 0.0f, 1.0f));
+	EXPECT_FALSE(RefusesWhileDying(OrderRulesOf(openblack::edition::Edition::Base), true, 0.0f, 0.0f, 1.0f));
+}
+
+TEST(LeashOrders, TheCreatureKnowsWaterAfterMoreThanSevenTenthsOfTheCasts)
+{
+	EXPECT_FALSE(SawEnoughWater(0, 10.0f));
+	EXPECT_FALSE(SawEnoughWater(6, 10.0f));
+	EXPECT_TRUE(SawEnoughWater(8, 10.0f));
+	EXPECT_FALSE(SawEnoughWater(8, 0.0f));
+}
+
+TEST(LeashOrders, AFieldIsWateredOnTheCompassionLeashAndEatenFromOtherwise)
+{
+	using openblack::LeashType;
+	const Thing watered {.carrying = true, .leash = LeashType::Good, .field = true, .knowsWater = true, .townNear = true};
+	EXPECT_EQ(OnThing(watered), (std::vector {Attempt::WaterField}));
+	auto thing = watered;
+	thing.knowsWater = false;
+	EXPECT_EQ(OnThing(thing), (std::vector {Attempt::EatFromField}));
+	thing = watered;
+	thing.townNear = false;
+	EXPECT_EQ(OnThing(thing), (std::vector {Attempt::EatFromField}));
+	thing = watered;
+	thing.leash = LeashType::Rope;
+	EXPECT_EQ(OnThing(thing), (std::vector {Attempt::EatFromField}));
+	// The creature does not nod, and it does not hurry
+	EXPECT_FALSE(Acknowledges({Attempt::WaterField}));
+	EXPECT_FALSE(Acknowledges({Attempt::EatFromField}));
+	EXPECT_FALSE(OnThingInterrupts({Attempt::EatFromField}).hurries);
+	// Both are actions of the table
+	EXPECT_NE(creature_plan_actions::For(k_WaterFieldAction), nullptr);
+	EXPECT_NE(creature_plan_actions::For(k_EatFromFieldAction), nullptr);
+}
+
+TEST(LeashOrders, OnlyCreatureIsleHasTheNewOrderRules)
+{
+	constexpr auto k_Base = OrderRulesOf(openblack::edition::Edition::Base);
+	EXPECT_FALSE(k_Base.actsOnFields);
+	EXPECT_FALSE(k_Base.teleportsToRegion);
+	EXPECT_TRUE(k_Base.tellsThatItObeys);
+	constexpr auto k_Isle = OrderRulesOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_TRUE(k_Isle.actsOnFields);
+	EXPECT_TRUE(k_Isle.teleportsToRegion);
+	EXPECT_FALSE(k_Isle.tellsThatItObeys);
+}

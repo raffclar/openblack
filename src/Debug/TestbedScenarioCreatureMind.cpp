@@ -1553,7 +1553,8 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	                    .action = "SleepWithFriend",
 	                    .desire = Desire::Tiredness,
 	                    .expected = "Both go to the two sides of a clear place, turn to face each other and sleep for 17 "
-	                                "seconds. Then the tiger wakes with a confused look."},
+	                                "seconds. Then the tiger wakes with a confused look. In Creature Isle, each one "
+	                                "sleeps until it has rested."},
 	         JointScene {.id = "friends.drink_together",
 	                    .name = "Drink with a friend",
 	                    .action = "DrinkWithFriend",

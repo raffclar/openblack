@@ -441,6 +441,24 @@ void CreatureMindSystem::BelieveInTempleToEnter(entt::entity creature, const cre
 	}
 }
 
+void CreatureMindSystem::FriendBelievesInToy(const creature_plan_actions::Executor& executor,
+                                             const creature_plan_actions::Situation& situation,
+                                             std::optional<uint32_t> friendly)
+{
+	// As the creature sets off to play with a friend, the friend comes to believe in the thing of the game
+	if (!creature_plan_actions::FriendUsesInstrument(executor.build) || !friendly.has_value() ||
+	    !situation.instrument.has_value())
+	{
+		return;
+	}
+	const auto other = static_cast<entt::entity>(*friendly);
+	auto& registry = Locator::entitiesRegistry::value();
+	if (auto* mind = registry.Valid(other) ? registry.TryGet<CreatureMindState>(other) : nullptr)
+	{
+		ComeAcross(other, *mind, static_cast<entt::entity>(*situation.instrument));
+	}
+}
+
 void CreatureMindSystem::SituateHome(entt::entity creature, creature_plan_actions::Situation& situation,
                                      const std::optional<glm::vec3>& templePen)
 {

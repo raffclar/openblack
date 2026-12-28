@@ -905,7 +905,8 @@ std::optional<std::vector<creature_mind::Step>> FriendsAgenda(const Executor& ex
 		const float radius = sit ? creature_mind::SitTogetherRadius(friends.height, friends.friendHeight)
 		                         : creature_mind::SleepTogetherRadius(friends.height, friends.friendHeight);
 		return sit ? creature_mind::SitWithFriend(friends, *situation.clearArea, radius, random)
-		           : creature_mind::SleepWithFriend(friends, *situation.clearArea, radius, random);
+		           : creature_mind::SleepWithFriend(friends, *situation.clearArea, radius, situation.friendsSleepUntilRested,
+		                                            random);
 	}
 	case Build::DrinkWithFriend:
 		if (!situation.explorePlace.has_value() || !situation.exploreSea.has_value())
