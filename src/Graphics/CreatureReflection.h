@@ -18,7 +18,8 @@
 #include <glm/vec3.hpp>
 
 /// How the game mirrors the player's creature in the sea. It mirrors only the local player's creature, only its body,
-/// and only when the creature stands low near the camera. It draws the mirrored body in one flat colour, with no light
+/// and only when the creature stands low near the camera. Creature Isle mirrors the first tyke of that creature in the
+/// same way. It draws the mirrored body in one flat colour, with no light
 /// on it, and adds a small amount of blue after the texture.
 namespace openblack::graphics::creature_reflection
 {
@@ -52,6 +53,8 @@ struct Situation
 {
 	/// The creature is the first creature of the local player
 	bool primaryCreature {false};
+	/// The creature is the first tyke of the first creature of the local player. Only Creature Isle has tykes.
+	bool firstTyke {false};
 	/// The creature belongs to the local player
 	bool ownCreature {false};
 	/// The debug option is on that mirrors every creature of the local player
@@ -70,6 +73,8 @@ struct Situation
 	bool maximumDetail {false};
 };
 
+/// Whether the creature is one that the game mirrors, before the tests of its place
+[[nodiscard]] bool Chosen(const Situation& situation) noexcept;
 /// Whether the game mirrors the creature's body in the sea
 [[nodiscard]] bool Shown(const Situation& situation) noexcept;
 

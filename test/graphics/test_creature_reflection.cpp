@@ -39,6 +39,21 @@ TEST(CreatureReflection, OnlyThePrimaryCreatureIsMirrored)
 	EXPECT_FALSE(creature_reflection::Shown(other));
 }
 
+TEST(CreatureReflection, TheFirstTykeIsMirroredByTheSameRules)
+{
+	auto tyke = Mirrored();
+	tyke.primaryCreature = false;
+	tyke.firstTyke = true;
+	EXPECT_TRUE(creature_reflection::Shown(tyke));
+	tyke.height = creature_reflection::k_HighestStand;
+	EXPECT_FALSE(creature_reflection::Shown(tyke));
+	tyke = Mirrored();
+	tyke.primaryCreature = false;
+	tyke.firstTyke = true;
+	tyke.blockInView = false;
+	EXPECT_FALSE(creature_reflection::Shown(tyke));
+}
+
 TEST(CreatureReflection, TheDebugOptionAddsTheOtherCreaturesOfTheLocalPlayerOnly)
 {
 	auto second = Mirrored();

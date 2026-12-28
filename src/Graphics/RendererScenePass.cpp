@@ -90,6 +90,7 @@
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureFizzSystemInterface.h"
 #include "ECS/Systems/CreatureHairSystemInterface.h"
+#include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
@@ -208,8 +209,13 @@ std::optional<creature_reflection::Situation> CreatureMirrorSituation(entt::enti
 	const auto* body = mirrorEvery && Locator::entitiesRegistry::has_value()
 	                       ? Locator::entitiesRegistry::value().TryGet<const ecs::components::Creature>(entity)
 	                       : nullptr;
+	const auto primary = players.GetPrimaryCreature(own);
+	const auto firstTyke = primary.has_value() && Locator::creatureMindSystem::has_value()
+	                           ? Locator::creatureMindSystem::value().FirstTyke(*primary)
+	                           : std::nullopt;
 	creature_reflection::Situation situation {
-	    .primaryCreature = players.GetPrimaryCreature(own) == entity,
+	    .primaryCreature = primary == entity,
+	    .firstTyke = firstTyke == entity,
 	    .ownCreature = body != nullptr && body->owner == own,
 	    .mirrorEveryOwnCreature = mirrorEvery,
 	    .height = 0.0f,
@@ -217,7 +223,7 @@ std::optional<creature_reflection::Situation> CreatureMirrorSituation(entt::enti
 	    .maximumDetail = Locator::config::has_value() && Locator::config::value().maximumDetail,
 	};
 	const auto under = creature_reflection::BlockUnder(position);
-	if ((situation.primaryCreature || (situation.mirrorEveryOwnCreature && situation.ownCreature)) && under.has_value())
+	if (creature_reflection::Chosen(situation) && under.has_value())
 	{
 		const auto& blocks = Locator::terrainSystem::value().GetBlocks();
 		const auto block = std::ranges::find_if(blocks, [&under](const LandBlock& candidate) {

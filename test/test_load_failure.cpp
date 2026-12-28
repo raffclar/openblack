@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -264,4 +265,113 @@ TEST_F(LoadFailure, ARestoreThatFailsGivesTheOpenLandBack)
 	    ecs::systems::k_TestbedLandPath, {}, []() -> bool { throw std::runtime_error("damage"); },
 	    LandSystemInterface::SavedLandUse::WorldState));
 	EXPECT_EQ(lands.GetLandPath(), before);
+}
+
+TEST(SaveStartFiles, TheBlockKeepsTheThreeNames)
+{
+	const gamesave::StartFileNames names {
+	    .questFolder = R"(.\Scripts\Quests\)", .mapScript = "", .settingsFile = R"(.\Scripts\OriginalGame.cfg)"};
+	gamesave::WorldFile file;
+	EXPECT_FALSE(gamesave::StartFileNamesOf(file).has_value());
+	file.chunks.push_back(gamesave::ToStartFilesChunk(names));
+	const auto read = gamesave::ReadWorldFile(gamesave::Write(file));
+	ASSERT_TRUE(read.has_value());
+	EXPECT_EQ(gamesave::StartFileNamesOf(*read), names);
+	// A block that does not read gives no names
+	auto& bytes = file.chunks.back().bytes;
+	for (size_t size = 0; size < gamesave::ToStartFilesChunk(names).bytes.size(); ++size)
+	{
+		bytes = gamesave::ToStartFilesChunk(names).bytes;
+		bytes.resize(size);
+		EXPECT_FALSE(gamesave::StartFileNamesOf(file).has_value()) << size;
+	}
+}
+
+/// The names of the start files in a full game. The base game gives the save system no functions for them.
+class SavedStartFiles: public LoadFailure
+{
+protected:
+	void SetUp() override
+	{
+		LoadFailure::SetUp();
+		const auto folder = Locator::profileFolderSystem::value().GetPlayerFolder(u"Developer");
+		ASSERT_TRUE(folder.has_value());
+		const auto slot = *folder / gamesave::LoadSlotFolder(k_Slot, 0);
+		std::filesystem::create_directories(slot);
+		_path = slot / gamesave::WorldFileName(k_Slot);
+	}
+
+	void GiveNames()
+	{
+		Locator::saveGameSystem::value().SetStartFiles({.get = [this]() { return _names; },
+		                                                .put =
+		                                                    [this](const gamesave::StartFileNames& names) {
+			                                                    _names = names;
+			                                                    _put.push_back(names);
+		                                                    }});
+	}
+
+	/// The names of the blocks of a new save, and its names of the start files
+	[[nodiscard]] std::pair<std::vector<gamesave::Tag>, std::optional<gamesave::StartFileNames>> Save() const
+	{
+		EXPECT_TRUE(Locator::saveGameSystem::value().Save(k_Slot, u"Test"));
+		const auto world = gamesave::ReadWorldFile(Locator::filesystem::value().ReadAll(_path));
+		if (!world.has_value())
+		{
+			ADD_FAILURE() << "the save does not read";
+			return {};
+		}
+		std::vector<gamesave::Tag> tags;
+		std::ranges::transform(world->chunks, std::back_inserter(tags), &gamesave::Chunk::tag);
+		return {std::move(tags), gamesave::StartFileNamesOf(*world)};
+	}
+
+	/// Loads a save with the blocks of a small world and these names
+	void Load(const std::optional<gamesave::StartFileNames>& saved)
+	{
+		auto file = FileOf(SmallWorld(_context));
+		if (saved.has_value())
+		{
+			file.chunks.push_back(gamesave::ToStartFilesChunk(*saved));
+		}
+		ASSERT_TRUE(Locator::filesystem::value().WriteAll(_path, gamesave::Write(file)));
+		_loaded = Locator::saveGameSystem::value().Load(k_Slot);
+	}
+
+	std::filesystem::path _path;
+	gamesave::StartFileNames _names {.questFolder = "Own", .mapScript = "Own.txt", .settingsFile = "Own.cfg"};
+	std::vector<gamesave::StartFileNames> _put;
+	bool _loaded {false};
+};
+
+TEST_F(SavedStartFiles, ASaveOfTheBaseGameHasNoBlockForTheNames)
+{
+	const auto [base, noNames] = Save();
+	EXPECT_FALSE(noNames.has_value());
+	EXPECT_EQ(std::ranges::count(base, gamesave::k_StartFilesTag), 0);
+	// With the functions of Creature Isle, the same save has the other blocks and this one more
+	GiveNames();
+	auto [isle, names] = Save();
+	EXPECT_EQ(names, _names);
+	EXPECT_EQ(std::erase(isle, gamesave::k_StartFilesTag), 1u);
+	EXPECT_EQ(isle, base);
+}
+
+TEST_F(SavedStartFiles, ALoadPutsTheNamesOfTheSaveBack)
+{
+	GiveNames();
+	const auto before = _names;
+	const gamesave::StartFileNames saved {.questFolder = "Saved", .mapScript = "", .settingsFile = ""};
+	Load(saved);
+	ASSERT_FALSE(_put.empty());
+	EXPECT_EQ(_put.front(), saved);
+	// A load that fails gives the land that was open its own files again
+	EXPECT_EQ(_names, _loaded ? saved : before);
+}
+
+TEST_F(SavedStartFiles, ASaveOfAnOlderBuildChangesNoNames)
+{
+	GiveNames();
+	Load(std::nullopt);
+	EXPECT_TRUE(_put.empty());
 }

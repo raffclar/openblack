@@ -108,6 +108,11 @@ namespace openblack::gui::land_thumbnail
 struct LandThumbnail;
 }
 
+namespace openblack::land_mask
+{
+struct LandMask;
+}
+
 namespace openblack::audio::clip_sounds
 {
 class ClipSoundTable;
@@ -447,6 +452,12 @@ struct HandDemoLoader final: BaseLoader<hnd::HNDFile>
 /// The thumbnail of a network land from its ".thm" file, painted as the game paints it. Null when the file is not a
 /// thumbnail.
 struct LandThumbnailLoader final: BaseLoader<gui::land_thumbnail::LandThumbnail>
+{
+	[[nodiscard]] result_type operator()(FromDiskTag, const std::filesystem::path& path) const;
+};
+
+/// The mask of a land from its ".raw" file. Null when the file does not have the size of a mask.
+struct LandMaskLoader final: BaseLoader<land_mask::LandMask>
 {
 	[[nodiscard]] result_type operator()(FromDiskTag, const std::filesystem::path& path) const;
 };

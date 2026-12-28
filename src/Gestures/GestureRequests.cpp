@@ -252,9 +252,9 @@ std::vector<Request> gesture::Requests(const HandContext& context)
 				requests.push_back({.gesture = GestureType::Scribble, .purpose = Purpose::CancelCharge});
 			}
 		}
-		else if (context.inInfluence)
+		else if (context.inInfluence || context.seedShake == SeedShakeRule::Anywhere)
 		{
-			// Out of the player's influence the seed can't be scribbled away
+			// In the base game, the seed can't be scribbled away out of the player's influence
 			requests.push_back({.gesture = GestureType::Scribble, .purpose = Purpose::DropSeed});
 		}
 	}

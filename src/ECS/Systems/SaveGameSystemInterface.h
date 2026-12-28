@@ -21,6 +21,7 @@
 
 #include <ChallengePictureFiles.h>
 #include <SaveSlots.h>
+#include <WorldFile.h>
 
 #include "Temple/SaveGameRoomRules.h"
 
@@ -190,6 +191,15 @@ public:
 	/// The game gives the functions. Each save writes the help record to its file. Each load reads the record from the
 	/// file again, so the help that the player got after the last write goes.
 	virtual void SetHelpRecordFile(HelpRecordFile /*file*/) {}
+	/// Gives and takes the names of the files that start a new game
+	struct StartFiles
+	{
+		std::function<gamesave::StartFileNames()> get;
+		std::function<void(const gamesave::StartFileNames&)> put;
+	};
+	/// Only a game of Creature Isle gives the functions. Each save then keeps the names, and each load puts the names of
+	/// the save back. With no functions, a save has no block for the names.
+	virtual void SetStartFiles(StartFiles /*files*/) {}
 	/// Once a frame, on the game's thread: the player is told of the saves whose world files did not write completely
 	/// since the last frame
 	virtual void ReportWriteProblems() {}

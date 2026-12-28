@@ -29,7 +29,12 @@ struct Submission
 	bool force {false};
 	/// It has no number to write into its words: a tooltip of words only
 	bool wordsOnly {false};
+	/// It shows the words of this other tooltip in place of its own
+	std::optional<uint32_t> otherWords {std::nullopt};
 };
+
+/// The names that the standing buildings show in the game that the program plays
+[[nodiscard]] BuildingNames NamesOfBuildings();
 
 /// What the hand shows over a thing of the world, in the order the game submits them: a temple's health, a village
 /// centre's belief and population (over the centre or its totem), the way into the player's own temple, a village

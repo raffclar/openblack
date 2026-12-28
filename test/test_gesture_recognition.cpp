@@ -498,6 +498,22 @@ TEST(GestureRequests, OutOfInfluenceOnlyASeedBeingPoweredUpIsScribbledAway)
 	EXPECT_EQ(requests[0].purpose, Purpose::DropSeed);
 }
 
+TEST(GestureRequests, InCreatureIsleASeedIsScribbledAwayOutOfInfluenceToo)
+{
+	HandContext context;
+	context.inInfluence = false;
+	context.seedShake = SeedShakeRuleOf(edition::Edition::CreatureIsle);
+	context.seed = HandContext::Seed {.powerUpGestures = {GestureType::Spiral}, .canPowerUp = false};
+	const auto requests = Requests(context);
+	ASSERT_EQ(requests.size(), 1u);
+	EXPECT_EQ(requests[0], (Request {.gesture = GestureType::Scribble, .purpose = Purpose::DropSeed}));
+	// A thing that is not a seed stays in the hand there
+	context.seed.reset();
+	context.holdingObject = true;
+	EXPECT_TRUE(Requests(context).empty());
+	EXPECT_EQ(SeedShakeRuleOf(edition::Edition::Base), SeedShakeRule::InInfluence);
+}
+
 TEST(GestureRequests, AThingInTheHandIsShakenOutOnlyInInfluence)
 {
 	HandContext context;
