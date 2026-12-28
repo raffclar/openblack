@@ -955,7 +955,8 @@ void MakeTykeOf(entt::entity tyke, entt::entity master)
 	uint32_t order = 0;
 	registry.Each<const ecs::components::TykeMaster>(
 	    [&order](const ecs::components::TykeMaster& link) { order = std::max(order, link.order + 1); });
-	registry.AssignOrReplace<ecs::components::TykeMaster>(tyke, master, true, order);
+	registry.AssignOrReplace<ecs::components::TykeMaster>(
+	    tyke, ecs::components::TykeMaster {.master = master, .follow = true, .order = order});
 	registry.AssignOrReplace<ecs::components::Tyke>(tyke);
 	// The mind file keeps the place of the master when the link starts
 	registry.AssignOrReplace<ecs::components::TykeLinkRecord>(tyke, ecs::creature_list::PlaceInMadeOrder(registry, master),
