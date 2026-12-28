@@ -36,9 +36,6 @@ std::optional<size_t> SkillNeeded(uint32_t skill)
 	return skill != k_NoSkill ? std::optional<size_t>(skill) : std::nullopt;
 }
 
-constexpr std::array<float, 17> k_MiracleMultipliers {1.0f, 1.7f,  1.5f, 1.2f, 1.1f, 1.3f, 1.4f, 1.2f, 1.4f,
-                                                      1.3f, 1.35f, 1.9f, 0.9f, 4.0f, 1.2f, 1.5f, 1.1f};
-
 template <size_t N>
 std::string Text(const std::array<char, N>& chars)
 {
@@ -217,5 +214,7 @@ std::vector<float> creature_mind_tables::StartingOpinions(const Tables& tables)
 
 float creature_mind_tables::MiracleMultiplier(size_t speciesRow)
 {
-	return k_MiracleMultipliers.at(std::min(speciesRow, k_MiracleMultipliers.size() - 1));
+	// The game reads the value that the species balance wrote over the creature row
+	const auto* species = LoadedCreatureRow(speciesRow);
+	return species != nullptr ? species->miracleSightingsMultiplier : 1.0f;
 }

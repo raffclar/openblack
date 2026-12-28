@@ -237,7 +237,7 @@ void openblack::ApplyCreatureBalance(GCreatureInfo& creature, const DifferentCre
 	creature.sleepHeal = balance.sleepHeal;
 	creature.secondsPerAgeTick = balance.secondsPerAgeTick;
 	creature.pooPerEnergy = balance.pooPerEnergy;
-	creature.neverRead0x36c = balance.neverRead0x54;
+	creature.miracleSightingsMultiplier = balance.miracleSightingsMultiplier;
 	creature.alignmentChangeScale = balance.alignmentChangeScale;
 }
 
