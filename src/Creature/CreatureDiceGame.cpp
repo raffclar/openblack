@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <span>
 #include <utility>
 
 #include "Creature/CreatureKindAgendas.h"
@@ -93,7 +94,7 @@ uint32_t creature_dice_game::Throws(const creature_mind::Random& random)
 
 size_t creature_dice_game::ReactionTo(int32_t face, const creature_mind::Random& random)
 {
-	const auto& moves = face == k_BestFace ? k_HappyMoves : k_SadMoves;
+	const std::span<const Reaction> moves = face == k_BestFace ? k_HappyMoves : k_SadMoves;
 	const auto draw = random(k_ReactionLots);
 	const auto move = std::ranges::find_if(moves, [draw](const Reaction& reaction) { return draw < reaction.below; });
 	return move != moves.end() ? move->animation : moves.back().animation;
