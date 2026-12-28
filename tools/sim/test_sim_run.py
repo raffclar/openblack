@@ -10,9 +10,13 @@
 """Tests of the feedback that the training style of the simulation driver gives, and of its repeat comparison"""
 
 import argparse
+import contextlib
+import io
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -340,6 +344,28 @@ class ScenarioPauseTests(unittest.TestCase):
         game = PausingGame()
         sim_run.keep_running(game, poll=0)
         self.assertEqual(game.resumes, 1)
+
+
+class UsedFolderTests(unittest.TestCase):
+    def run_main(self, out):
+        """The exit code of main and whether the run started"""
+        with mock.patch.object(sim_run, "command_run", return_value=0) as run:
+            with contextlib.redirect_stderr(io.StringIO()):
+                code = sim_run.main(["run", "--out", out])
+        return code, run.called
+
+    def test_a_folder_with_a_profile_is_refused(self):
+        with tempfile.TemporaryDirectory() as out:
+            os.mkdir(os.path.join(out, "Profiles"))
+            self.assertEqual(self.run_main(out), (2, False))
+
+    def test_a_folder_with_no_profile_is_used(self):
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(self.run_main(out), (0, True))
+
+    def test_a_new_folder_is_used(self):
+        with tempfile.TemporaryDirectory() as parent:
+            self.assertEqual(self.run_main(os.path.join(parent, "new")), (0, True))
 
 
 if __name__ == "__main__":
