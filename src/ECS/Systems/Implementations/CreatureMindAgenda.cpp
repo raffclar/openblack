@@ -1259,6 +1259,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		    .heldLeft = HeldLeft(registry, entity),
 		    .heldCarried = !inHand.has_value() || ecs::creature_carried::CarriedBy(registry, entity).has_value(),
 		    .objectInMap = WaitedForInMap(registry, mind.idle),
+		    .dieFace = FaceOfAnsweredDie(registry, mind.idle),
 		    .objectMoving = WaitedForMoving(registry, mind.idle),
 		    .objectBusy = WaitedForBusy(registry, mind.idle),
 		    .objectInTheAir = WatchedIsInTheAir(registry, mind.idle),
@@ -1385,7 +1386,8 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		}
 		if (commands.order.has_value() && commands.order->step != nullptr)
 		{
-			TakeOrder(static_cast<entt::entity>(commands.order->partner), entity, *commands.order->step);
+			TakeOrder(static_cast<entt::entity>(commands.order->partner), entity, *commands.order->step,
+			          commands.order->unasked);
 		}
 		if (commands.demobilise.has_value())
 		{

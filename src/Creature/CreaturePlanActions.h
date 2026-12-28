@@ -355,6 +355,9 @@ enum class Build : uint8_t
 	StrokeToy,
 	TakeToyHome,
 	ThrowDie,
+	/// In Creature Isle, playing dice alone or with another creature (see creature_dice_game)
+	PlayDiceAlone,
+	PlayDiceWithCreature,
 	/// Picking up the toy it uses and throwing it to its player's hand
 	ThrowToPlayer,
 	/// Bringing a tree to a house and mending the house with it
@@ -620,6 +623,8 @@ struct Situation
 	/// The agenda of the edition for the actions that plan a building, and whether what the plan is about is a town
 	creature_planned_build::Agenda plannedBuild {creature_planned_build::Agenda::None};
 	bool activityIsTown {false};
+	/// In Creature Isle, whether what the action is done to or done with is a die that shows a face
+	bool dieOfGame {false};
 	/// The rule of the edition: a creature that sleeps on the spot walks to the clear place first
 	bool sleepWalksToClearPlace {true};
 	/// Whether it has enough life to start a fight
@@ -718,6 +723,8 @@ struct Situation
 		float height {0.0f};
 		glm::vec3 position {0.0f};
 		float radius {0.0f};
+		/// Its hand holds something
+		bool handFull {false};
 	};
 	std::optional<Friend> friendly;
 	/// The town of a joint action with a town, none without a town that has a storage pit

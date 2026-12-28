@@ -52,6 +52,13 @@ std::vector<Step> creature_mind::GiveWoodToStore(const std::optional<TreeToTake>
 	return agenda;
 }
 
+glm::vec2 creature_mind::ThrowPlaceAhead(glm::vec2 from, float ahead)
+{
+	const auto mapFrom = map_coords::ToMetres(map_coords::FromMetres(from));
+	return {map_coords::ToMetres(map_coords::ToFixedGUtils(ahead + mapFrom.x)),
+	        map_coords::ToMetres(map_coords::ToFixedGUtils(ahead + mapFrom.y))};
+}
+
 std::vector<Step> creature_mind::PracticeThrow(std::optional<uint32_t> pickUp, glm::vec2 from, float height)
 {
 	std::vector<Step> agenda;
@@ -59,10 +66,7 @@ std::vector<Step> creature_mind::PracticeThrow(std::optional<uint32_t> pickUp, g
 	{
 		agenda.push_back(PickUp(*pickUp));
 	}
-	const float ahead = height * k_PracticeThrowHeights;
-	const auto mapFrom = map_coords::ToMetres(map_coords::FromMetres(from));
-	const glm::vec2 at {map_coords::ToMetres(map_coords::ToFixedGUtils(ahead + mapFrom.x)),
-	                    map_coords::ToMetres(map_coords::ToFixedGUtils(ahead + mapFrom.y))};
+	const auto at = ThrowPlaceAhead(from, height * k_PracticeThrowHeights);
 	agenda.push_back(
 	    {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::Throw, .point = at}, .gaze = GoingLook(at)});
 	return agenda;

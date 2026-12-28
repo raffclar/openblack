@@ -411,6 +411,9 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 				situation.usedOneShot = OneShotOf(registry, *plan.instrument);
 			}
 			situation.handFull = ecs::creature_carried::CarriedBy(registry, creature).has_value();
+			situation.dieOfGame = UsesDieOfGame(
+			    registry, *executor, plan.object.has_value() ? std::optional(entt::to_integral(*plan.object)) : std::nullopt,
+			    situation.instrument);
 			if (plan.activityObject.has_value())
 			{
 				situation.activity = entt::to_integral(*plan.activityObject);

@@ -71,6 +71,7 @@
 #include "ECS/Components/CreatureTallies.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DeadTree.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/FishFarm.h"
@@ -870,9 +871,15 @@ void Runner::PlaceObjects(const Scenario& scenario, glm::vec2 middle)
 				    {
 					    return ecs::archetypes::StreetLanternArchetype::Create(position, type);
 				    }
-				    return ecs::archetypes::MobileStaticArchetype::Create(position, type, 0.0f,
-				                                                          glm::radians(object.leanDegrees.x), yaw,
-				                                                          glm::radians(object.leanDegrees.y), object.scale);
+				    const auto thing =
+				        ecs::archetypes::MobileStaticArchetype::Create(position, type, 0.0f, glm::radians(object.leanDegrees.x),
+				                                                       yaw, glm::radians(object.leanDegrees.y), object.scale);
+				    if (object.dieRollCheck.has_value())
+				    {
+					    Locator::entitiesRegistry::value().Assign<ecs::components::Die>(
+					        thing, ecs::components::Die {.rollCheck = *object.dieRollCheck});
+				    }
+				    return thing;
 			    }
 			    else if constexpr (std::is_same_v<T, AnimatedStaticInfo>)
 			    {

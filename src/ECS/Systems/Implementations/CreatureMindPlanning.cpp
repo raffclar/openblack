@@ -1425,6 +1425,7 @@ CreatureMindSystem::PlanAgenda(entt::entity creature, uint32_t action, std::opti
 		const auto activity = static_cast<entt::entity>(*situated.activity);
 		situated.activityIsTown = registry.Valid(activity) && registry.AllOf<Town>(activity);
 	}
+	situated.dieOfGame = UsesDieOfGame(Locator::entitiesRegistry::value(), *executor, object, situated.instrument);
 	mind_football::Situate(Locator::entitiesRegistry::value(), creature, *executor, object, situated);
 	if (object.has_value())
 	{
