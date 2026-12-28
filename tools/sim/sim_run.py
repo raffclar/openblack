@@ -438,9 +438,15 @@ FIRST_SLOT = 20
 AGAIN_SLOT = 19
 
 
+def run_folder(options):
+    """The folder in which the game runs. The game keeps its Profiles folder there. A repeat gives each run a folder of
+    its own; the other runs use the folder of the results."""
+    return getattr(options, "run_folder", None) or options.out
+
+
 def newest_save(options, slot):
     """The newest saved world of a slot in the run's profiles; None when there is none"""
-    saves = glob.glob(os.path.join(options.out, "Profiles", "**", f"{slot}.obsav"), recursive=True)
+    saves = glob.glob(os.path.join(run_folder(options), "Profiles", "**", f"{slot}.obsav"), recursive=True)
     return max(saves, key=os.path.getmtime) if saves else None
 
 
@@ -658,7 +664,7 @@ def run_once(options, name, fast, until_turn, load_at=None, load=True):
         or load_at is not None
         or getattr(options, "record_minds", False)
     )
-    game = Game(exe, game_arguments(options, record, log, until_turn, fast, driven), options.out)
+    game = Game(exe, game_arguments(options, record, log, until_turn, fast, driven), run_folder(options))
     actions = []
     try:
         if load_at is not None:
@@ -747,7 +753,7 @@ def command_match(options):
 
 def keep_exit_save(options, name):
     """A copy of the world that the run saved as it ended, beside its record; None when it saved none"""
-    saves = glob.glob(os.path.join(options.out, "Profiles", "**", "*.obsav"), recursive=True)
+    saves = glob.glob(os.path.join(run_folder(options), "Profiles", "**", "*.obsav"), recursive=True)
     if not saves:
         return None
     kept = os.path.join(options.out, f"{name}.obsav")
@@ -810,6 +816,22 @@ def repeat_extra(index, extra, commands, frame_rates, load_at):
     return list(extra)
 
 
+def own_run_folder(options, name):
+    """A folder for one run of a repeat, with no profile in it. A game of Creature Isle keeps the creature of the player
+    in the profile, and the next game with this profile brings that creature. So two runs that share a profile are not
+    the same."""
+    folder = os.path.join(options.out, f"{name}.run")
+    # The tool makes this folder, so it can remove what an older repeat left in it
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    os.makedirs(folder)
+    # The settings that a user put in the folder of the results are for each run
+    settings = os.path.join(options.out, "settings.json")
+    if os.path.isfile(settings):
+        shutil.copyfile(settings, os.path.join(folder, "settings.json"))
+    return folder
+
+
 def command_repeat(options):
     """The same run several times in the fast mode, with the same seed: their hashes, seeds and counts of draws must
     agree at every record. Each run is compared with the first, and every run that parts from it is reported with its
@@ -823,19 +845,22 @@ def command_repeat(options):
 
     commands = os.path.join(options.out, "repeat-1.commands.jsonl")
 
+    folders = [own_run_folder(options, f"repeat-{index}") for index in range(1, runs + 1)]
+
     def run_options(index):
+        own = {"run_folder": folders[index - 1]}
         extra = repeat_extra(index, options.extra, commands, bool(frames), options.load_at)
         if not frames:
-            return argparse.Namespace(**{**vars(options), "extra": extra})
+            return argparse.Namespace(**{**vars(options), **own, "extra": extra})
         # The hand gives no input in a frame-rate repeat: a hand that follows the pointer eases to it by the frames
         ms, draw = frames[(index - 1) % len(frames)]
         return argparse.Namespace(
-            **{**vars(options), "frame_ms": ms, "draw_every": draw, "still_hand": True, "extra": extra}
+            **{**vars(options), **own, "frame_ms": ms, "draw_every": draw, "still_hand": True, "extra": extra}
         )
 
     # With --load-at the first run stops at the same turn as the others but does not load
     first = run_once(run_options(1), "repeat-1", True, options.turns, options.load_at, False)
-    first_save = keep_exit_save(options, "repeat-1")
+    first_save = keep_exit_save(run_options(1), "repeat-1")
     _, records_first, _ = sim_report.load(first[0])
     results = []
     repeated_files = []
@@ -850,7 +875,7 @@ def command_repeat(options):
             result["draw_every"] = [run_options(1).draw_every, run_options(index).draw_every]
         result["exit_codes"] = [first[2], other[2]]
         # Information only: some saved fields follow the graphics card's handles, not the game (see the handover)
-        result["save_differs"] = compare_exit_saves(first_save, keep_exit_save(options, f"repeat-{index}"))
+        result["save_differs"] = compare_exit_saves(first_save, keep_exit_save(run_options(index), f"repeat-{index}"))
         # A load check: the rules of the original game by which this load parts the runs, if any
         if options.load_at is not None:
             result["partings"] = partings_of_run(options, f"repeat-{index}")
