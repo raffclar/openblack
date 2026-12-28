@@ -488,6 +488,10 @@ void WriteAction(Writer& out, const Action& action)
 	               },
 	               [](const ObserverOut& /*command*/) {},
 	               [&out](const HandLockRelease& command) { out.Entity(command.creature); },
+	               [&out](const CreatureActionSeen& command) {
+		               out.Entity(command.creature);
+		               out.Number(command.action);
+	               },
 	               [&out](const EditorEdit& command) {
 		               out.Byte(static_cast<uint8_t>(command.kind));
 		               out.Entity(command.object);
@@ -1230,6 +1234,12 @@ DecodeError ReadAction(Reader& in, Action& action)
 	case CommandTag::FishScare:
 		action = FishScare {.point = in.Vector()};
 		return DecodeError::None;
+	case CommandTag::CreatureActionSeen:
+	{
+		const auto creature = in.Entity();
+		action = CreatureActionSeen {.creature = creature, .action = in.Number<uint32_t>()};
+		return DecodeError::None;
+	}
 	case CommandTag::HandLockRelease:
 		action = HandLockRelease {.creature = in.Entity()};
 		return DecodeError::None;
@@ -1993,6 +2003,7 @@ CommandTag TagOf(const Action& action) noexcept
 	                      [](const DebugParticle& /*command*/) { return CommandTag::DebugParticle; },
 	                      [](const DebugTempleVillager& /*command*/) { return CommandTag::DebugTempleVillager; },
 	                      [](const DebugVillagerPath& /*command*/) { return CommandTag::DebugVillagerPath; },
+	                      [](const CreatureActionSeen& /*command*/) { return CommandTag::CreatureActionSeen; },
 	                  },
 	                  action);
 }
@@ -2097,6 +2108,7 @@ size_t SizeOf(const Action& action) noexcept
 		        return 1 + k_Entity + k_Entity + k_Vector + 4 + 4 + 1 + 1 + (k_Entity * command.villagers.size());
 	        },
 	        [](const DebugVillagerPath& /*command*/) { return 1 + k_Entity + k_Vector + 8 + 4; },
+	        [](const CreatureActionSeen& /*command*/) { return k_Entity + 4; },
 	    },
 	    action);
 	return 1 + fields;

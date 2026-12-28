@@ -208,6 +208,9 @@ void Age(std::vector<Context>& contexts, uint32_t turns);
 void MarkNewestDone(std::vector<Context>& contexts, bool lookedAt);
 /// The player's camera saw the newest action now
 void MarkNewestSeen(std::vector<Context>& contexts);
+/// The help told the player what the creature wants while it did the action. The newest context of the action counts as
+/// seen, and its time does not start again. An action that the creature forgot changes nothing.
+void MarkSeenAsTold(std::vector<Context>& contexts, uint32_t action);
 
 /// Deciding on a desire holds back the desires it opposes for a while
 void SuppressOpposed(creature_desires::Desires& desires, Desire desire, const Dependencies& dependencies, float turnsPerSecond);
