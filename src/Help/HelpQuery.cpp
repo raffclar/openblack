@@ -95,7 +95,7 @@ Answer help_query::AboutGround(const Ground& ground, const help_numbers::Numbers
 	{
 		return SayTexts {.texts = One(k_ShallowWaterText, numbers)};
 	}
-	if (ground.material.first != 0)
+	if (numbers.saysGroundMaterial && ground.material.first != 0)
 	{
 		return SayTexts {.texts = ground.material};
 	}
