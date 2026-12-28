@@ -56,6 +56,7 @@
 #include "ECS/Components/ResourcePile.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellIcon.h"
@@ -73,6 +74,7 @@
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/Vortex.h"
+#include "ECS/Components/WaterCannon.h"
 #include "ECS/Components/Weather.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
@@ -125,6 +127,7 @@
 #include "Magic/SpellSparing.h"
 #include "Physics/DamageMesh.h"
 #include "Physics/LivingRules.h"
+#include "Physics/WaterCannonRules.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptDeadLiving.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
@@ -398,9 +401,22 @@ const GObjectInfo* world_objects::HelpInfoOf(entt::entity object)
 	{
 		return nullptr;
 	}
-	if (Locator::entitiesRegistry::value().AllOf<Vortex>(object))
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto& info = Locator::infoConstants::value();
+	if (registry.AllOf<Vortex>(object))
 	{
-		return Row(Locator::infoConstants::value().mobileStatic, MobileStaticInfo::Vortex);
+		return Row(info.mobileStatic, MobileStaticInfo::Vortex);
+	}
+	// In Creature Isle, a dolphin that a script makes has the dolphin row of the mobile objects
+	if (registry.AllOf<ScriptDolphin>(object))
+	{
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		return info::MobileObjectRowIn(info, extras, animals::script_dolphin::k_InfoRow);
+	}
+	// In Creature Isle, a water cannon has the cannon row of the mobile statics. The barrel is a part of the cannon.
+	if (registry.AnyOf<WaterCannon, WaterCannonBarrel>(object))
+	{
+		return MobileStaticInfoRow(info, static_cast<MobileStaticInfo>(water_cannon::k_CannonRow));
 	}
 	return nullptr;
 }
