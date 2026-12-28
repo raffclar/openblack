@@ -118,6 +118,9 @@ public:
 		Add(std::move(row));
 	}
 
+	/// The sum of the values of the last row made has no meaning
+	void SumHasNoMeaning() { _page.rows.back().sumHasMeaning = false; }
+
 	/// The last row made fills a graph box, and is picked in the list
 	void Copy(Graph graph)
 	{
@@ -195,6 +198,7 @@ void PlayerPage(PageMaker& make, const BoxFigures& figures)
 	const auto others = static_cast<float>(figures.playersInGame - 1);
 	make.Players(
 	    "HELP_TEXT_PAUSE_STATS_111", [](P p) { return p.godsDefeated; }, others, ShowMost::OutOfMost, k_Ticked);
+	make.SumHasNoMeaning();
 	make.Players(
 	    "HELP_TEXT_PAUSE_STATS_112", [](P p) { return p.alignmentChange; }, 2, 1.0f, ShowMost::Number, Display::Number);
 	make.Players(
@@ -302,6 +306,7 @@ void TownPage(PageMaker& make)
 	    "HELP_TEXT_PAUSE_STATS_42", [](P p) { return p.converted; }, 0.0f, k_Highest, k_Ticked);
 	make.Players(
 	    "HELP_TEXT_PAUSE_STATS_43", [](P p) { return p.satisfaction; }, 2, 1.0f, ShowMost::Number, k_Ticked);
+	make.SumHasNoMeaning();
 	make.Copy(Graph::Left);
 	make.Players(
 	    "HELP_TEXT_PAUSE_STATS_44", [](P p) { return p.towns; }, 0.0f, k_Highest, k_Ticked);
@@ -478,9 +483,10 @@ std::string Format(const Row& row, float value)
 	return {text.data()};
 }
 
-std::optional<float> Total(const Row& row)
+std::optional<float> Total(const Row& row, const TotalRules& rules)
 {
-	if (row.show == ShowMost::Percent)
+	const bool leftOut = rules.leavesOutMeaninglessSums && !row.sumHasMeaning && row.values.size() > 1;
+	if (row.show == ShowMost::Percent || leftOut)
 	{
 		return std::nullopt;
 	}
