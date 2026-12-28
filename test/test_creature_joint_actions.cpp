@@ -144,8 +144,8 @@ TEST(CreatureJointActions, SittingWithAFriend)
 
 TEST(CreatureJointActions, SleepingWithAFriendYawnsHalfTheTime)
 {
-	const auto yawn = creature_mind::SleepWithFriend(TwoFriends(), {10.0f, 20.0f}, 40.0f, Always(0));
-	const auto noYawn = creature_mind::SleepWithFriend(TwoFriends(), {10.0f, 20.0f}, 40.0f, Always(1));
+	const auto yawn = creature_mind::SleepWithFriend(TwoFriends(), {10.0f, 20.0f}, 40.0f, false, Always(0));
+	const auto noYawn = creature_mind::SleepWithFriend(TwoFriends(), {10.0f, 20.0f}, 40.0f, false, Always(1));
 	ASSERT_EQ(yawn.size(), 10U);
 	ASSERT_EQ(noYawn.size(), 9U);
 	EXPECT_EQ(yawn[0].animation, animations::k_Tired);
@@ -158,6 +158,36 @@ TEST(CreatureJointActions, SleepingWithAFriendYawnsHalfTheTime)
 	EXPECT_FALSE(noYawn[7].untilRested);
 	EXPECT_EQ(noYawn[7].effect, creature_mind::Effect::None);
 	EXPECT_EQ(noYawn[8].animation, animations::k_Confused);
+}
+
+TEST(CreatureJointActions, InCreatureIsleTheTwoFriendsSleepUntilEachHasRested)
+{
+	EXPECT_FALSE(creature_friendship::FriendRuleOf(edition::Edition::Base).sleepUntilRested);
+	EXPECT_TRUE(creature_friendship::FriendRuleOf(edition::Edition::CreatureIsle).sleepUntilRested);
+	const auto friends = TwoFriends();
+	const auto agenda = creature_mind::SleepWithFriend(friends, {10.0f, 20.0f}, 40.0f, true, Always(1));
+	ASSERT_EQ(agenda.size(), 10U);
+	ExpectMeeting(agenda, 0, {20.0f, 30.0f}, {0.0f, 10.0f});
+	const auto& sleeps = Ordered(agenda[6]);
+	EXPECT_TRUE(sleeps.untilRested);
+	EXPECT_FALSE(sleeps.main);
+	EXPECT_EQ(sleeps.effect, creature_mind::Effect::Slept);
+	EXPECT_TRUE(agenda[7].untilRested);
+	EXPECT_TRUE(agenda[7].closedEyes);
+	EXPECT_TRUE(agenda[7].main);
+	// The creature that wakes first waits until its friend is up
+	EXPECT_EQ(agenda[8].kind, creature_mind::Step::Kind::WaitForFree);
+	EXPECT_EQ(agenda[8].object, friends.friendly);
+	EXPECT_EQ(agenda[9].animation, animations::k_Confused);
+}
+
+TEST(CreatureJointActions, OnlyTheTwoGamesWithAThingGiveTheFriendABeliefInIt)
+{
+	using creature_plan_actions::Build;
+	EXPECT_TRUE(creature_plan_actions::FriendUsesInstrument(Build::PlayDiceWithCreature));
+	EXPECT_TRUE(creature_plan_actions::FriendUsesInstrument(Build::PlayThrowingGameWithFriend));
+	EXPECT_FALSE(creature_plan_actions::FriendUsesInstrument(Build::GiveFriendToy));
+	EXPECT_FALSE(creature_plan_actions::FriendUsesInstrument(Build::SleepWithFriend));
 }
 
 TEST(CreatureJointActions, DrinkingWithAFriend)
@@ -613,7 +643,7 @@ TEST(CreatureJointActions, TheAskerTakesTheLookOfEachOrder)
 	EXPECT_EQ(LooksOfOrders(creature_mind::PooWithFriend(friends, Always(0))), (Looks {"going", "-", "-"}));
 	EXPECT_EQ(LooksOfOrders(creature_mind::SitWithFriend(friends, {10.0f, 20.0f}, 40.0f, Always(0))),
 	          (Looks {"going", "ahead", "-"}));
-	EXPECT_EQ(LooksOfOrders(creature_mind::SleepWithFriend(friends, {10.0f, 20.0f}, 40.0f, Always(1))),
+	EXPECT_EQ(LooksOfOrders(creature_mind::SleepWithFriend(friends, {10.0f, 20.0f}, 40.0f, false, Always(1))),
 	          (Looks {"going", "ahead+flutter", "-"}));
 	EXPECT_EQ(LooksOfOrders(creature_mind::DrinkWithFriend(friends, {10.0f, 20.0f}, {30.0f, 20.0f}, Always(0))),
 	          (Looks {"going", "going", "-", "-"}));

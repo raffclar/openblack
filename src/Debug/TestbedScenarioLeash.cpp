@@ -196,6 +196,40 @@ void testbed_scenarios::AddLeash(std::vector<Scenario>& all)
 	    .commands = {Leash(0, LeashType::Rope, 1.0f), Go(Kind::LeashOrderAt, 0, {60.0f, 40.0f}, 7.0f, false)},
 	});
 
+	// A field has its own order in Creature Isle, by the leash and by the casts of the water miracle that the creature saw
+	const auto field = [](std::string_view id, std::string_view name, LeashType leash, bool ripe, std::string_view text,
+	                      std::string_view expected) {
+		Scenario scenario {
+		    .id = id,
+		    .name = name,
+		    .facet = Facet::Leash,
+		    .description = text,
+		    .expected = expected,
+		    .framing = {.shot = Shot::Overview, .include = {{0.0f, 10.0f}, {40.0f, 40.0f}}, .distance = 0.6f},
+		    .creatures = {{.species = CreatureType::Tiger,
+		                   .offset = {0.0f, 10.0f},
+		                   .needs = {.energy = 0.5f, .exhaustion = 0.0f, .dehydration = 0.0f, .poo = 0.0f, .life = 1.0f}}},
+		    .objects = {{.type = FieldTypeInfo::Wheat, .offset = {40.0f, 40.0f}, .ripeCrop = ripe},
+		                {.type = AbodeInfo::CelticTownCentre, .offset = {-60.0f, 60.0f}}},
+		    .commands = {Leash(0, leash, 1.0f), OnObject(Kind::LeashOrderOn, 0, 0, 3.0f, false)},
+		};
+		return scenario;
+	};
+	all.push_back(field("leash.tap_field_eats", "Leash order on a field: eat (Creature Isle)", LeashType::Rope, true,
+	                    "A tiger on the learning leash is told to act on a ripe field. Start it with --edition creature-isle.",
+	                    "In Creature Isle, the tiger does not nod. It walks to the field and eats from it. In the base game, "
+	                    "it nods, and its desires choose what it does."));
+	auto waters = field("leash.tap_field_waters", "Leash order on a field: water (Creature Isle)", LeashType::Good, false,
+	                    "A tiger on the compassion leash knows the water miracle and is told to act on a field that is not "
+	                    "ripe. Start it with --edition creature-isle.",
+	                    "In Creature Isle, the tiger does not nod. It goes to the field and casts the water miracle at it. In "
+	                    "the base game, it nods, and its desires choose what it does.");
+	waters.commands.insert(waters.commands.begin(), {.kind = Kind::SetMiracleSightings,
+	                                                 .delaySeconds = 0.5f,
+	                                                 .value = static_cast<size_t>(MagicType::Water),
+	                                                 .amount = 100.0f});
+	all.push_back(std::move(waters));
+
 	all.push_back({
 	    .id = "leash.refused_order_leads",
 	    .name = "A refused order with the leash still leads the creature",

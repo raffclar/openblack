@@ -127,7 +127,9 @@ constexpr float k_SitTogetherExtraSeconds = 5.0f;
 /// 7. It tells the friend to sleep for seventeen seconds.
 /// 8. It sleeps for seventeen seconds. This is the main step. This sleep does not rest it.
 /// 9. It plays the confused action with sleepy eyes and a grimace.
-[[nodiscard]] std::vector<Step> SleepWithFriend(const Friends& friends, glm::vec2 middle, float radius, const Random& random);
+/// Until rested, each of the two sleeps as a creature that sleeps alone, and the creature then waits until its friend is up.
+[[nodiscard]] std::vector<Step> SleepWithFriend(const Friends& friends, glm::vec2 middle, float radius, bool untilRested,
+                                                const Random& random);
 constexpr float k_SleepTogetherSeconds = 17.0f;
 
 /// Drinking with a friend at the coast nearest the creature, facing the sea nearest that coast. The friend's place is

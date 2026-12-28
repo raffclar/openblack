@@ -476,6 +476,8 @@ bool CreatureMindSystem::ForcePlan(entt::entity creature, const ForcedPlan& plan
 			if (agenda.has_value())
 			{
 				BelieveInTempleToEnter(creature, *executor, situation);
+				FriendBelievesInToy(*executor, situation,
+				                    plan.object.has_value() ? std::optional(entt::to_integral(*plan.object)) : std::nullopt);
 			}
 			else if (executor->build == creature_plan_actions::Build::Drink && mind->desires.has_value())
 			{

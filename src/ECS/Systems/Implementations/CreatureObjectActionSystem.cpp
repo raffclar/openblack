@@ -1149,7 +1149,7 @@ bool CreatureObjectActionSystem::Start(entt::entity creature, CreatureObjectActi
 			// As the eat animation starts, the body takes in the food of what the hand holds
 			if (action.kind == Kind::Eat && held != nullptr)
 			{
-				action.mealEnergy = TakeInFood(creature, FoodValueOf(held->object));
+				action.mealEnergy = TakeInFood(creature, MealValueOf(held->object));
 				// The scripts can read how many times the creature started to eat
 				registry.Get<Creature>(creature).timesEaten += 1.0f;
 			}
@@ -1596,7 +1596,7 @@ void CreatureObjectActionSystem::ActionTurn(entt::entity creature)
 			// The creature swallows what it ate as the eat animation ends
 			if (action.kind == Kind::Eat)
 			{
-				Swallow(entity, action, action.eaten.has_value() ? FoodValueOf(*action.eaten) : std::nullopt);
+				SwallowEaten(entity, action);
 			}
 			action.status = Status::Done;
 		}
@@ -1804,7 +1804,7 @@ void CreatureObjectActionSystem::AfterPoseTurn(entt::entity creature)
 					action.eaten = *action.swallowed;
 					action.mealEnergy = Locator::creaturePhysiologySystem::has_value()
 					                        ? Locator::creaturePhysiologySystem::value().MealEnergy(
-					                              creature, FoodValueOf(*action.swallowed).value_or(0.0f))
+					                              creature, MealValueOf(*action.swallowed).value_or(0.0f))
 					                        : 0.0f;
 				}
 				break;

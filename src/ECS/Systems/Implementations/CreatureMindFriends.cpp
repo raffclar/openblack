@@ -656,6 +656,7 @@ void CreatureMindSystem::SituateFriend(entt::entity creature, const creature_pla
 		                              creature_mind::SitTogetherRadius(situation.height, situation.friendly->height), false);
 		break;
 	case Build::SleepWithFriend:
+		situation.friendsSleepUntilRested = _friends.sleepUntilRested;
 		// A clear place about the creature itself
 		situation.clearArea =
 		    mind_detail::ClearAreaFor(registry, creature, selfPoint,

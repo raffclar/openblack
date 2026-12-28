@@ -1462,6 +1462,7 @@ CreatureMindSystem::PlanAgenda(entt::entity creature, uint32_t action, std::opti
 		return std::nullopt;
 	}
 	BelieveInTempleToEnter(creature, *executor, situated);
+	FriendBelievesInToy(*executor, situated, object);
 	// Planting by a tree, it remembers that tree, and won't take it to plant elsewhere for a while
 	auto& registry = Locator::entitiesRegistry::value();
 	if (executor->build == creature_plan_actions::Build::PlantTree && object.has_value() &&
