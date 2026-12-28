@@ -475,6 +475,14 @@ TEST(GameMenu, EachEditionHasTheNamesOfItsInterfaceTexts)
 	// The base game shows the same text on the Quit button and on the Quit arrow of the Options page
 	EXPECT_EQ(k_BaseNames.quitButton, k_BaseNames.optionsQuit);
 	EXPECT_NE(k_IsleNames.quitButton, k_IsleNames.optionsQuit);
+	// Creature Isle has no tab for the winning conditions, and it does not read their script
+	EXPECT_FALSE(k_BaseNames.endBoxConditionsTab.empty());
+	EXPECT_TRUE(k_IsleNames.endBoxConditionsTab.empty());
+	const auto baseScripts = ScriptsOf(openblack::edition::Edition::Base);
+	const auto isleScripts = ScriptsOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_EQ(std::ranges::count(baseScripts, "InfoScriptMultiplayer2.txt"), 1);
+	EXPECT_EQ(std::ranges::count(isleScripts, "InfoScriptMultiplayer2.txt"), 0);
+	EXPECT_EQ(baseScripts.front(), isleScripts.front());
 	// A text database that the load did not change gives the base names
 	const TextDatabase texts;
 	EXPECT_EQ(texts.GetInterfaceNames(), k_BaseNames);

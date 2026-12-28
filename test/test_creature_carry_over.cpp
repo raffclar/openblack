@@ -647,6 +647,22 @@ TEST(CreatureCarryOver, InCreatureIsleTheTykeIsKeptUnderTheProfilesNameAfterAT)
 	EXPECT_EQ(KeptFilesIn("minds", "C4a4f6e63.erc").tyke, std::filesystem::path("minds") / "TC4a4f6e63.erc");
 }
 
+TEST(CreatureCarryOver, OnlyCreatureIsleTakesATykeIntoASkirmish)
+{
+	EXPECT_FALSE(SkirmishTakesTyke(edition::Edition::Base));
+	EXPECT_TRUE(SkirmishTakesTyke(edition::Edition::CreatureIsle));
+}
+
+TEST(CreatureCarryOver, TheTykeArrivesOnTheFarSideOfItsMasterFromTheTemple)
+{
+	// The temple is 20 metres west and 30 metres north of the master, and the tyke is as far on the other side. It stands
+	// in the middle of the cell of 10 metres.
+	const auto coords = TykeArrivalCoords({2005.0f, 2355.0f}, {1985.0f, 2325.0f});
+	EXPECT_FLOAT_EQ(map_coords::ToMetres(coords.x), 2025.0f);
+	EXPECT_FLOAT_EQ(map_coords::ToMetres(coords.z), 2385.0f);
+	EXPECT_EQ(TykeArrivalCoords({2005.0f, 2355.0f}, {1988.0f, 2322.0f}), coords);
+}
+
 TEST(CreatureCarryOver, ThePhysiqueIsTheBodyAsItIsWithTheAlignmentItIsSavedWith)
 {
 	const auto body = GrownBody();
@@ -700,6 +716,40 @@ TEST_F(CreatureCarryOverSystem, ACreatureKeptByAnEarlierGameIsReadFromItsFile)
 	    carryOver.LoadPlayersCreature({100.0f, 100.0f}, ecs::systems::KeptCreatureSource::GameOrProfileFile).has_value());
 	ASSERT_NE(carryOver.Kept(), nullptr);
 	EXPECT_EQ(carryOver.Kept()->name, u"Rex");
+}
+
+TEST_F(CreatureCarryOverSystem, InCreatureIsleTheTykeOfTheProfileIsReadFromItsFile)
+{
+	const TestFolder folder("carry_over_tyke");
+	const ecs::systems::CreatureCarryOverSystem isle(folder.Path(), ProfileFile, {}, true);
+	EXPECT_FALSE(isle.HasTykeFile());
+	EXPECT_EQ(isle.ReadTyke(), nullptr);
+
+	creaturemind::MindFileData file;
+	file.name = u"Junior";
+	ASSERT_EQ(creaturemind::WriteFile(KeptFilesIn(folder.Path(), k_ProfileFile).tyke, file), creaturemind::MindResult::Success);
+	EXPECT_TRUE(isle.HasTykeFile());
+	const auto tyke = isle.ReadTyke();
+	ASSERT_NE(tyke, nullptr);
+	EXPECT_EQ(tyke->name, u"Junior");
+	// The tyke does not take the place of the creature kept
+	EXPECT_EQ(isle.Kept(), nullptr);
+
+	// The base game does not look at the file
+	const ecs::systems::CreatureCarryOverSystem base(folder.Path(), ProfileFile);
+	EXPECT_FALSE(base.HasTykeFile());
+	EXPECT_EQ(base.ReadTyke(), nullptr);
+}
+
+TEST_F(CreatureCarryOverSystem, TheAnswerAboutTheTykeIsGivenOneTime)
+{
+	EXPECT_FALSE(_carryOver.TakeTykeAsked());
+	_carryOver.AskForTyke(true);
+	EXPECT_TRUE(_carryOver.TakeTykeAsked());
+	EXPECT_FALSE(_carryOver.TakeTykeAsked());
+	_carryOver.AskForTyke(true);
+	_carryOver.AskForTyke(false);
+	EXPECT_FALSE(_carryOver.TakeTykeAsked());
 }
 
 // An old build lost the leashes of the player's creature at a swap of minds. The read of such a file gives back the

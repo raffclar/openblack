@@ -1804,7 +1804,11 @@ void Game::BlendHeldSeed(const Camera& camera, const std::chrono::duration<float
 		     .size = handSize,
 		     .cameraPosition = camera.GetOrigin(),
 		     .gesturing = Locator::gestureSystem::has_value() && Locator::gestureSystem::value().IsGesturing(),
-		     .selecting = Locator::gestureSystem::has_value() && Locator::gestureSystem::value().IsSelecting()});
+		     .selecting = Locator::gestureSystem::has_value() && Locator::gestureSystem::value().IsSelecting(),
+		     .selectionShows = !Locator::gestureSystem::has_value() ||
+		                       Locator::gestureSystem::value().ShowsSelectionSparks(
+		                           ScriptHoldsCamera(),
+		                           Locator::handDemoSystem::has_value() && Locator::handDemoSystem::value().IsReplaying())});
 	}
 	// The temples' leashes, the picked one round the wrist of the hand as it is drawn, after the blend of its pose
 	Locator::leashSystem::value().ShowPosts(IsHandDrawn());

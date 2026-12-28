@@ -41,7 +41,7 @@ TextDatabase Texts()
 	    {u"HELP_TEXT_DIALOG_LOBBYSTARTGAME", u"AW"}, {u"HELP_TEXT_DIALOG_CONTINUEGAME", u"AAA"},
 	    {u"HELP_TEXT_DIALOG_ADDITION_169", u"BBB"},  {u"HELP_TEXT_DIALOG_ADDITION_170", u"WWW"},
 	    {u"HELP_TEXT_DIALOG_JOINGONLINE", u"AWA"},   {u"HELP_TEXT_DIALOG_OPTIONS", u"BAB"},
-	    {u"HELP_TEXT_DIALOG_QUIT", u"BWB"},
+	    {u"HELP_TEXT_DIALOG_QUIT", u"BWB"},          {u"HELP_TEXT_PATCH_11", u"WAB"},
 	};
 	std::u16string script;
 	for (const auto& [name, text] : texts)
@@ -66,9 +66,9 @@ struct BoxFixture
 	GameFont font = LoadFont();
 	SkirmishBox box {texts, font};
 
-	void Show(std::vector<std::u16string> lands)
+	void Show(std::vector<std::u16string> lands, bool tykeKept = false)
 	{
-		box.Show(std::move(lands));
+		box.Show(std::move(lands), tykeKept);
 		// The box is now fully in view
 		box.Update(1.0f);
 	}
@@ -250,6 +250,43 @@ TEST(SkirmishBox, TheBoxHasNoCheckBoxForAlignments)
 	EXPECT_FALSE(f.Find(u"God 4: random alignment").has_value());
 	// The list ends where it ended before the check boxes
 	EXPECT_EQ(SkirmishBox::k_List.max.y, 490);
+}
+
+TEST(SkirmishBox, UseApprenticeShowsOnlyWhileTheProfileKeepsATyke)
+{
+	BoxFixture f;
+	f.Show({u"AA"});
+	EXPECT_FALSE(f.Find(u"WAB").has_value());
+	// With no tyke, a start brings none
+	f.Click(*f.Find(u"AA"));
+	f.Click(k_Start);
+	EXPECT_FALSE(f.box.TakeAnswer().bringsTyke);
+
+	// The box is checked from the start
+	f.Show({u"AA"}, true);
+	EXPECT_TRUE(f.Find(u"WAB").has_value());
+	f.Click(k_Start);
+	const auto answer = f.box.TakeAnswer();
+	EXPECT_EQ(answer.choice, SkirmishBox::Choice::Start);
+	EXPECT_TRUE(answer.bringsTyke);
+}
+
+TEST(SkirmishBox, UseApprenticeStaysAsThePlayerLeftIt)
+{
+	BoxFixture f;
+	f.Show({u"AA"}, true);
+	f.Click(*f.Find(u"AA"));
+	f.Click(SkirmishBox::k_TykePosition + (SkirmishBox::k_ArrowSize / 2));
+	f.Click(k_Start);
+	EXPECT_FALSE(f.box.TakeAnswer().bringsTyke);
+	f.Show({u"AA"}, true);
+	f.Click(k_Start);
+	EXPECT_FALSE(f.box.TakeAnswer().bringsTyke);
+	// A second click checks it again
+	f.Show({u"AA"}, true);
+	f.Click(SkirmishBox::k_TykePosition + (SkirmishBox::k_ArrowSize / 2));
+	f.Click(k_Start);
+	EXPECT_TRUE(f.box.TakeAnswer().bringsTyke);
 }
 
 TEST(SkirmishBox, InASkirmishTheMenuHasLeaveSkirmishGameAndNoJoinOnlineGame)

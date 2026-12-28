@@ -285,6 +285,7 @@ std::optional<creature_cave::Snapshot> CreatureCaveSystem::SnapshotOf(entt::enti
 	}
 	creature_cave::Snapshot snapshot;
 	snapshot.firstScrollSkill = _scrollRules.firstSkill;
+	snapshot.scrollTellsOpinionsOfCreatures = _scrollRules.opinionsOfCreatures;
 	snapshot.name = body->name;
 	snapshot.strength = body->strength;
 	snapshot.fatness = body->fatness;

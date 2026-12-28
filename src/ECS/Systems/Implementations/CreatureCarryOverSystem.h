@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Creature/CreatureCarryOver.h"
@@ -45,9 +46,10 @@ public:
 	/// game sends the file to the account's files on the lobby from here.
 	using MindWritten = std::function<void(std::string fileName, std::shared_ptr<const creaturemind::MindFileData> mind)>;
 
-	/// The creature kept is written to and read from the profile's file in the folder, when there are both
+	/// The creature kept is written to and read from the profile's file in the folder, when there are both. A skirmish
+	/// takes the tyke of the profile only when the last argument is true.
 	explicit CreatureCarryOverSystem(std::optional<std::filesystem::path> folder = std::nullopt, ProfileFile profileFile = {},
-	                                 MindWritten mindWritten = {});
+	                                 MindWritten mindWritten = {}, bool skirmishTakesTyke = false);
 	/// Writes every file that waits, then stops the thread of the writer
 	~CreatureCarryOverSystem() override;
 	CreatureCarryOverSystem(const CreatureCarryOverSystem&) = delete;
@@ -63,6 +65,10 @@ public:
 	[[nodiscard]] std::shared_ptr<const creaturemind::MindFileData> KeptOrRead() override;
 	[[nodiscard]] std::optional<std::filesystem::path> ProfilePhysique() const override;
 	[[nodiscard]] std::optional<std::filesystem::path> ProfileMind() const override;
+	[[nodiscard]] bool HasTykeFile() const override;
+	[[nodiscard]] std::shared_ptr<const creaturemind::MindFileData> ReadTyke() const override;
+	void AskForTyke(bool asked) override { _tykeAsked = asked; }
+	[[nodiscard]] bool TakeTykeAsked() override { return std::exchange(_tykeAsked, false); }
 	std::optional<entt::entity> LoadPlayersCreature(glm::vec2 place, KeptCreatureSource source) override;
 	void ProcessTurn() override;
 	void CreatureTurn(entt::entity creature) override;
@@ -80,6 +86,8 @@ private:
 	/// In Creature Isle, writes the mind of a tyke of the player's creature to the tyke file of the player
 	void WriteTyke(entt::entity tyke) const;
 	void ReadIfNoneKept();
+	/// In Creature Isle, the tyke file of the profile picked now, when it is on the disk
+	[[nodiscard]] std::optional<std::filesystem::path> TykeFile() const;
 	/// The player's creatures that have lived another 600 turns are written to the player's files
 	void SaveAsTheyLive();
 	/// The player's creature is written to its files each time it has lived 600 more turns
@@ -94,6 +102,9 @@ private:
 	std::optional<std::filesystem::path> _folder;
 	ProfileFile _profileFile;
 	MindWritten _mindWritten;
+	bool _skirmishTakesTyke {false};
+	/// The player asked in the skirmish box for the tyke
+	bool _tykeAsked {false};
 	/// The profile's file the game being played keeps its creature in, taken when it started; none before the first game
 	std::optional<std::string> _gameFile;
 	std::shared_ptr<const creaturemind::MindFileData> _kept;

@@ -20,6 +20,8 @@
 
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureCarryOverSystemInterface.h"
+#include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/SimulationSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -52,6 +54,19 @@ std::vector<gui::skirmish_box::Land> Game::ReadSkirmishLands()
 	return gui::skirmish_box::ListLands(fileNames);
 }
 
+bool Game::SkirmishTykeKept()
+{
+	return Locator::creatureCarryOverSystem::has_value() && Locator::creatureCarryOverSystem::value().HasTykeFile();
+}
+
+void Game::AskForSkirmishTyke(const gui::SkirmishBox::Answer& answer)
+{
+	if (Locator::creatureCarryOverSystem::has_value())
+	{
+		Locator::creatureCarryOverSystem::value().AskForTyke(answer.bringsTyke);
+	}
+}
+
 bool Game::OpenSkirmishBoxOverGame()
 {
 	if (!Locator::gameInterface::has_value())
@@ -68,9 +83,14 @@ bool Game::OpenSkirmishBoxOverGame()
 		                    : land.stem);
 	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The skirmish box shows {} lands", names.size());
+	// The advisors of the game that ended say no more, and their words do not show over the box
+	if (Locator::helpTextSystem::has_value())
+	{
+		Locator::helpTextSystem::value().Reset();
+	}
 	// The game that ended stays under the box and does not move on
 	Locator::time::value().SetPlayerPause(true);
-	Locator::gameInterface::value().ShowSkirmishBoxOverGame(std::move(names));
+	Locator::gameInterface::value().ShowSkirmishBoxOverGame(std::move(names), SkirmishTykeKept());
 	return true;
 }
 
@@ -118,6 +138,7 @@ void Game::FollowSkirmishBox()
 		Locator::computerPlayerSystem::value().SetStartAlignments({});
 	}
 	Locator::time::value().SetPlayerPause(false);
+	AskForSkirmishTyke(answer);
 	if (!LoadFromLandMenu(path))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The skirmish land {} did not load", path.generic_string());

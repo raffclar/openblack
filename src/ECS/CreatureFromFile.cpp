@@ -19,6 +19,7 @@
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "Creature/CreatureCarryOver.h"
 #include "Creature/CreatureDevelopment.h"
 #include "Creature/CreatureMindFileBody.h"
 #include "Creature/LeashRules.h"
@@ -26,9 +27,13 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/Player.h"
+#include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/CreatureBodyFile.h"
 #include "ECS/CreatureHome.h"
+#include "ECS/CreatureListOrder.h"
 #include "ECS/CreatureMindLimitsRule.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
@@ -270,6 +275,67 @@ Result BringKept(PlayerNames owner, std::shared_ptr<const creaturemind::MindFile
 	// The profile keeps the creature in its files, which the game read when it kept none in memory
 	const bool kept = mind != nullptr;
 	return BringMind(owner, std::move(mind), kept, kept, "the creature that the profile keeps");
+}
+
+Result BringTyke(PlayerNames owner, entt::entity master, std::shared_ptr<const creaturemind::MindFileData> mind)
+{
+	Result result;
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto home = creature_home::CitadelCreatureHomeOf(registry, owner);
+	const auto temple = own_temple::Of(registry, owner);
+	const auto* templePlace = temple != entt::null ? registry.TryGet<const components::Transform>(temple) : nullptr;
+	const bool kept = mind != nullptr;
+	const auto species =
+	    kept ? script::property_rules::CreatureTypeFromScript(mind->speciesRow, CreatureSpeciesCount()) : std::nullopt;
+	std::optional<map_coords::MapCoords> coords;
+	if (home.has_value() && templePlace != nullptr)
+	{
+		// The creature home counts as the middle of its cell
+		const auto cell = map_coords::CellCentre(map_coords::CellOf(home->x), map_coords::CellOf(home->z));
+		coords = creature_carry_over::TykeArrivalCoords({map_coords::ToMetres(cell.x), map_coords::ToMetres(cell.z)},
+		                                                {templePlace->position.x, templePlace->position.z});
+	}
+	result.refusal = creature_file_load::WhyNotBrought(
+	    {.citadel = coords.has_value(),
+	     .file = kept,
+	     .readable = kept,
+	     .onMap = coords.has_value() && map_coords::InBounds(*coords) && Locator::terrainSystem::has_value(),
+	     .species = species,
+	     .hasCreature = false});
+	if (result.refusal != creature_file_load::Refusal::None)
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The god {} brings no tyke: reason {}", static_cast<int>(owner),
+		                   static_cast<int>(result.refusal));
+		return result;
+	}
+
+	const auto position = map_coords::ToWorld(Locator::terrainSystem::value(), *coords);
+	const auto tyke = archetypes::CreatureArchetype::Create(
+	    position, PlayerNames::NEUTRAL, *species, 0, creature_file_load::k_StartYaw,
+	    archetypes::CreatureArchetype::StartScale(*species), archetypes::CreatureArchetype::StartBody(*species));
+	if (Locator::creatureMindSystem::has_value())
+	{
+		Locator::creatureMindSystem::value().TakeUpMindFile(tyke, mind);
+	}
+	if (const auto body = creature_mind_body::FromMindFile(*mind); body.has_value())
+	{
+		creature_body_file::Apply(registry, tyke, *body);
+	}
+
+	// Only the link starts now. The file gives whether the tyke follows its master, and how far it goes from its home.
+	uint32_t order = 0;
+	registry.Each<const components::TykeMaster>(
+	    [&order](const components::TykeMaster& link) { order = std::max(order, link.order + 1); });
+	const auto* record = registry.TryGet<const components::TykeLinkRecord>(tyke);
+	const bool follow = record != nullptr && record->follow;
+	registry.AssignOrReplace<components::TykeMaster>(
+	    tyke, components::TykeMaster {.master = master, .follow = follow, .order = order});
+	registry.AssignOrReplace<components::Tyke>(tyke);
+	registry.AssignOrReplace<components::TykeLinkRecord>(tyke, creature_list::PlaceInMadeOrder(registry, master), follow);
+	result.creature = tyke;
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The god {} brings tyke {} of creature {} at {:.1f}, {:.1f}",
+	                   static_cast<int>(owner), entt::to_integral(tyke), entt::to_integral(master), position.x, position.z);
+	return result;
 }
 
 std::optional<entt::entity> MakePlain(int32_t row, int32_t playerNumber, glm::vec2 place)

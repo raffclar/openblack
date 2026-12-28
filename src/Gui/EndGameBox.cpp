@@ -25,11 +25,6 @@ namespace
 constexpr float k_FadeInSeconds = 0.5f;
 constexpr float k_FadeOutSeconds = 0.2f;
 
-// The tabs: Game Over, Multiplayer, Statistics and four empty tabs, labelled in small text
-constexpr size_t k_TabCount = 7;
-constexpr size_t k_MultiplayerTab = 1;
-constexpr size_t k_StatisticsTab = 2;
-
 // The title's text size
 constexpr int k_TitleTextSize = 49;
 
@@ -41,13 +36,27 @@ constexpr glm::ivec2 k_RightArrow {740, 530};
 
 EndGameBox::EndGameBox(const TextDatabase& texts, const GameFont& font)
 {
-	std::vector<Dialog::Tab> tabs {
-	    {.label = std::u16string(texts.Get("HELP_TEXT_GAME_OVER")), .onSelect = {}},
-	    {.label = std::u16string(texts.Get("HELP_TEXT_MULTIPLAYER_MAIN_TAB")),
-	     .onSelect = [this] { OpenTab(k_MultiplayerTab); }},
-	    {.label = std::u16string(texts.Get("HELP_TEXT_PAUSE_STATS_151")), .onSelect = [this] { OpenTab(k_StatisticsTab); }},
-	};
-	tabs.resize(k_TabCount);
+	// The tabs with a label, then the empty tabs, all in small text
+	const auto conditionsTab = texts.GetInterfaceNames().endBoxConditionsTab;
+	_hasConditionsTab = !conditionsTab.empty();
+	std::vector<Dialog::Tab> tabs;
+	for (const auto tab : end_game_box::TabsOf(_hasConditionsTab))
+	{
+		switch (tab)
+		{
+		case end_game_box::Tab::GameOver:
+			tabs.push_back({.label = std::u16string(texts.Get("HELP_TEXT_GAME_OVER")), .onSelect = {}});
+			break;
+		case end_game_box::Tab::Conditions:
+			tabs.push_back({.label = std::u16string(texts.Get(conditionsTab)), .onSelect = [this, tab] { OpenTab(tab); }});
+			break;
+		case end_game_box::Tab::Statistics:
+			tabs.push_back(
+			    {.label = std::u16string(texts.Get("HELP_TEXT_PAUSE_STATS_151")), .onSelect = [this, tab] { OpenTab(tab); }});
+			break;
+		}
+	}
+	tabs.resize(tabs.size() + end_game_box::k_EmptyTabs);
 	for (auto& tab : tabs)
 	{
 		tab.textSize = DialogPainter::SmallTextSize();
@@ -140,33 +149,45 @@ void EndGameBox::OpenStatistics()
 {
 	auto [figures, local] =
 	    _statisticsSource ? _statisticsSource() : std::pair<statistics::BoxFigures, PlayerNames> {{}, PlayerNames::PLAYER_ONE};
-	_dialog->SelectTab(k_StatisticsTab);
+	SelectTab(end_game_box::Tab::Statistics);
 	_statistics->Open(std::move(figures), local, true);
 	_showsStatistics = true;
 }
 
-bool EndGameBox::OpenTab(size_t tab)
+void EndGameBox::SelectTab(end_game_box::Tab tab)
 {
-	if (!_open)
+	if (const auto place = end_game_box::PlaceOf(tab, _hasConditionsTab); place.has_value())
+	{
+		_dialog->SelectTab(*place);
+	}
+}
+
+bool EndGameBox::OpenTab(size_t place)
+{
+	const auto tabs = end_game_box::TabsOf(_hasConditionsTab);
+	return place < tabs.size() && OpenTab(tabs[place]);
+}
+
+bool EndGameBox::OpenTab(end_game_box::Tab tab)
+{
+	if (!_open || tab == end_game_box::Tab::GameOver)
 	{
 		return false;
 	}
 	// A tab closes all the boxes of the game first. Then the end box shows again with the box of the tab over it.
-	if ((tab == k_MultiplayerTab || tab == k_StatisticsTab) && _onAllBoxesClosed)
+	if (_onAllBoxesClosed)
 	{
 		_onAllBoxesClosed();
 	}
-	switch (tab)
+	if (tab == end_game_box::Tab::Conditions)
 	{
-	case k_MultiplayerTab:
 		OpenConditions();
-		return true;
-	case k_StatisticsTab:
-		OpenStatistics();
-		return true;
-	default:
-		return false;
 	}
+	else
+	{
+		OpenStatistics();
+	}
+	return true;
 }
 
 bool EndGameBox::ScrollGodWindow(int notches)
@@ -184,7 +205,7 @@ bool EndGameBox::ScrollGodWindow(int notches)
 void EndGameBox::OpenConditions()
 {
 	auto figures = _conditionsSource ? _conditionsSource() : conditions_box::Figures {};
-	_dialog->SelectTab(k_MultiplayerTab);
+	SelectTab(end_game_box::Tab::Conditions);
 	_conditions->Open(std::move(figures), true);
 	_showsConditions = true;
 }

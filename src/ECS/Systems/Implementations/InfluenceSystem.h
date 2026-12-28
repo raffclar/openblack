@@ -51,6 +51,7 @@ public:
 	void BordersChanged() override { _bordersDirty = true; }
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
 	void ShowHandInfluence(std::chrono::duration<float, std::milli> gameTime) override;
+	void StopHandHum() override;
 
 	using InfluenceSystemInterface::PlayerInfluence;
 	[[nodiscard]] float PlayerInfluence(PlayerNames player, const map_coords::MapCoords& position) const override;

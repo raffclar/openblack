@@ -447,3 +447,15 @@ TEST(GestureHints, ThePicturesFadeWithTheRowAndTheRingsAreFainter)
 	EXPECT_EQ(SeedRingAlpha(255), 119);
 	EXPECT_EQ(SeedRingAlpha(0), 0);
 }
+
+TEST(GestureHints, InCreatureIsleTheCinemaBarsOfAScriptHideTheSparksOfASelection)
+{
+	const auto base = EditionRulesOf(openblack::edition::Edition::Base);
+	const auto isle = EditionRulesOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_FALSE(base.scriptBarsHideGestures);
+	EXPECT_TRUE(ShowsSelectionSparks(base, true, false));
+	EXPECT_TRUE(ShowsSelectionSparks(isle, false, false));
+	EXPECT_FALSE(ShowsSelectionSparks(isle, true, false));
+	// A demonstration of the hand shows them
+	EXPECT_TRUE(ShowsSelectionSparks(isle, true, true));
+}

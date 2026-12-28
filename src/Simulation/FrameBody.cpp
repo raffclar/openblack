@@ -15,6 +15,7 @@
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Common/FramePace.h"
+#include "Common/VirtualInfluence.h"
 #include "ECS/MobileObjectClassRules.h"
 #include "ECS/OtherPlayerSparkles.h"
 #include "ECS/Systems/AdvisorVoiceSystemInterface.h"
@@ -39,6 +40,7 @@
 #include "ECS/Systems/DojoPlinthSystemInterface.h"
 #include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
 #include "ECS/Systems/FireflySystemInterface.h"
@@ -356,6 +358,12 @@ void PlayFrameEffects(FrameViewInterface& view)
 	{
 		Locator::influenceSystem::value().ShowHandInfluence(gameTime);
 	}
+	if (const auto& director = Locator::cinematicDirectorSystem::value(); virtual_influence::ScriptBarsStopHum(
+	        Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base,
+	        director.IsWideScreenOn() && director.GetWideScreenOwner() != 0))
+	{
+		Locator::influenceSystem::value().StopHandHum();
+	}
 	// The lights show their flames where the computer draws the world. The turns remove the lights of the lanterns that
 	// went.
 	if (Locator::villageLightSystem::has_value())
@@ -449,7 +457,9 @@ void PlayFrameEffects(FrameViewInterface& view)
 	if (Locator::gestureSystem::has_value() && !(Locator::temple::has_value() && Locator::temple::value().Active()))
 	{
 		const auto seconds = gesture_hints::FrameSeconds(clock.GetFrameGameTime().count());
-		Locator::gestureSystem::value().StepHints(seconds, view.DialogueWordsDrawn());
+		const auto& director = Locator::cinematicDirectorSystem::value();
+		Locator::gestureSystem::value().StepHints(seconds, view.DialogueWordsDrawn(),
+		                                          director.IsWideScreenOn() && director.GetWideScreenOwner() != 0);
 	}
 	// The tip bubble's time to show runs down by the game's time while it is up
 	Locator::tipBubbleSystem::value().UpdateFrame(static_cast<float>(clock.GetFrameGameTime().count()));

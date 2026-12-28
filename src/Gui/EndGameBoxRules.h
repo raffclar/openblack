@@ -133,4 +133,21 @@ struct Titles
 /// from 1
 [[nodiscard]] std::u16string GodName(PlayerNames god, std::optional<std::u16string_view> humanName);
 
+/// What a tab of the end box opens
+enum class Tab : uint8_t
+{
+	/// The end box itself
+	GameOver,
+	/// The box of the winning conditions
+	Conditions,
+	/// The box of the statistics
+	Statistics,
+};
+/// Four tabs with no label come after the tabs that open a box
+constexpr size_t k_EmptyTabs = 4;
+/// The tabs with a label, from the left. Creature Isle has no tab for the winning conditions.
+[[nodiscard]] std::span<const Tab> TabsOf(bool conditionsTab) noexcept;
+/// The place of a tab from the left, if the box has the tab
+[[nodiscard]] std::optional<size_t> PlaceOf(Tab tab, bool conditionsTab) noexcept;
+
 } // namespace openblack::end_game_box

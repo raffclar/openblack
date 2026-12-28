@@ -140,7 +140,10 @@ std::optional<gesture::TrailSymbol> GestureSystem::TrailSymbolOf(GestureType ges
 	return std::nullopt;
 }
 
-GestureSystem::GestureSystem() = default;
+GestureSystem::GestureSystem(gesture_hints::EditionRules rules)
+    : _rules(rules)
+{
+}
 
 std::optional<gesture::TrailSymbol> GestureSystem::GetSymbol(GestureType gesture) const
 {
@@ -1079,6 +1082,10 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 
 void GestureSystem::RefreshHints()
 {
+	if (_hintsHidden)
+	{
+		return;
+	}
 	const auto* info = Locator::infoConstants::has_value() ? &Locator::infoConstants::value() : nullptr;
 	const auto magicOf = [info](SpellSeedType seed, int powerUp) {
 		return info != nullptr ? magic::GetMagicTypeFromPowerUpLevel(magic::GetSpellSeedInfo(*info, seed), powerUp)
@@ -1099,8 +1106,16 @@ void GestureSystem::RefreshHints()
 	_hints.hints = gesture_hints::HintsFor(_requests, shapeOf, magicOf);
 }
 
-void GestureSystem::StepHints(float seconds, bool wordsShowing)
+void GestureSystem::StepHints(float seconds, bool wordsShowing, bool scriptHoldsBars)
 {
+	// While the bars hide the hints, the row is empty and its fade does not move. The next refresh after the bars go
+	// makes the row again.
+	_hintsHidden = _rules.scriptBarsHideGestures && scriptHoldsBars;
+	if (_hintsHidden)
+	{
+		_hints.hints.clear();
+		return;
+	}
 	const auto* info = Locator::infoConstants::has_value() ? &Locator::infoConstants::value() : nullptr;
 	auto* particles = Locator::particleRuleSystem::has_value() ? &Locator::particleRuleSystem::value() : nullptr;
 	const bool shows = gesture_hints::Fade(_hints.alpha, seconds, wordsShowing) > 0.0f;

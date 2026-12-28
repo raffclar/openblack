@@ -103,6 +103,7 @@ temple_scrolls::CreatureFacts FactsOf(const Snapshot& snapshot)
 	facts.opinionOfGod = attention > 0.0f ? std::optional(std::clamp(snapshot.attitudeToPlayer, -1.0f, 1.0f)) : std::nullopt;
 	facts.knowsGodsDesire = snapshot.knowsGodsDesire;
 	// What it thinks of each creature it knows, and how much attention that creature has paid it once it has paid any
+	facts.tellsOpinionsOfCreatures = snapshot.scrollTellsOpinionsOfCreatures;
 	for (const auto& known : snapshot.creaturesKnown)
 	{
 		facts.creatures.push_back({

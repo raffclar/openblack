@@ -58,6 +58,7 @@ public:
 	void BordersChanged() override {}
 	void Update(std::chrono::duration<float, std::milli>) override {}
 	void ShowHandInfluence(std::chrono::duration<float, std::milli>) override {}
+	void StopHandHum() override {}
 	[[nodiscard]] float PlayerInfluence(PlayerNames, const map_coords::MapCoords& position) const override
 	{
 		askedAt = position;
