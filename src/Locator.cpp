@@ -1054,7 +1054,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// Each game has its own rule for when the fireflies go out and home
 	Locator::fireflySystem::emplace<FireflySystem>(fireflies::NightRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	Locator::gestureSystem::emplace<GestureSystem>();
+	Locator::gestureSystem::emplace<GestureSystem>(gesture_hints::EditionRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// The miracles take the gestures the gesture system recognises; the system stays the owner
 	Locator::gestureEvents::reset(static_cast<GestureEventsInterface*>(&Locator::gestureSystem::value()),
 	                              [](GestureEventsInterface* /*unowned*/) {});

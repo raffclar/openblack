@@ -86,7 +86,7 @@ public:
 	void Close();
 	/// Opens the box of a tab of the open box, as a click on the tab does: 1 for Multiplayer, 2 for Statistics. False
 	/// when the box is not open or the tab has no box.
-	bool OpenTab(size_t tab);
+	bool OpenTab(size_t place);
 	/// Scrolls the window of gods of the box of a tab that has more than 4 gods, as notches of the mouse wheel over its
 	/// god columns do: on with a positive count. False when no box of a tab shows or its view does not scroll.
 	bool ScrollGodWindow(int notches);
@@ -124,6 +124,8 @@ public:
 	static constexpr DialogRect k_TitleRect {.min = {40, 250}, .max = {760, 350}};
 
 private:
+	bool OpenTab(end_game_box::Tab tab);
+	void SelectTab(end_game_box::Tab tab);
 	void OpenStatistics();
 	void OpenConditions();
 	/// The box of a tab goes back to the end box
@@ -135,6 +137,8 @@ private:
 	ConditionsSource _conditionsSource;
 	ShownHandler _onShown;
 	std::unique_ptr<Dialog> _dialog;
+	/// The box has a tab for the winning conditions
+	bool _hasConditionsTab {true};
 	std::unique_ptr<StatisticsBox> _statistics;
 	std::unique_ptr<ConditionsBox> _conditions;
 	StaticText* _title {nullptr};

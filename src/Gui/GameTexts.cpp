@@ -9,7 +9,6 @@
 
 #include "GameTexts.h"
 
-#include <array>
 #include <filesystem>
 #include <vector>
 
@@ -23,9 +22,6 @@ namespace openblack::gui
 {
 namespace
 {
-/// The text scripts of the game, the help texts first
-constexpr std::array k_TextScripts = {"InfoScript2.txt", "InfoScriptPatch2.txt", "InfoScriptMultiplayer2.txt"};
-
 std::vector<uint8_t> ReadIfExists(const std::filesystem::path& path)
 {
 	auto& fileSystem = Locator::filesystem::value();
@@ -42,10 +38,12 @@ TextDatabase LoadGameTexts()
 {
 	auto& fileSystem = Locator::filesystem::value();
 	TextDatabase texts;
-	for (const auto* script : k_TextScripts)
+	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	const auto scripts = interface_texts::ScriptsOf(gameEdition);
+	for (const auto& script : scripts)
 	{
 		const auto data = ReadIfExists(fileSystem.GetPath<filesystem::Path::Scripts>() / script);
-		if (script == k_TextScripts.front())
+		if (script == scripts.front())
 		{
 			texts.AddHelpScript(data);
 		}
@@ -55,7 +53,6 @@ TextDatabase LoadGameTexts()
 		}
 	}
 	// The texts of Creature Isle take the British spelling of the base game
-	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	texts.ChangeWords(spelling::WordChangesOf(gameEdition));
 	// The code gives the help texts by their numbers in the base game. Each edition has its own text file.
 	texts.SetNumbers(help_numbers::NumbersOf(gameEdition));

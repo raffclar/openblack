@@ -237,6 +237,7 @@ void ParticleRuleSystem::StepSelectionEffect(float gameSeconds, const HandFrame&
 	{
 		return;
 	}
+	SetHidden(_selectionEffect, !hand.selectionShows);
 	it->effect->SetProcessInfo({.handPosition = hand.position, .power = hand.size, .enabled = hand.selecting});
 	if (StepEffect(*it->effect, gameSeconds))
 	{

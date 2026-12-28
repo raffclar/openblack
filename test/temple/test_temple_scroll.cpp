@@ -468,6 +468,35 @@ TEST(TempleScrolls, TheCreaturesMindListsItsDesires)
 	EXPECT_FALSE(TempleScrolls::Write(TempleScrolls::Content::CreatureMind, texts, font, facts).has_value());
 }
 
+TEST(TempleScrolls, InCreatureIsleTheMindDoesNotTellOfOtherCreatures)
+{
+	const auto font = LoadFont();
+	gui::TextDatabase texts;
+	const std::u16string script =
+	    u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_PERSONALITY_PERCEIVED_PLAYER_DESIRE\", \"Wish\")\n"
+	    u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_PERSONALITY_ATTITUDE_TO_CREATURE_START\", \"I met $s\")\n"
+	    u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_PERSONALITY_BELIEFS_ABOUT_CREATURES\", \"Creatures\")\n";
+	std::vector<uint8_t> bytes;
+	for (const auto c : script)
+	{
+		bytes.push_back(static_cast<uint8_t>(c & 0xFF));
+		bytes.push_back(static_cast<uint8_t>(c >> 8));
+	}
+	texts.AddScript(bytes);
+	auto facts = TempleScrolls::Facts::Mock();
+	facts.creature->knowsGodsDesire = true;
+	facts.creature->creatures = {{.name = u"Cow", .opinion = 0.5f, .attention = std::nullopt}};
+	const auto base = TempleScrolls::Write(TempleScrolls::Content::CreatureMind, texts, font, facts);
+	ASSERT_TRUE(base.has_value());
+	EXPECT_NE(base->find(u"I met Cow"), std::u16string::npos);
+	// Only one blank line stays between the wish of the god and the counts
+	facts.creature->tellsOpinionsOfCreatures = false;
+	const auto isle = TempleScrolls::Write(TempleScrolls::Content::CreatureMind, texts, font, facts);
+	ASSERT_TRUE(isle.has_value());
+	EXPECT_EQ(isle->find(u"I met"), std::u16string::npos);
+	EXPECT_NE(isle->find(u"Wish<N><N><N>Creatures"), std::u16string::npos);
+}
+
 TEST(TempleScrolls, WithoutACreatureTheCreatureRoomWritesOnlyItsTitles)
 {
 	const auto font = LoadFont();
