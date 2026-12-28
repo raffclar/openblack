@@ -416,6 +416,9 @@ private:
 	/// The agenda to go into its temple makes the creature believe in the temple's heart
 	void BelieveInTempleToEnter(entt::entity creature, const creature_plan_actions::Executor& executor,
 	                            const creature_plan_actions::Situation& situation);
+	/// The agenda to play with a friend and a thing makes the friend believe in that thing
+	void FriendBelievesInToy(const creature_plan_actions::Executor& executor, const creature_plan_actions::Situation& situation,
+	                         std::optional<uint32_t> friendly);
 	/// The places that the creature uses when it hangs around at home: its home and its player's temple, both on the
 	/// ground, the radius of the area that holds it, and its height
 	[[nodiscard]] static creature_mind::HangAroundPlaces HangAroundPlacesOf(entt::entity creature,

@@ -778,6 +778,11 @@ struct CastInfo
 	/// To amuse another creature: the spells on creatures that it knows and can pay for, in the order of their types
 	std::vector<creature_mind::AmusingSpell> amusingSpells;
 };
+/// Whether a friend uses the thing of the action too: the die, or the toy that the two throw to each other
+[[nodiscard]] constexpr bool FriendUsesInstrument(Build build)
+{
+	return build == Build::PlayDiceWithCreature || build == Build::PlayThrowingGameWithFriend;
+}
 /// Whether an action casts a miracle
 [[nodiscard]] bool IsCast(const Executor& executor);
 /// Whether an action fishes first at the fish farm nearest to the creature: to eat, to give the fish to a store, to take
