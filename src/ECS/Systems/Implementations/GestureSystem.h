@@ -40,7 +40,7 @@ namespace openblack::ecs::systems
 class GestureSystem final: public GestureSystemInterface
 {
 public:
-	GestureSystem();
+	explicit GestureSystem(gesture_hints::EditionRules rules = {});
 	~GestureSystem() override;
 
 	// GestureEventsInterface
@@ -80,7 +80,11 @@ public:
 	void ForgetCircle() override { _circleSeconds = 0.0f; }
 	[[nodiscard]] bool IsGesturing() const override { return _gesturing; }
 	[[nodiscard]] const gesture_hints::Row& GetHints() const override { return _hints; }
-	void StepHints(float seconds, bool wordsShowing) override;
+	void StepHints(float seconds, bool wordsShowing, bool scriptHoldsBars) override;
+	[[nodiscard]] bool ShowsSelectionSparks(bool scriptHoldsBars, bool demoPlays) const override
+	{
+		return gesture_hints::ShowsSelectionSparks(_rules, scriptHoldsBars, demoPlays);
+	}
 	void ShowGestureOnLand(GestureType gesture, glm::vec3 corner, float size, std::optional<glm::vec3> heardAt) override;
 	[[nodiscard]] std::optional<gesture::TrailSymbol> GetSymbol(GestureType gesture) const override;
 
@@ -125,6 +129,9 @@ private:
 		gesture::TrailSymbol symbol;
 	};
 
+	gesture_hints::EditionRules _rules;
+	/// The cinema bars of a script keep the hints away
+	bool _hintsHidden {false};
 	std::vector<GestureEvent> _events;
 	std::shared_ptr<const gestures::GestureFile> _templates;
 	bool _templatesTried {false};

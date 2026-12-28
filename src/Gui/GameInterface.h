@@ -221,9 +221,9 @@ public:
 	[[nodiscard]] NewPlayerBox& GetNewPlayerBox() noexcept { return *_newPlayerBox; }
 	/// The box in which the player chooses the land of a skirmish, over the swirls of the front end's backdrop. The box shows
 	/// the names of the lands in the order of the list.
-	void ShowSkirmishBox(std::vector<std::u16string> lands);
+	void ShowSkirmishBox(std::vector<std::u16string> lands, bool tykeKept);
 	/// The skirmish box after Start Skirmish Game: the screen goes to the front end's backdrop over the game that ended
-	void ShowSkirmishBoxOverGame(std::vector<std::u16string> lands);
+	void ShowSkirmishBoxOverGame(std::vector<std::u16string> lands, bool tykeKept);
 	/// The skirmish box takes the mouse and the keyboard; true when it took the event
 	bool ProcessSkirmishBoxEvent(const SDL_Event& event, glm::u16vec2 resolution);
 	[[nodiscard]] SkirmishBox& GetSkirmishBox() noexcept { return *_skirmishBox; }

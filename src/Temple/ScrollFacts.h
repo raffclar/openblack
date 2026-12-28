@@ -79,6 +79,8 @@ struct CreatureFacts
 		std::optional<int32_t> attention;
 	};
 	std::vector<KnownCreature> creatures;
+	/// The personality scroll has a part about the creatures above. In Creature Isle, it does not have this part.
+	bool tellsOpinionsOfCreatures {true};
 	/// Whether it thinks it knows its god's dominant desire
 	bool knowsGodsDesire {false};
 	/// The creatures, temples, flocks and forests it knows about

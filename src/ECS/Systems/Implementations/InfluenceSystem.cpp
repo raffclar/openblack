@@ -780,6 +780,39 @@ const virtual_influence::State* InfluenceSystem::VirtualStateOf(PlayerNames play
 	return virtualInfluence != nullptr ? &virtualInfluence->state : nullptr;
 }
 
+namespace
+{
+/// Stops the hum of the player's hand if it plays. A land change takes the sound with it.
+void StopHum(audio::SoundRequestInterface& audio, VirtualInfluence& virtualInfluence)
+{
+	if (!virtualInfluence.shown.soundStarted)
+	{
+		return;
+	}
+	if (audio.EmitterExists(virtualInfluence.hum))
+	{
+		audio.DestroyEmitter(virtualInfluence.hum);
+	}
+	virtualInfluence.hum = entt::null;
+	virtualInfluence.shown.soundStarted = false;
+}
+} // namespace
+
+void InfluenceSystem::StopHandHum()
+{
+	if (!Locator::playerSystem::has_value() || !Locator::sounds::has_value())
+	{
+		return;
+	}
+	const auto entity = Locator::playerSystem::value().FindPlayer(OwnPlayer());
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!entity.has_value() || !registry.Valid(*entity) || !registry.AnyOf<VirtualInfluence>(*entity))
+	{
+		return;
+	}
+	StopHum(Locator::sounds::value(), registry.Get<VirtualInfluence>(*entity));
+}
+
 void InfluenceSystem::ShowHandInfluence(std::chrono::duration<float, std::milli> gameTime)
 {
 	if (!Locator::playerSystem::has_value() || !Locator::sounds::has_value())
@@ -804,16 +837,7 @@ void InfluenceSystem::ShowHandInfluence(std::chrono::duration<float, std::milli>
 	                                               InAntiInfluence(player, *state.anchor), inInfluence(*state.anchor));
 	if (!plays)
 	{
-		if (shown.soundStarted)
-		{
-			// A land change takes the sound with it
-			if (audio.EmitterExists(virtualInfluence.hum))
-			{
-				audio.DestroyEmitter(virtualInfluence.hum);
-			}
-			virtualInfluence.hum = entt::null;
-			shown.soundStarted = false;
-		}
+		StopHum(audio, virtualInfluence);
 		return;
 	}
 	// Past the border the hand hums, heard alike from both sides, lower the less of its strength is left; it is started

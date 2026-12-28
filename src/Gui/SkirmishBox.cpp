@@ -27,6 +27,8 @@ constexpr glm::vec4 k_BandColour {224.0f / 255.0f, 224.0f / 255.0f, 224.0f / 255
 constexpr std::string_view k_TitleText = "HELP_TEXT_DIALOG_ADDITION_26";
 constexpr std::string_view k_BackText = "HELP_TEXT_DIALOG_BACK";
 constexpr std::string_view k_StartText = "HELP_TEXT_DIALOG_LOBBYSTARTGAME";
+/// "Use Apprentice"
+constexpr std::string_view k_TykeText = "HELP_TEXT_PATCH_11";
 } // namespace
 
 SkirmishBox::SkirmishBox(const TextDatabase& texts, const GameFont& font)
@@ -54,19 +56,22 @@ SkirmishBox::SkirmishBox(const TextDatabase& texts, const GameFont& font)
 		{
 			return;
 		}
-		_answer = {.choice = Choice::Start, .land = _list->GetSelection()};
+		_answer = {.choice = Choice::Start, .land = _list->GetSelection(), .bringsTyke = _tyke->visible && _tyke->IsChecked()};
 		Hide();
 	};
 
 	// The scroll bar shows only while the lands do not fit the box
 	_list = &_dialog.Add<List>(font, k_List, DialogPainter::k_BigTextSize, false, true, true);
 	_list->ShowScrollBarWhenNeeded();
+	_tyke = &_dialog.Add<CheckBox>(font, k_TykePosition, k_ArrowSize, std::u16string(texts.Get(k_TykeText)), LabelSide::Below,
+	                               true, false);
+	_tyke->visible = false;
 	_start->visible = false;
 }
 
 SkirmishBox::~SkirmishBox() = default;
 
-void SkirmishBox::Show(std::vector<std::u16string> lands)
+void SkirmishBox::Show(std::vector<std::u16string> lands, bool tykeKept)
 {
 	std::vector<List::Item> items;
 	items.reserve(lands.size());
@@ -76,6 +81,7 @@ void SkirmishBox::Show(std::vector<std::u16string> lands)
 	}
 	// The list drops a pick past its end
 	_list->SetItems(std::move(items));
+	_tyke->visible = tykeKept;
 	_answer = {};
 	_active = true;
 	_dialog.Reset();

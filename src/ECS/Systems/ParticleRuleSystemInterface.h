@@ -255,6 +255,8 @@ public:
 		bool gesturing {false};
 		/// The miracle selection or the leash picker is open: the effect of a selection shows round the hand
 		bool selecting {false};
+		/// The effect of a selection draws. If not, it only steps.
+		bool selectionShows {true};
 	};
 	/// A recognised gesture's trail to show on the land, in the effect every trail shows in, which runs all the time
 	virtual void AddGestureTrail(std::shared_ptr<particles::GestureTrail> trail) = 0;

@@ -73,6 +73,16 @@ public:
 	/// creature the mind of this file. The files that the system wrote before are on the disk when it returns.
 	[[nodiscard]] virtual std::optional<std::filesystem::path> ProfileMind() const = 0;
 
+	/// In Creature Isle, whether the current profile has a file of a tyke. The skirmish box then shows "Use Apprentice".
+	[[nodiscard]] virtual bool HasTykeFile() const { return false; }
+	/// In Creature Isle, the tyke that the file of the current profile keeps. None when there is no file, or when the game
+	/// cannot read it.
+	[[nodiscard]] virtual std::shared_ptr<const creaturemind::MindFileData> ReadTyke() const { return nullptr; }
+	/// The player's answer in the skirmish box: whether the god brings the tyke at the start of the skirmish
+	virtual void AskForTyke(bool /*asked*/) {}
+	/// Gives the answer of the skirmish box one time. After that, no tyke is asked for.
+	[[nodiscard]] virtual bool TakeTykeAsked() { return false; }
+
 	/// A script loads the player's creature at a place on the land. Nothing happens when the player has a creature
 	/// already or none was kept. It is made standing on the ground in the middle of the place's cell, starts out of sight
 	/// with the sound of sparkling and sparkles into sight over three seconds. The source tells where to look for the

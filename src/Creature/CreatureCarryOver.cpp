@@ -28,6 +28,11 @@ map_coords::MapCoords creature_carry_over::ArrivalCoords(glm::vec2 place)
 	                              map_coords::CellOf(map_coords::ToFixed(place.y)));
 }
 
+map_coords::MapCoords creature_carry_over::TykeArrivalCoords(glm::vec2 master, glm::vec2 temple)
+{
+	return ArrivalCoords(master + (master - temple));
+}
+
 creature_carry_over::KeptFiles creature_carry_over::KeptFilesIn(const std::filesystem::path& folder,
                                                                 std::string_view profileFile)
 {

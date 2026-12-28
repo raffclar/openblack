@@ -24,6 +24,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 #include "Gestures/GestureRequests.h"
 
@@ -129,6 +130,33 @@ struct Box
 
 	bool operator==(const Box&) const = default;
 };
+/// What the gestures show while a script holds the cinema bars, which is not the same in each game
+struct EditionRules
+{
+	/// The row of hints and the sparks of a selection do not show while a script holds the cinema bars
+	bool scriptBarsHideGestures {false};
+
+	bool operator==(const EditionRules&) const = default;
+};
+/// The rules of each game
+[[nodiscard]] constexpr EditionRules EditionRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.scriptBarsHideGestures = true};
+	}
+	return {};
+}
+/// Whether the sparks of a selection draw round the hand. Where the cinema bars of a script hide them, they stay while a
+/// demonstration of the hand plays.
+[[nodiscard]] constexpr bool ShowsSelectionSparks(const EditionRules& rules, bool scriptHoldsBars, bool demoPlays) noexcept
+{
+	return !rules.scriptBarsHideGestures || !scriptHoldsBars || demoPlays;
+}
+
 /// The width the row is laid out on: the screen's, or that of a 4:3 screen as tall on a wider one
 [[nodiscard]] float RowWidth(glm::vec2 screen);
 /// The square of the row's nth hint, counting from the right

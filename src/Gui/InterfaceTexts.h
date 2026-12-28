@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <span>
 #include <string_view>
 
 #include "Common/Edition.h"
@@ -44,6 +45,8 @@ struct Names
 	std::string_view futureRoom;
 	/// The title of the multiplayer box that asks where the games are
 	std::string_view findGames;
+	/// The tab of the end box that opens the box of the winning conditions. It is empty when the edition has no such tab.
+	std::string_view endBoxConditionsTab;
 	/// The labels of the special slots of the save game room that have no save: slots 14 to 20. These are the numbers of
 	/// help texts in the base game.
 	std::array<uint32_t, 7> saveSlotLabels;
@@ -65,6 +68,7 @@ inline constexpr Names k_BaseNames {
     .welcome = "HELP_TEXT_DIALOG_WELCOME",
     .futureRoom = "HELP_TEXT_DIALOG_ADDITION_129",
     .findGames = "HELP_TEXT_DIALOG_ADDITION_56",
+    .endBoxConditionsTab = "HELP_TEXT_MULTIPLAYER_MAIN_TAB",
     // "Previous Land", three times "Auto Save Land: %3.0f", "Next Land", "Quick Save" and "Auto Save On Exit"
     .saveSlotLabels = {6688, 6690, 6690, 6690, 6689, 6661, 6691},
     .helpPage = {},
@@ -83,6 +87,7 @@ inline constexpr Names k_IsleNames {
     .welcome = "HELP_TEXT_DIALOG_CI_WELCOME",
     .futureRoom = "HELP_TEXT_CREATURE_ISLES_FUTURE_ROOM_DIALOG_BOX",
     .findGames = "HELP_TEXT_MPFE_FG_CI_TITLE",
+    .endBoxConditionsTab = {},
     // Five times "AutoSave", then "Quick Save" and "Auto Save On Exit"
     .saveSlotLabels = {3528, 3528, 3528, 3528, 3528, 6661, 6691},
     .helpPage = {"HELP_TEXT_F2_SCREEN_10", "HELP_TEXT_F2_SCREEN_20", "HELP_TEXT_F2_SCREEN_30", "HELP_TEXT_F2_SCREEN_40",
@@ -101,6 +106,26 @@ inline constexpr Names k_IsleNames {
 		return k_IsleNames;
 	}
 	return k_BaseNames;
+}
+
+/// The text scripts of the base game, in the order that the game reads them. The first script has the help texts.
+inline constexpr std::array<std::string_view, 3> k_BaseScripts {"InfoScript2.txt", "InfoScriptPatch2.txt",
+                                                                "InfoScriptMultiplayer2.txt"};
+/// The text scripts of Creature Isle. It does not read the script of the winning conditions of network games. The
+/// folder of the base game has that script, so a search for the file finds it.
+inline constexpr std::array<std::string_view, 2> k_IsleScripts {"InfoScript2.txt", "InfoScriptPatch2.txt"};
+
+/// The text scripts of the edition
+[[nodiscard]] constexpr std::span<const std::string_view> ScriptsOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return k_BaseScripts;
+	case edition::Edition::CreatureIsle:
+		return k_IsleScripts;
+	}
+	return k_BaseScripts;
 }
 
 } // namespace openblack::gui::interface_texts
