@@ -18,16 +18,9 @@ namespace openblack::ecs::script_populate
 
 namespace
 {
-constexpr int32_t k_FirstType = 1;
-constexpr int32_t k_LastType = 41;
 constexpr double k_SpreadPerThing = 0.1;
 constexpr double k_SpreadBase = 4.0;
 } // namespace
-
-bool IsValidType(int32_t type)
-{
-	return type >= k_FirstType && type <= k_LastType;
-}
 
 uint32_t CountOf(float quantity)
 {

@@ -61,6 +61,7 @@
 #include "ECS/Archetypes/LeashMarkerArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Ball.h"
+#include "ECS/Components/CannotBeLeashed.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureCannotDrop.h"
@@ -2983,6 +2984,7 @@ orders::Tap LeashSystem::ActOnTap(PlayerNames player, entt::entity creature, con
 	    .object = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt,
 	    .leashTarget = !object.has_value() || IsLeashTarget(registry, *object),
 	    .miracleBubble = object.has_value() && registry.AllOf<OneOffSpellSeed>(*object),
+	    .cannotBeLeashed = object.has_value() && registry.AllOf<CannotBeLeashed>(*object),
 	};
 	// The tap sends the order. The world does it at the start of a later turn.
 	using player_commands::LeashOrder;

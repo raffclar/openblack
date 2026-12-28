@@ -45,6 +45,9 @@ entt::entity RaisePlannedTemple(entt::entity plan);
 /// A script sets how much of a building is built: it is finished at all of it, and a town's building left unfinished
 /// gets a site for its builders if it has none
 void SetBuilt(entt::entity building, float built);
+/// In Creature Isle, a script sets the health of a building that is not built. This sets how much of it is built, and
+/// it is finished at all of it. It gets no site for its builders.
+void SetBuiltOfUnbuilt(entt::entity building, float built);
 
 /// Builders add to how much of a building under construction is built, finishing it at all of it. On a built building
 /// short of its full life they add to its life instead, and once it is whole it is repaired: a repaired town building

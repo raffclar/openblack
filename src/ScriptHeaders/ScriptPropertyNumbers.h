@@ -39,12 +39,19 @@ struct Table
 	/// Whether a set of the scale of a creature holds the creature at that scale (see CreatureHeldScale). Creature Isle
 	/// does this, and keeps the own size of the creature. The base game gives the creature that size.
 	bool scaleHoldsCreature = false;
+	/// Whether the health of a building that is not built is how much of it is built, for a get and for a set. Creature
+	/// Isle does this. The base game always uses the life.
+	bool healthOfUnbuiltIsBuilt = false;
+	/// Whether the y position of a thing in flight is the height of its body above the land under the body. Creature Isle
+	/// does this. The base game gives the altitude that the thing keeps.
+	bool yPositionFromFlight = false;
 
 	[[nodiscard]] constexpr bool operator==(const Table& other) const noexcept
 	{
 		return properties.data() == other.properties.data() && properties.size() == other.properties.size() &&
 		       yPositionEndsFlight == other.yPositionEndsFlight && flyingSetLands == other.flyingSetLands &&
-		       scaleHoldsCreature == other.scaleHoldsCreature;
+		       scaleHoldsCreature == other.scaleHoldsCreature && healthOfUnbuiltIsBuilt == other.healthOfUnbuiltIsBuilt &&
+		       yPositionFromFlight == other.yPositionFromFlight;
 	}
 };
 
@@ -115,8 +122,12 @@ inline constexpr std::array k_IsleProperties {
 /// The property numbers of the base game, 1 to 36
 inline constexpr Table k_BaseTable {.properties = detail::k_BaseProperties, .yPositionEndsFlight = false};
 /// The property numbers of Creature Isle, 1 to 41
-inline constexpr Table k_IsleTable {
-    .properties = detail::k_IsleProperties, .yPositionEndsFlight = true, .flyingSetLands = true, .scaleHoldsCreature = true};
+inline constexpr Table k_IsleTable {.properties = detail::k_IsleProperties,
+                                    .yPositionEndsFlight = true,
+                                    .flyingSetLands = true,
+                                    .scaleHoldsCreature = true,
+                                    .healthOfUnbuiltIsBuilt = true,
+                                    .yPositionFromFlight = true};
 
 /// The property numbers of the script language of the edition
 [[nodiscard]] constexpr const Table& TableOf(edition::Edition edition) noexcept
