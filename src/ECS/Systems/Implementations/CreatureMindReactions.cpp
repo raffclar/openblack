@@ -422,9 +422,8 @@ bool ecs::systems::mind_detail::MayBeAngryWith(const ecs::Registry& registry, en
 	{
 		return false;
 	}
-	const auto row = creature::InfoRow(registry.Get<const Creature>(other).species);
-	const auto* speciesInfo = LoadedCreatureRow(row);
-	return speciesInfo != nullptr && speciesInfo->canCreatureAttackMe != 0;
+	const auto* info = LoadedCreatureRow(creature::InfoRow(registry.Get<const Creature>(other).species));
+	return info != nullptr && info->canCreatureAttackMe != 0;
 }
 
 namespace

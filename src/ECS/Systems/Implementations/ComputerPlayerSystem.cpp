@@ -321,12 +321,12 @@ public:
 
 	[[nodiscard]] std::string SpeciesDebugName(CreatureType species) const override
 	{
-		const auto* speciesInfo = LoadedCreatureRow(creature::InfoRow(species));
-		if (speciesInfo == nullptr)
+		const auto* info = LoadedCreatureRow(creature::InfoRow(species));
+		if (info == nullptr)
 		{
 			return {};
 		}
-		const auto& debugString = speciesInfo->debugString;
+		const auto& debugString = info->debugString;
 		return {debugString.data(), strnlen(debugString.data(), debugString.size())};
 	}
 

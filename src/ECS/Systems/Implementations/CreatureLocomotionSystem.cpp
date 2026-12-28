@@ -171,12 +171,9 @@ Fractions FractionsOf(CreatureType species)
 {
 	if (Locator::infoConstants::has_value())
 	{
-		const auto row = creature::InfoRow(species);
-		const auto* speciesInfo = LoadedCreatureRow(row);
-		if (speciesInfo != nullptr)
+		if (const auto* info = LoadedCreatureRow(creature::InfoRow(species)); info != nullptr)
 		{
-			const auto& info = *speciesInfo;
-			return {.slow = info.slowSpeed, .walk = info.walkSpeed, .run = info.runSpeed, .runAway = info.runAwayDistance};
+			return {.slow = info->slowSpeed, .walk = info->walkSpeed, .run = info->runSpeed, .runAway = info->runAwayDistance};
 		}
 	}
 	return {.slow = k_DefaultSlowFraction,
