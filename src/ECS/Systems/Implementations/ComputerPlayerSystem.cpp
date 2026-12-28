@@ -202,6 +202,8 @@ public:
 		                                           : Player::k_MagicTypeCount;
 	}
 
+	[[nodiscard]] uint32_t SpeciesCount() const override { return static_cast<uint32_t>(CreatureSpeciesCount()); }
+
 	void MakeCreature(PlayerNames player, CreatureType species, const glm::vec3& position) override
 	{
 		// The same steps as a script that loads a creature from a mind file
