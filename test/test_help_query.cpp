@@ -126,6 +126,17 @@ TEST(HelpQuery, Ground)
 	EXPECT_EQ(SetOf(AboutGround({.hasPoint = true, .altitude = 5.0f, .onLand = true})), messages::k_NotInterested);
 }
 
+TEST(HelpQuery, CreatureIsleDoesNotSayWhatTheGroundIsMadeOf)
+{
+	const auto isle = help_numbers::NumbersOf(edition::Edition::CreatureIsle);
+	const help_query::Ground grass {
+	    .hasPoint = true, .altitude = 5.0f, .onLand = true, .material = {.first = 2961, .last = 2961}};
+	EXPECT_EQ(SetOf(AboutGround(grass, isle)), messages::k_NotInterested);
+	EXPECT_EQ(TextsOfAnswer(AboutGround(grass, help_numbers::NumbersOf(edition::Edition::Base))).texts.first, 2961u);
+	// The shallow water keeps its text, with the number of the file of Creature Isle
+	EXPECT_EQ(TextsOfAnswer(AboutGround({.hasPoint = true, .altitude = 0.1f, .onLand = true}, isle)).texts.first, 2957u);
+}
+
 TEST(HelpQuery, VillagerTexts)
 {
 	const Texts kind {.first = 2767, .last = 2767};
@@ -156,6 +167,16 @@ TEST(HelpQuery, CreatureTextsOfCreatureIsle)
 	EXPECT_EQ(CreatureTexts({.first = 2429, .last = 2429}, 13, false, numbers).first, 2429u);
 	EXPECT_EQ(CreatureTexts({.first = 3126, .last = 3126}, 15, false, numbers).first, 3126u);
 	EXPECT_EQ(CreatureTexts({.first = 3126, .last = 3126}, 15, false).first, 3127u);
+}
+
+// In Creature Isle, the player's tyke and a female creature have texts of their own
+TEST(HelpQuery, TheTykeAndTheFemaleCreatureHaveTheirOwnTexts)
+{
+	EXPECT_FALSE(OwnCreatureTexts(false, false).has_value());
+	EXPECT_EQ(OwnCreatureTexts(true, false)->first, 8762u);
+	EXPECT_EQ(OwnCreatureTexts(false, true)->first, 8763u);
+	EXPECT_EQ(OwnCreatureTexts(false, true)->last, 8763u);
+	EXPECT_EQ(OwnCreatureTexts(true, true)->first, 8762u);
 }
 
 TEST(HelpQuery, FeaturePileAndSeedTexts)

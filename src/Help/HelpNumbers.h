@@ -48,6 +48,8 @@ struct Numbers
 	std::span<const LaterTexts> later;
 	/// The rows of the creature table whose help text serves the creatures of every player: the chimp and the ogre
 	std::array<uint32_t, 2> oneTextCreatures {12, 13};
+	/// The help says what the ground under the hand is made of. In Creature Isle, it says only that it is not interested.
+	bool saysGroundMaterial {true};
 };
 
 /// The moves of the text file of Creature Isle. Each text of the base game has the same name in the two files, and
@@ -81,7 +83,7 @@ inline constexpr std::array<LaterTexts, 2> k_IsleLaterTexts {{
 	case edition::Edition::CreatureIsle:
 		// In Creature Isle, the ogre and the rhinoceros have one text for all players, and the chimp has the two texts of
 		// the ape
-		return {.moves = k_IsleMoves, .later = k_IsleLaterTexts, .oneTextCreatures = {13, 15}};
+		return {.moves = k_IsleMoves, .later = k_IsleLaterTexts, .oneTextCreatures = {13, 15}, .saysGroundMaterial = false};
 	}
 	return {};
 }

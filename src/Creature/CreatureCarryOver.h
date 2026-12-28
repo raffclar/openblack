@@ -18,6 +18,7 @@
 #include <glm/vec2.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 
 namespace openblack::creaturemind
 {
@@ -49,6 +50,24 @@ struct KeptFiles
 	std::filesystem::path tyke;
 };
 [[nodiscard]] KeptFiles KeptFilesIn(const std::filesystem::path& folder, std::string_view profileFile);
+
+/// Whether the player can bring the kept tyke into a skirmish. Only Creature Isle has tykes. The text of the check box is
+/// in the files of the two games, so the text does not tell the games apart.
+[[nodiscard]] constexpr bool SkirmishTakesTyke(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+
+/// Where the tyke that a god brings into a skirmish stands: on the far side of its master from the temple, as far from
+/// the master as the temple is. The tyke stands in the middle of that cell. Each place is in metres.
+[[nodiscard]] map_coords::MapCoords TykeArrivalCoords(glm::vec2 master, glm::vec2 temple);
 
 /// As it lives, the player's creature is written to its files each time it has lived this many more game turns
 constexpr uint32_t k_SaveEveryTurns = 600;

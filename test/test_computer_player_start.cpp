@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -67,6 +68,7 @@ public:
 		sizes[creature] = 1.0f;
 	}
 	void Teach(entt::entity creature, MagicType miracle) override { taught.emplace_back(creature, miracle); }
+	[[nodiscard]] uint32_t SpeciesCount() const override { return species; }
 	uint32_t GameRand(uint32_t range) override
 	{
 		rangesAsked.push_back(range);
@@ -114,6 +116,7 @@ public:
 	std::vector<std::pair<entt::entity, MagicType>> taught;
 	std::vector<uint32_t> rangesAsked;
 	std::vector<float> mostsAsked;
+	uint32_t species {k_SpeciesChoices};
 	uint32_t roll {0};
 	float share {0.0f};
 	/// The values of the next float draws, in order. After them each draw gives the share.
@@ -370,7 +373,7 @@ FakeWorld SkirmishWithTempleAndPen()
 
 TEST(ComputerPlayerStart, TheSpeciesChoicesAreTheSeventeenSpeciesInTheOrderOfTheRoll)
 {
-	const auto choices = SpeciesChoices();
+	const auto choices = SpeciesChoices(k_SpeciesChoices);
 	ASSERT_EQ(choices.size(), k_SpeciesChoices);
 	for (uint32_t roll = 0; roll < k_SpeciesChoices; ++roll)
 	{
@@ -383,6 +386,26 @@ TEST(ComputerPlayerStart, TheSpeciesChoicesAreTheSeventeenSpeciesInTheOrderOfThe
 	EXPECT_EQ(std::ranges::find(sorted, CreatureType::Unknown), sorted.end());
 }
 
+TEST(ComputerPlayerStart, InCreatureIsleTheGodCanGetAChickenOrACrocodile)
+{
+	constexpr uint32_t k_IsleSpecies = 19;
+	const auto choices = SpeciesChoices(k_IsleSpecies);
+	ASSERT_EQ(choices.size(), k_IsleSpecies);
+	EXPECT_EQ(choices.at(17), CreatureType::Chicken);
+	EXPECT_EQ(choices.at(18), CreatureType::Crocodile);
+	// The species of the base game keep their random values
+	EXPECT_TRUE(std::ranges::equal(SpeciesChoices(k_SpeciesChoices), std::span(choices).first(k_SpeciesChoices)));
+
+	auto world = SkirmishWithTempleAndPen();
+	world.species = k_IsleSpecies;
+	world.roll = 18;
+	auto mind = SwitchedOnLikeThePerson();
+	Start(world, PlayerNames::PLAYER_TWO, mind);
+	EXPECT_EQ(world.rangesAsked.front(), k_IsleSpecies);
+	ASSERT_EQ(world.made.size(), 1);
+	EXPECT_EQ(world.made.front().first, CreatureType::Crocodile);
+}
+
 TEST(ComputerPlayerStart, AGodThatWillGetACreatureAsksForTheArtOfEachSpeciesChoice)
 {
 	auto world = SkirmishWithTempleAndPen();
@@ -390,7 +413,7 @@ TEST(ComputerPlayerStart, AGodThatWillGetACreatureAsksForTheArtOfEachSpeciesChoi
 	FakeArt art;
 	EXPECT_TRUE(WillGetCreature(world, PlayerNames::PLAYER_TWO, mind));
 	EXPECT_TRUE(AskForCreatureChoices(world, PlayerNames::PLAYER_TWO, mind, art));
-	const auto choices = SpeciesChoices();
+	const auto choices = SpeciesChoices(k_SpeciesChoices);
 	EXPECT_EQ(art.asked, std::vector(choices.begin(), choices.end()));
 	// The question takes no random value and makes no creature, so the choice of the start stays the same
 	EXPECT_TRUE(world.rangesAsked.empty());

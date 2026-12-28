@@ -44,7 +44,7 @@ namespace openblack::computer_player
 
 /// The mind file of the creature that a computer player gets when it has none
 inline constexpr const char* k_CreatureMindFile = "ComputerControlledCreature";
-/// The number of species that the game chooses from for that creature, by the species number from 0
+/// The number of species that the base game chooses from for that creature, by the species number from 0
 constexpr uint32_t k_SpeciesChoices = 17;
 /// The smallest size of the creature, as a share of the size of the local player's creature
 constexpr float k_SmallestShareOfSize = 0.9f;
@@ -114,7 +114,7 @@ struct StartFacts
 /// a script controls learns none.
 [[nodiscard]] bool LearnsMiracles(const ecs::components::ComputerPlayer& player, const StartFacts& facts);
 
-/// The species of the creature for a random value below k_SpeciesChoices
+/// The species of the creature for a random value below the number of species of the game
 [[nodiscard]] CreatureType SpeciesFor(uint32_t roll);
 /// The size of the creature: the shown size of the local player's creature times 0.9 plus the random share added
 [[nodiscard]] float SizeLike(float localShownSize, float addedShare);
@@ -172,6 +172,8 @@ public:
 	virtual void Teach(entt::entity creature, MagicType miracle) = 0;
 	/// A script controls the creature
 	[[nodiscard]] virtual bool ScriptControls(entt::entity /*creature*/) const { return false; }
+	/// The number of species of the game. A god that gets a creature can get each of them.
+	[[nodiscard]] virtual uint32_t SpeciesCount() const { return k_SpeciesChoices; }
 	virtual uint32_t GameRand(uint32_t range) = 0;
 	virtual float GameFloatRand(float most) = 0;
 	/// The weight of the need of the mind with this name, as a land script sets it. Tools only: the AI soak sets the
@@ -194,7 +196,7 @@ void Start(World& world, PlayerNames player, ecs::components::ComputerPlayer& st
            std::optional<uint32_t> aiSeed = std::nullopt, StartAlignment alignment = StartAlignment::Vanilla);
 
 /// The species that the start chooses from for the creature, in the order of the random values
-[[nodiscard]] std::array<CreatureType, k_SpeciesChoices> SpeciesChoices();
+[[nodiscard]] std::vector<CreatureType> SpeciesChoices(uint32_t speciesCount);
 
 /// The start of the mind will make a creature of a random species for the player: the mind did not start on the land
 /// yet, and the facts of the land give the player a creature now

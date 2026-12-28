@@ -134,6 +134,19 @@ constexpr Texts k_TempleEntranceTexts {.first = 2000, .last = 2000};
 /// In Creature Isle, the text of a tyke whose master is the creature of the player who asks: "Your Creature's youngster".
 /// The number is of the text file of Creature Isle, because the base game has no such text.
 constexpr uint32_t k_OwnTykeText = 8762;
+/// In Creature Isle, the text of a female creature: "The epitome of loveliness". The number is of the text file of
+/// Creature Isle, because the base game has no such text.
+constexpr uint32_t k_FemaleCreatureText = 8763;
+/// The text that a creature has in place of the text of its species. The text of the player's tyke comes before the text
+/// of a female creature. Only Creature Isle makes such creatures.
+[[nodiscard]] constexpr std::optional<Texts> OwnCreatureTexts(bool ownTyke, bool female) noexcept
+{
+	if (ownTyke)
+	{
+		return Texts {.first = k_OwnTykeText, .last = k_OwnTykeText};
+	}
+	return female ? std::optional(Texts {.first = k_FemaleCreatureText, .last = k_FemaleCreatureText}) : std::nullopt;
+}
 
 /// A feature's texts: a finished ark dry dock tells of the ark, others their kind's
 [[nodiscard]] Texts FeatureTexts(FeatureInfo type, float built, Texts kind, const help_numbers::Numbers& numbers = {});

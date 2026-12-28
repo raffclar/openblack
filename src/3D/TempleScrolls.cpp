@@ -928,16 +928,19 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 			      get("HELP_TEXT_CREATURE_CURRENT_DESIRE_FIRST_PERSON_01"));
 		}
 		text.AddNewLine();
-		for (const auto& known : creature->creatures)
+		if (creature->tellsOpinionsOfCreatures)
 		{
-			named("HELP_TEXT_ROOM_PERSONALITY_ATTITUDE_TO_CREATURE_START", known.name);
-			named("HELP_TEXT_ROOM_PERSONALITY_ATTITUDE_TO_CREATURE_END", alignment(known.opinion));
-			if (known.attention)
+			for (const auto& known : creature->creatures)
 			{
-				named("HELP_TEXT_ROOM_PERSONALITY_ATTITUDE_TO_CREATURE_HOW_WELL_I_KNOW_HIM", howMuch(*known.attention));
+				named("HELP_TEXT_ROOM_PERSONALITY_ATTITUDE_TO_CREATURE_START", known.name);
+				named("HELP_TEXT_ROOM_PERSONALITY_ATTITUDE_TO_CREATURE_END", alignment(known.opinion));
+				if (known.attention)
+				{
+					named("HELP_TEXT_ROOM_PERSONALITY_ATTITUDE_TO_CREATURE_HOW_WELL_I_KNOW_HIM", howMuch(*known.attention));
+				}
 			}
+			text.AddNewLine();
 		}
-		text.AddNewLine();
 		number("HELP_TEXT_ROOM_PERSONALITY_BELIEFS_ABOUT_CREATURES", creature->known[0]);
 		number("HELP_TEXT_ROOM_PERSONALITY_BELIEFS_ABOUT_CITADELS", creature->known[1]);
 		number("HELP_TEXT_ROOM_PERSONALITY_BELIEFS_ABOUT_FLOCKS", creature->known[2]);

@@ -611,18 +611,18 @@ void GameInterface::ShowNewPlayerBoxOverGame(bool canCancel, NewPlayerBox::Check
 	ShowNewPlayerBox(canCancel, std::move(checkName));
 }
 
-void GameInterface::ShowSkirmishBox(std::vector<std::u16string> lands)
+void GameInterface::ShowSkirmishBox(std::vector<std::u16string> lands, bool tykeKept)
 {
-	_skirmishBox->Show(std::move(lands));
+	_skirmishBox->Show(std::move(lands), tykeKept);
 	// The control under the pointer lights up at once
 	const auto mouse = input::WindowPointer();
 	_skirmishBox->MouseMove(_painter.ToDialog(mouse));
 }
 
-void GameInterface::ShowSkirmishBoxOverGame(std::vector<std::u16string> lands)
+void GameInterface::ShowSkirmishBoxOverGame(std::vector<std::u16string> lands, bool tykeKept)
 {
 	_boxOverGameFade = menu_backdrop::Fade {};
-	ShowSkirmishBox(std::move(lands));
+	ShowSkirmishBox(std::move(lands), tykeKept);
 }
 
 bool GameInterface::ProcessSkirmishBoxEvent(const SDL_Event& event, glm::u16vec2 resolution)

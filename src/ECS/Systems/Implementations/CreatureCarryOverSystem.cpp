@@ -84,10 +84,11 @@ std::optional<entt::entity> PlayersCreature()
 } // namespace
 
 CreatureCarryOverSystem::CreatureCarryOverSystem(std::optional<std::filesystem::path> folder, ProfileFile profileFile,
-                                                 MindWritten mindWritten)
+                                                 MindWritten mindWritten, bool skirmishTakesTyke)
     : _folder(std::move(folder))
     , _profileFile(std::move(profileFile))
     , _mindWritten(std::move(mindWritten))
+    , _skirmishTakesTyke(skirmishTakesTyke)
 {
 }
 
@@ -123,6 +124,47 @@ std::optional<std::filesystem::path> CreatureCarryOverSystem::ProfileMind() cons
 	}
 	const auto file = _profileFile();
 	return file.has_value() ? std::optional(creature_carry_over::KeptFilesIn(*_folder, *file).mind) : std::nullopt;
+}
+
+std::optional<std::filesystem::path> CreatureCarryOverSystem::TykeFile() const
+{
+	if (!_skirmishTakesTyke || !_folder.has_value() || !_profileFile)
+	{
+		return std::nullopt;
+	}
+	const auto file = _profileFile();
+	if (!file.has_value())
+	{
+		return std::nullopt;
+	}
+	// The files that the system wrote before go to the disk first
+	FinishWrites();
+	auto tyke = creature_carry_over::KeptFilesIn(*_folder, *file).tyke;
+	std::error_code error;
+	return std::filesystem::exists(tyke, error) ? std::optional(std::move(tyke)) : std::nullopt;
+}
+
+bool CreatureCarryOverSystem::HasTykeFile() const
+{
+	return TykeFile().has_value();
+}
+
+std::shared_ptr<const creaturemind::MindFileData> CreatureCarryOverSystem::ReadTyke() const
+{
+	const auto path = TykeFile();
+	if (!path.has_value())
+	{
+		return nullptr;
+	}
+	auto file = std::make_shared<creaturemind::MindFileData>();
+	const auto read = creaturemind::ReadFile(*path, *file, creaturemind::MindNames::FromVersion21, ecs::CreatureMindLimits());
+	if (read != creaturemind::MindResult::Success)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's tyke could not be read from {}: {}",
+		                   player_profiles::PathForLog(*path), creaturemind::ResultToStr(read));
+		return nullptr;
+	}
+	return file;
 }
 
 std::optional<creature_carry_over::KeptFiles> CreatureCarryOverSystem::Files() const

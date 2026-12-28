@@ -26,6 +26,7 @@
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/Feature.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/Firefly.h"
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Flowers.h"
@@ -286,12 +287,14 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing, const help_numbers::Num
 	}
 	if (const auto* creature = registry.TryGet<const Creature>(thing))
 	{
-		// In Creature Isle, the tyke of the player's creature has a text of its own
-		if (const auto* link = registry.TryGet<const TykeMaster>(thing);
+		// In Creature Isle, the tyke of the player's creature and a female creature have texts of their own
+		const auto* link = registry.TryGet<const TykeMaster>(thing);
+		const bool ownTyke =
 		    link != nullptr && Locator::handSystem::has_value() && Locator::playerSystem::has_value() &&
-		    Locator::playerSystem::value().GetPrimaryCreature(Locator::handSystem::value().GetOwnPlayer()) == link->master)
+		    Locator::playerSystem::value().GetPrimaryCreature(Locator::handSystem::value().GetOwnPlayer()) == link->master;
+		if (const auto texts = help_query::OwnCreatureTexts(ownTyke, registry.AllOf<FemaleCreature>(thing)); texts.has_value())
 		{
-			return {.first = help_query::k_OwnTykeText, .last = help_query::k_OwnTykeText};
+			return *texts;
 		}
 		const auto* species = LoadedCreatureRow(creature::InfoRow(creature->species));
 		if (species == nullptr)

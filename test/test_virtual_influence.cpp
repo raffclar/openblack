@@ -305,3 +305,11 @@ TEST(VirtualInfluence, SwitchedOffItLosesAllItsStrengthAndSwitchedOnItKeepsWhatI
 	EXPECT_FALSE(state.disabled);
 	EXPECT_EQ(state.fraction, 0.0f);
 }
+
+TEST(VirtualInfluence, TheBarsOfAScriptStopTheHumOnlyInCreatureIsle)
+{
+	EXPECT_FALSE(ScriptBarsStopHum(openblack::edition::Edition::Base, true));
+	EXPECT_FALSE(ScriptBarsStopHum(openblack::edition::Edition::Base, false));
+	EXPECT_TRUE(ScriptBarsStopHum(openblack::edition::Edition::CreatureIsle, true));
+	EXPECT_FALSE(ScriptBarsStopHum(openblack::edition::Edition::CreatureIsle, false));
+}

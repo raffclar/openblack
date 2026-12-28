@@ -646,6 +646,10 @@ private:
 	std::optional<std::filesystem::path> AskForSkirmishLand();
 	/// The lands of the playground folder, in the order of the skirmish box's list
 	[[nodiscard]] static std::vector<gui::skirmish_box::Land> ReadSkirmishLands();
+	/// Whether the profile keeps a tyke that the player can bring into a skirmish
+	[[nodiscard]] static bool SkirmishTykeKept();
+	/// The answer of the skirmish box about the tyke goes to the start of the skirmish
+	static void AskForSkirmishTyke(const gui::SkirmishBox::Answer& answer);
 	/// The answer of the skirmish box over the game: Start Game starts the skirmish, Back continues the story
 	void FollowSkirmishBox();
 	/// The choice in the land information box: Back ends the skirmish or leaves the network game, and the skirmish box

@@ -637,6 +637,13 @@ TEST(CreatureCave, InCreatureIsleTheActionsScrollTellsOfBuildingAndOfTheTyke)
 	EXPECT_EQ(tykeFacts.tallies, tyke.tallies);
 	// The base game keeps its rule
 	EXPECT_EQ(creature_cave::ScrollRulesOf(edition::Edition::Base).firstSkill, 1u);
+	// Only the base game tells what the creature thinks of other creatures. The facts keep the count of them.
+	EXPECT_TRUE(creature_cave::ScrollRulesOf(edition::Edition::Base).opinionsOfCreatures);
+	EXPECT_TRUE(creature_cave::FactsOf(creature_cave::Snapshot {}).tellsOpinionsOfCreatures);
+	snapshot.scrollTellsOpinionsOfCreatures = creature_cave::ScrollRulesOf(edition::Edition::CreatureIsle).opinionsOfCreatures;
+	snapshot.creaturesKnown = {{.name = u"Ape", .howNice = -0.5f, .attention = 0.0f}};
+	EXPECT_FALSE(creature_cave::FactsOf(snapshot).tellsOpinionsOfCreatures);
+	EXPECT_EQ(creature_cave::FactsOf(snapshot).known[0], 1);
 }
 TEST(CreatureCave, PagesGoRound)
 {
