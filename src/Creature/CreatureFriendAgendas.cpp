@@ -246,7 +246,26 @@ std::vector<Step> creature_mind::SitWithFriend(const Friends& friends, glm::vec2
 	return agenda;
 }
 
-std::vector<Step> creature_mind::SleepWithFriend(const Friends& friends, glm::vec2 middle, float radius, const Random& random)
+namespace
+{
+Step WaitForFree(uint32_t friendly)
+{
+	return {.kind = Step::Kind::WaitForFree, .turns = k_WaitForFreeTurns, .object = friendly};
+}
+
+/// The sleep of a creature that sleeps alone: it lasts until the creature has rested
+Step SleepUntilRested()
+{
+	return {.kind = Step::Kind::Static,
+	        .sequence = {animations::k_StartSleep, animations::k_Sleep, animations::k_EndSleep},
+	        .untilRested = true,
+	        .closedEyes = true,
+	        .effect = Effect::Slept};
+}
+} // namespace
+
+std::vector<Step> creature_mind::SleepWithFriend(const Friends& friends, glm::vec2 middle, float radius, bool untilRested,
+                                                 const Random& random)
 {
 	std::vector<Step> agenda;
 	if (random(2) == 0)
@@ -258,13 +277,18 @@ std::vector<Step> creature_mind::SleepWithFriend(const Friends& friends, glm::ve
 	agenda.insert(agenda.end(), meet.begin(), meet.end());
 	agenda.push_back(Fluttering(Order(friends.friendly, FaceThing(friends.self, k_FaceFriendSeconds)), friends.self));
 	agenda.push_back(Fluttering(FaceThing(friends.friendly, k_FaceFriendSeconds), friends.friendly));
-	auto sleep = Step {.kind = Step::Kind::Static,
-	                   .seconds = k_SleepTogetherSeconds,
-	                   .animation = animations::k_Sleep,
-	                   .sequence = {animations::k_StartSleep, animations::k_Sleep, animations::k_EndSleep}};
+	auto sleep = untilRested ? SleepUntilRested()
+	                         : Step {.kind = Step::Kind::Static,
+	                                 .seconds = k_SleepTogetherSeconds,
+	                                 .animation = animations::k_Sleep,
+	                                 .sequence = {animations::k_StartSleep, animations::k_Sleep, animations::k_EndSleep}};
 	agenda.push_back(Order(friends.friendly, sleep));
 	sleep.main = true;
 	agenda.push_back(sleep);
+	if (untilRested)
+	{
+		agenda.push_back(WaitForFree(friends.friendly));
+	}
 	agenda.push_back(
 	    {.kind = Step::Kind::Action, .animation = animations::k_Confused, .sleepyEyes = true, .face = Cue::Grimace});
 	return agenda;
@@ -384,11 +408,6 @@ Step ThrowAt(glm::vec3 place)
 {
 	return {.kind = Step::Kind::Object,
 	        .order = {.kind = ObjectOrder::Kind::Throw, .point = {place.x, place.z}, .pointHeight = place.y}};
-}
-
-Step WaitForFree(uint32_t friendly)
-{
-	return {.kind = Step::Kind::WaitForFree, .turns = k_WaitForFreeTurns, .object = friendly};
 }
 
 Step Demobilise(uint32_t friendly, bool still)

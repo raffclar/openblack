@@ -540,9 +540,14 @@ struct EditionRules
 	ToyBallRule toyBall {ToyBallRule::ToyBallModel};
 	/// A kick needs the thing low and a toy ball near (see LowAndNearEnoughToKick)
 	bool kickNeedsLowAndNear {false};
+	/// The food that a creature gets from a pot or a pile of food in its hand, at any amount. Such a meal never comes back
+	/// up. With no value, the amount of food in the pot counts.
+	std::optional<float> foodPotMeal;
 };
+/// In Creature Isle, each pot or pile of food in the hand is a meal of this much food
+constexpr float k_IsleFoodPotMeal = 250.0f;
 /// The base game knows a toy ball by its model, and it kicks a thing at any height or distance. Creature Isle knows a
-/// toy ball by its kind, and a kick needs the thing low and a toy ball near.
+/// toy ball by its kind, and a kick needs the thing low and a toy ball near. A pot of food is always the same meal there.
 [[nodiscard]] constexpr EditionRules EditionRulesOf(edition::Edition edition) noexcept
 {
 	switch (edition)
@@ -550,7 +555,7 @@ struct EditionRules
 	case edition::Edition::Base:
 		return {};
 	case edition::Edition::CreatureIsle:
-		return {.toyBall = ToyBallRule::BallKinds, .kickNeedsLowAndNear = true};
+		return {.toyBall = ToyBallRule::BallKinds, .kickNeedsLowAndNear = true, .foodPotMeal = k_IsleFoodPotMeal};
 	}
 	return {};
 }

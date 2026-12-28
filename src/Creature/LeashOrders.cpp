@@ -130,6 +130,17 @@ bool creature_leash_orders::TakesOrders(const Body& body)
 	return body.leashWorks && !body.held && body.life > 0.0f && body.exhaustion < k_TooExhausted && !body.frozen;
 }
 
+bool creature_leash_orders::RefusesWhileDying(const OrderRules& rules, bool dying, float life, float energy, float exhaustion)
+{
+	return rules.dyingRefuses && dying &&
+	       (life < k_VeryWeakShare || energy < k_VeryWeakShare || exhaustion > k_VeryWeakExhaustion);
+}
+
+bool creature_leash_orders::SawEnoughWater(uint32_t seen, float needed)
+{
+	return needed > 0.0f && static_cast<float>(seen) / needed > k_WaterSeenShare;
+}
+
 bool creature_leash_orders::StopsCopying(const Body& body)
 {
 	return !body.frozen;
@@ -182,6 +193,11 @@ std::vector<Attempt> creature_leash_orders::OnThing(const Thing& thing)
 	{
 		return {Attempt::GoToForest};
 	}
+	if (thing.field)
+	{
+		const bool waters = thing.leash == LeashType::Good && thing.knowsWater && thing.townNear;
+		return {waters ? Attempt::WaterField : Attempt::EatFromField};
+	}
 	if (thing.fishFarm && thing.hungry && thing.knowsFishing && thing.energy < 1.0f)
 	{
 		return {Attempt::FishAndEat};
@@ -233,7 +249,20 @@ std::vector<Step> creature_leash_orders::FightItself(uint32_t self)
 
 bool creature_leash_orders::Acknowledges(const std::vector<Attempt>& attempts)
 {
-	return attempts.empty() || (attempts.front() != Attempt::FishAndEat && attempts.front() != Attempt::KickBall);
+	if (attempts.empty())
+	{
+		return true;
+	}
+	switch (attempts.front())
+	{
+	case Attempt::FishAndEat:
+	case Attempt::KickBall:
+	case Attempt::WaterField:
+	case Attempt::EatFromField:
+		return false;
+	default:
+		return true;
+	}
 }
 
 bool creature_leash_orders::KicksOnOrder(const KickRules& rules, bool football, std::optional<MobileStaticInfo> kind)

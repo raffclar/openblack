@@ -254,7 +254,7 @@ float TakeInFood(entt::entity creature, std::optional<float> value)
 	return energy;
 }
 
-void Swallow(entt::entity creature, CreatureObjectAction& action, std::optional<float> value)
+void Swallow(entt::entity creature, CreatureObjectAction& action, std::optional<float> value, bool staysDown)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto food = std::exchange(action.eaten, std::nullopt);
@@ -275,8 +275,8 @@ void Swallow(entt::entity creature, CreatureObjectAction& action, std::optional<
 	}
 	const auto meal = MealOf(registry, *food);
 	Consume(registry, creature, *food);
-	const bool bringsUp =
-	    creature_object_actions::BringsMealBackUp(value.value_or(0.0f), meal.magicMushroom, meal.foodPile, meal.poisoned);
+	const bool bringsUp = !staysDown && creature_object_actions::BringsMealBackUp(value.value_or(0.0f), meal.magicMushroom,
+	                                                                              meal.foodPile, meal.poisoned);
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} swallows a thing of sort {}: food {}, brought up {}",
 	                    entt::to_integral(creature), meal.sort.value_or(0), value.value_or(0.0f), bringsUp);
 	auto* tallies = registry.TryGet<CreatureTallies>(creature);
@@ -346,7 +346,33 @@ void CreatureObjectActionSystem::SwallowStoppedEat(entt::entity creature)
 	{
 		return;
 	}
-	Swallow(creature, *action, FoodValueOf(*action->eaten));
+	SwallowEaten(creature, *action);
+}
+
+void CreatureObjectActionSystem::SwallowEaten(entt::entity creature, CreatureObjectAction& action) const
+{
+	const auto value = action.eaten.has_value() ? MealValueOf(*action.eaten) : std::nullopt;
+	const bool staysDown = _rules.foodPotMeal.has_value() && action.eaten.has_value() && IsFoodPot(*action.eaten);
+	Swallow(creature, action, value, staysDown);
+}
+
+std::optional<float> CreatureObjectActionSystem::MealValueOf(entt::entity object) const
+{
+	return _rules.foodPotMeal.has_value() && IsFoodPot(object) ? _rules.foodPotMeal : FoodValueOf(object);
+}
+
+bool CreatureObjectActionSystem::IsFoodPot(entt::entity object)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* pot = registry.Valid(object) ? registry.TryGet<const Pot>(object) : nullptr;
+	if (pot == nullptr || !Locator::infoConstants::has_value())
+	{
+		return false;
+	}
+	// A storage pit's pile is eaten from where it lies, which isn't done here
+	const auto& pots = Locator::infoConstants::value().pot;
+	const auto kind = static_cast<size_t>(pot->type);
+	return kind < pots.size() && pots.at(kind).resourceType == ResourceType::Food && pot->type != PotInfo::StoragePitFoodPile;
 }
 
 std::optional<float> CreatureObjectActionSystem::FoodValueOf(entt::entity object) const
@@ -356,16 +382,11 @@ std::optional<float> CreatureObjectActionSystem::FoodValueOf(entt::entity object
 	{
 		return std::nullopt;
 	}
-	const auto& info = Locator::infoConstants::value();
 	float value = 0.0f;
 	if (const auto* pot = registry.TryGet<const Pot>(object))
 	{
-		// A pot or pile of food is worth as much as the food in it. A storage pit's pile is eaten from where it lies,
-		// which isn't done here.
-		const auto kind = static_cast<size_t>(pot->type);
-		const bool food = kind < info.pot.size() && info.pot.at(kind).resourceType == ResourceType::Food &&
-		                  pot->type != PotInfo::StoragePitFoodPile;
-		value = food ? static_cast<float>(pot->amount) : 0.0f;
+		// A pot or pile of food is worth as much as the food in it
+		value = IsFoodPot(object) ? static_cast<float>(pot->amount) : 0.0f;
 	}
 	else if (const auto* objectInfo = FoodInfoOf(registry, object))
 	{

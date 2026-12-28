@@ -235,7 +235,45 @@ struct Thing
 	bool egg {false};
 	/// The creature kicks the thing around. Only Creature Isle has this rule.
 	bool kickable {false};
+	/// The thing is a field that the creature waters or eats from. Only Creature Isle has this rule.
+	bool field {false};
+	/// The creature saw enough of the water miracle to water a field, and there is a town
+	bool knowsWater {false};
+	bool townNear {false};
 };
+/// What the rules of the game change in the orders of the leash
+struct OrderRules
+{
+	/// A creature that dies takes no orders while it is very weak
+	bool dyingRefuses {false};
+	/// Told to act on a field, the creature waters it or eats from it. Otherwise its desires choose.
+	bool actsOnFields {false};
+	/// Sent to a place in another region, the creature takes the teleport stones of its player
+	bool teleportsToRegion {false};
+	/// Sent far, the creature tells that it obeys the player
+	bool tellsThatItObeys {true};
+};
+/// The base game has none of the rules, and the creature tells that it obeys. Creature Isle has all of them.
+[[nodiscard]] constexpr OrderRules OrderRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.dyingRefuses = true, .actsOnFields = true, .teleportsToRegion = true, .tellsThatItObeys = false};
+	}
+	return {};
+}
+/// With less life or energy than this, or more exhaustion than the other limit, a creature that dies is very weak
+constexpr float k_VeryWeakShare = 0.01f;
+constexpr float k_VeryWeakExhaustion = 0.99f;
+/// Whether a creature refuses each order because it dies and is very weak
+[[nodiscard]] bool RefusesWhileDying(const OrderRules& rules, bool dying, float life, float energy, float exhaustion);
+/// A creature on the compassion leash waters a field when it saw more than this share of the casts of the water miracle
+/// that it must see to learn it
+constexpr float k_WaterSeenShare = 0.7f;
+[[nodiscard]] bool SawEnoughWater(uint32_t seen, float needed);
 /// What the creature tries, in turn, until one is done: the first it can carry out is its order
 enum class Attempt : uint8_t
 {
@@ -253,6 +291,9 @@ enum class Attempt : uint8_t
 	Hurl,
 	/// It kicks the thing around
 	KickBall,
+	/// It waters the field for the nearest town, or eats from the field
+	WaterField,
+	EatFromField,
 };
 /// What a creature kicks around when the player tells it to act on the thing
 struct KickRules
@@ -352,6 +393,9 @@ constexpr std::string_view k_LookAction = "ExamineByLooking";
 constexpr std::string_view k_FightAction = "Fight";
 constexpr std::string_view k_FishAction = "FishAndEat";
 constexpr std::string_view k_HurlAction = "HurlObjectInHand";
+constexpr std::string_view k_WaterFieldAction = "WaterField";
+/// The data of the game gives the action to eat from a field this name
+constexpr std::string_view k_EatFromFieldAction = "EatFromContainer";
 constexpr std::string_view k_KickBallAction = "KickBallAround";
 
 /// The agendas of the orders, for the creature's mind to carry out.

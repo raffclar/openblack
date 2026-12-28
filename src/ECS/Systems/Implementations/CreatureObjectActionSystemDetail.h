@@ -176,8 +176,8 @@ void Consume(ecs::Registry& registry, entt::entity creature, entt::entity food);
 float TakeInFood(entt::entity creature, std::optional<float> value);
 
 /// The creature swallows what it ate. A thing it can't swallow it brings back up. Otherwise the meal is counted, and
-/// the creature keeps it down or brings it up.
-void Swallow(entt::entity creature, CreatureObjectAction& action, std::optional<float> value);
+/// the creature keeps it down or brings it up. A meal that stays down never comes back up.
+void Swallow(entt::entity creature, CreatureObjectAction& action, std::optional<float> value, bool staysDown);
 
 /// The foot meets what the creature kicks. The order of the rules is:
 /// 1. A building breaks with two blows when it is fully built and not on fire.

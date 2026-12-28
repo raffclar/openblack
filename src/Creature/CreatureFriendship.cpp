@@ -68,7 +68,7 @@ bool creature_friendship::NearInHeightToFight(float heightRatio)
 FriendRule creature_friendship::FriendRuleOf(edition::Edition game)
 {
 	const bool isle = game == edition::Edition::CreatureIsle;
-	return {.bothMustBeWell = isle, .seenIsNotMissed = isle};
+	return {.bothMustBeWell = isle, .seenIsNotMissed = isle, .sleepUntilRested = isle};
 }
 
 bool creature_friendship::IsAboutAFriend(Desire desire)

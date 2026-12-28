@@ -279,6 +279,27 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .objects = {{.type = MobileStaticInfo::ToyBall, .offset = {-k_Apart * 0.5f, -8.0f}}},
 	    .commands = {Smile(1, 0), Do("PlayThrowingGameWithFriend", 1, k_ActionDelay, 0)},
 	});
+	{
+		// Tired friends: in Creature Isle, each one sleeps until it has rested
+		auto asker = Asker();
+		asker.needs.exhaustion = 0.3f;
+		auto partner = Partner();
+		partner.needs.exhaustion = 0.5f;
+		all.push_back({
+		    .id = "friends.sleep",
+		    .name = "Sleep with a friend",
+		    .facet = Facet::Mind,
+		    .description = "A tiger and a lion of no player stand 30 apart. The tiger has an exhaustion of 0.3 and the lion of "
+		                   "0.5. A script tells the lion to smile at the tiger, then tells the tiger to sleep with the lion.",
+		    .expected = "The two meet, face each other and lie down. In the base game, they get up after 17 seconds, and the "
+		                "sleep does not rest them. In Creature Isle, each one sleeps until it has rested. The tiger wakes "
+		                "first and waits until the lion is up. Then it looks confused.",
+		    .environment = {.dispenserGrid = false},
+		    .framing = {.shot = Shot::Overview, .include = {{-60.0f, -50.0f}, {60.0f, 50.0f}}, .distance = 0.8f},
+		    .creatures = {asker, partner},
+		    .commands = {Smile(1, 0), Do("SleepWithFriend", 1, 5.0f)},
+		});
+	}
 	all.push_back({
 	    .id = "friends.play_dice",
 	    .name = "Play dice with another creature (Creature Isle)",
@@ -296,6 +317,24 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .objects = {{.type = MobileStaticInfo::ToyDie, .offset = {-k_Apart * 0.5f, -8.0f}, .dieRollCheck = false}},
 	    .commands = {Do("TwoPlayerDiceGame", 1, 1.0f, 0)},
 	});
+	{
+		// The die lies too far away for the eyes of the lion, so the lion knows the die only from the game
+		all.push_back({
+		    .id = "friends.play_dice_far",
+		    .name = "Play dice with a die that lies far away (Creature Isle)",
+		    .facet = Facet::Mind,
+		    .description =
+		        "A tiger and a lion of no player stand 30 apart. A die lies about 135 from the tiger, too far for the eyes of "
+		        "the lion. A script tells the tiger to play dice with the lion. Start it with --edition creature-isle.",
+		    .expected = "On the turn that the tiger starts the game, the lion comes to believe in the die. In the base game "
+		                "nothing occurs.",
+		    .environment = {.dispenserGrid = false},
+		    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
+		    .creatures = {Asker(), Partner()},
+		    .objects = {{.type = MobileStaticInfo::ToyDie, .offset = {-150.0f, 0.0f}, .dieRollCheck = false}},
+		    .commands = {Do("TwoPlayerDiceGame", 1, 3.0f, 0)},
+		});
+	}
 	all.push_back({
 	    .id = "friends.give_toy",
 	    .name = "Give a toy to a friend",

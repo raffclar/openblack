@@ -41,6 +41,7 @@
 #include "Common/PortableRotations.h"
 #include "Creature/CreatureAudio.h"
 #include "Creature/CreatureDevelopment.h"
+#include "Creature/CreatureFriendship.h"
 #include "Creature/CreatureHelp.h"
 #include "Creature/CreatureLayers.h"
 #include "Creature/CreatureMindTables.h"
@@ -131,6 +132,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "Graphics/Texture2D.h"
@@ -649,18 +651,129 @@ float DistanceFromCentre(const Registry& registry, entt::entity creature, glm::v
 	return gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), map_coords::FromMetres(centre));
 }
 
-/// The plan of the creature is a fight with itself. The creature asked for that fight, and the fight never starts.
-bool FightsItself(const Registry& registry, entt::entity creature)
+/// Whether the creature carries out a plan with this action
+bool PlansAction(const Registry& registry, entt::entity creature, std::string_view name)
 {
 	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
-	if (mind == nullptr || !mind->planActive || !mind->planner.current.has_value() ||
-	    mind->planner.current->object != entt::to_integral(creature) || !Locator::creatureMindSystem::has_value())
+	if (mind == nullptr || !mind->planActive || !mind->planner.current.has_value() || !Locator::creatureMindSystem::has_value())
 	{
 		return false;
 	}
 	const auto* tables = Locator::creatureMindSystem::value().GetTables();
 	const auto action = mind->planner.current->action;
-	return tables != nullptr && action < tables->actions.size() && tables->actions[action].name == orders::k_FightAction;
+	return tables != nullptr && action < tables->actions.size() && tables->actions[action].name == name;
+}
+
+/// The plan of the creature is a fight with itself. The creature asked for that fight, and the fight never starts.
+bool FightsItself(const Registry& registry, entt::entity creature)
+{
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	return PlansAction(registry, creature, orders::k_FightAction) &&
+	       mind->planner.current->object == entt::to_integral(creature);
+}
+
+/// What the game that the program plays changes in the orders. A program with no edition service plays the base game.
+orders::OrderRules OrderRules()
+{
+	return orders::OrderRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+	                                                          : edition::Edition::Base);
+}
+
+/// A creature that dies and is very weak refuses each order in Creature Isle
+bool RefusesWhileDying(const Registry& registry, entt::entity creature)
+{
+	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
+	return needs != nullptr &&
+	       orders::RefusesWhileDying(OrderRules(), PlansAction(registry, creature, creature_friendship::k_DieAction),
+	                                 needs->needs.life, needs->needs.energy, needs->needs.exhaustion);
+}
+
+/// The creature saw enough casts of the water miracle to water a field on the compassion leash
+bool KnowsWater(const Registry& registry, entt::entity creature)
+{
+	constexpr auto k_Water = static_cast<size_t>(MagicType::Water);
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	return mind != nullptr && mind->learnt.has_value() && k_Water < mind->learnt->knowledge.miraclesSeen.size() &&
+	       Locator::creatureMindSystem::has_value() &&
+	       orders::SawEnoughWater(mind->learnt->knowledge.miraclesSeen[k_Water].count,
+	                              Locator::creatureMindSystem::value().MiracleSightingsNeeded(creature, k_Water));
+}
+
+/// The town nearest to the creature, of any player or of none
+std::optional<entt::entity> TownNearestTo(const Registry& registry, entt::entity creature)
+{
+	if (!Locator::townSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto town =
+	    Locator::townSystem::value().NearestTown(glm::xz(ecs::thing_map_place::PointOf(registry, creature)),
+	                                             std::numeric_limits<float>::max(), [](entt::entity) { return true; });
+	return town != entt::null ? std::optional(town) : std::nullopt;
+}
+
+/// The region of the walk map at a place
+uint8_t RegionAt(const map_coords::MapCoords& coords)
+{
+	return Locator::creatureLocomotionSystem::value().GetWalkableLand().RegionAt(map_coords::CellX(coords),
+	                                                                             map_coords::CellZ(coords));
+}
+
+/// Where a creature goes to in a different region
+struct RegionTarget
+{
+	map_coords::MapCoords coords;
+	glm::vec3 point {0.0f};
+};
+
+/// A creature in a region other than that of the target turns aside into the nearest stone of the player, when the player
+/// has a stone in each of the two regions. The stone takes it towards the target. Whether the creature does this.
+bool TurnsToStone(const Registry& registry, entt::entity creature, PlayerNames player, const RegionTarget& target,
+                  bool teleporting)
+{
+	if (!Locator::creatureLocomotionSystem::has_value() || !Locator::teleportSystem::has_value())
+	{
+		return false;
+	}
+	const auto region = RegionAt(ecs::thing_map_place::Of(registry, creature));
+	const auto targetRegion = RegionAt(target.coords);
+	if (region == targetRegion || teleporting)
+	{
+		return false;
+	}
+	// The stones of the player, with the region and the distance from the creature of each
+	auto& teleports = Locator::teleportSystem::value();
+	const auto at = ecs::thing_map_place::PointOf(registry, creature);
+	std::vector<entt::entity> stones;
+	std::vector<creature_tyke::Stone> seen;
+	for (const auto stone : teleports.GetStones(player))
+	{
+		if (!registry.Valid(stone))
+		{
+			continue;
+		}
+		const auto point = ecs::thing_map_place::PointOf(registry, stone);
+		const auto dx = static_cast<double>(point.x) - static_cast<double>(at.x);
+		const auto dy = static_cast<double>(point.y) - static_cast<double>(at.y);
+		const auto dz = static_cast<double>(point.z) - static_cast<double>(at.z);
+		stones.push_back(stone);
+		seen.push_back({.region = RegionAt(ecs::thing_map_place::Of(registry, stone)),
+		                .distance = static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz))});
+	}
+	const auto chosen = creature_tyke::TeleportStone({
+	    .teleporting = teleporting,
+	    .region = region,
+	    .masterRegion = targetRegion,
+	    .stones = seen,
+	});
+	if (!chosen.has_value())
+	{
+		return false;
+	}
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} in region {} goes to teleport stone {} to get to region {}",
+	                   entt::to_integral(creature), region, entt::to_integral(stones.at(*chosen)), targetRegion);
+	teleports.SetupReactTowards(stones.at(*chosen), creature, target.point);
+	return true;
 }
 
 using ForcedPlan = CreatureMindSystemInterface::ForcedPlan;
@@ -2316,53 +2429,10 @@ bool LeashSystem::TeleportToMaster(entt::entity tyke)
 	{
 		return false;
 	}
-	const auto& land = Locator::creatureLocomotionSystem::value().GetWalkableLand();
-	const auto regionAt = [&land](const map_coords::MapCoords& coords) {
-		return land.RegionAt(map_coords::CellX(coords), map_coords::CellZ(coords));
-	};
-	const auto region = regionAt(ecs::thing_map_place::Of(registry, tyke));
-	const auto masterRegion = regionAt(ecs::thing_map_place::Of(registry, link->master));
-	const bool teleporting = TravelsByTeleport(registry, tyke);
-	if (region == masterRegion || teleporting)
-	{
-		return false;
-	}
-	// The stones of the player of the master, with the region and the distance from the tyke of each
-	auto& teleports = Locator::teleportSystem::value();
-	const auto at = ecs::thing_map_place::PointOf(registry, tyke);
-	std::vector<entt::entity> stones;
-	std::vector<creature_tyke::Stone> seen;
-	for (const auto stone : teleports.GetStones(registry.Get<const Creature>(link->master).owner))
-	{
-		if (!registry.Valid(stone))
-		{
-			continue;
-		}
-		const auto point = ecs::thing_map_place::PointOf(registry, stone);
-		const auto dx = static_cast<double>(point.x) - static_cast<double>(at.x);
-		const auto dy = static_cast<double>(point.y) - static_cast<double>(at.y);
-		const auto dz = static_cast<double>(point.z) - static_cast<double>(at.z);
-		stones.push_back(stone);
-		seen.push_back({.region = regionAt(ecs::thing_map_place::Of(registry, stone)),
-		                .distance = static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz))});
-	}
-	const auto chosen = creature_tyke::TeleportStone({
-	    .teleporting = teleporting,
-	    .region = region,
-	    .masterRegion = masterRegion,
-	    .stones = seen,
-	});
-	if (!chosen.has_value())
-	{
-		return false;
-	}
-	// The tyke turns aside into the stone, and the stone takes it towards the map position of the master
-	const auto destination = ecs::thing_map_place::PointOf(registry, link->master);
-	SPDLOG_LOGGER_INFO(
-	    spdlog::get("game"), "Tyke {} in region {} goes to teleport stone {} to get to its master {} in region {}",
-	    entt::to_integral(tyke), region, entt::to_integral(stones.at(*chosen)), entt::to_integral(link->master), masterRegion);
-	teleports.SetupReactTowards(stones.at(*chosen), tyke, destination);
-	return true;
+	return TurnsToStone(registry, tyke, registry.Get<const Creature>(link->master).owner,
+	                    {.coords = ecs::thing_map_place::Of(registry, link->master),
+	                     .point = ecs::thing_map_place::PointOf(registry, link->master)},
+	                    TravelsByTeleport(registry, tyke));
 }
 
 void LeashSystem::WalkHome(entt::entity tyke)
@@ -3204,10 +3274,18 @@ bool LeashSystem::TakeGroundOrder(entt::entity creature, const glm::vec3& place)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	StopCopying(registry, creature);
-	if (!orders::TakesGroundOrders(BodyOf(registry, creature)))
+	if (!orders::TakesGroundOrders(BodyOf(registry, creature)) || RefusesWhileDying(registry, creature))
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} takes no orders now", entt::to_integral(creature));
 		return false;
+	}
+	const auto rules = OrderRules();
+	// Sent to a different region, the creature goes to a teleport stone before anything else counts
+	if (rules.teleportsToRegion &&
+	    TurnsToStone(registry, creature, registry.Get<const Creature>(creature).owner,
+	                 {.coords = map_coords::FromMetres(glm::vec2(place.x, place.z)), .point = place}, false))
+	{
+		return true;
 	}
 	auto& leashes = registry.Get<CreatureLeash>(creature);
 	const auto& body = registry.Get<const Creature>(creature);
@@ -3284,6 +3362,16 @@ bool LeashSystem::TakeGroundOrder(entt::entity creature, const glm::vec3& place)
 	const auto markAt = glm::vec3(order.point.x, GroundAt(order.point), order.point.y);
 	if (order.kind == Kind::ActOnField)
 	{
+		if (rules.actsOnFields)
+		{
+			// The creature waters the field or eats from it, then the place is marked
+			const bool acts = TakeThingOrder(creature, *field);
+			if (acts)
+			{
+				MarkOrder(creature, std::nullopt, markAt, false);
+			}
+			return acts;
+		}
 		// The place is marked, then the field is acted on as if it had been tapped
 		MarkOrder(creature, std::nullopt, markAt, false);
 		return TakeThingOrder(creature, *field);
@@ -3326,8 +3414,8 @@ bool LeashSystem::TakeGroundOrder(entt::entity creature, const glm::vec3& place)
 		               .agenda = orders::MoveTo(order.point, order.arrival, order.runAndWait, wait),
 		               .walksBack = true},
 		              interruption);
-		// Sent far, it says which desire it acts on
-		if (gutils::GetDistanceInMetres(at, position) > orders::k_TellDesireDistance)
+		// Sent far, it says which desire it acts on, when the game tells that it obeys
+		if (rules.tellsThatItObeys && gutils::GetDistanceInMetres(at, position) > orders::k_TellDesireDistance)
 		{
 			desire = Desire::ObeyPlayer;
 		}
@@ -3382,7 +3470,7 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 		return false;
 	}
 	StopCopying(registry, creature);
-	if (!orders::TakesOrders(BodyOf(registry, creature)))
+	if (!orders::TakesOrders(BodyOf(registry, creature)) || RefusesWhileDying(registry, creature))
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} takes no orders now", entt::to_integral(creature));
 		return false;
@@ -3412,6 +3500,8 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	const auto fishSkill = static_cast<size_t>(CreatureActionKnownAbout::Fish);
 	const auto hurlRules = ecs::CreatureHurlRules();
 	const auto* fixed = registry.TryGet<const MobileStatic>(object);
+	const bool field = OrderRules().actsOnFields && registry.AllOf<Field>(object);
+	const auto town = field ? TownNearestTo(registry, creature) : std::nullopt;
 	const auto attempts = orders::OnThing({
 	    .fishFarm = registry.AllOf<FishFarm>(object),
 	    .hungry = thinking != nullptr && thinking->desires.has_value() && thinking->desires->IsActivated(Desire::Hunger),
@@ -3430,6 +3520,9 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	    .egg = ecs::IsHurlEgg(registry, hurlRules, object),
 	    .kickable = orders::KicksOnOrder(KickRules(), registry.AllOf<Ball>(object),
 	                                     fixed != nullptr ? std::optional(fixed->type) : std::nullopt),
+	    .field = field,
+	    .knowsWater = field && KnowsWater(registry, creature),
+	    .townNear = town.has_value(),
 	});
 	const auto interruption = orders::OnThingInterrupts(attempts);
 	if (orders::Acknowledges(attempts))
@@ -3511,6 +3604,15 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 			// In Creature Isle, the creature kicks the ball around for its desire to play. The order gives no help text,
 			// marks nothing and teaches nothing.
 			return Force(creature, {.desire = Desire::Play, .action = orders::k_KickBallAction, .object = object},
+			             interruption);
+		case orders::Attempt::WaterField:
+			// The creature waters the field to be kind to the town. As for a ball, the order marks and teaches nothing.
+			return Force(
+			    creature,
+			    {.desire = Desire::Compassion, .action = orders::k_WaterFieldAction, .object = object, .activityObject = town},
+			    interruption);
+		case orders::Attempt::EatFromField:
+			return Force(creature, {.desire = Desire::Hunger, .action = orders::k_EatFromFieldAction, .object = object},
 			             interruption);
 		case orders::Attempt::Hurl:
 			if (Force(creature, {.desire = Desire::Play, .action = orders::k_HurlAction, .object = object}, interruption))

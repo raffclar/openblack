@@ -627,6 +627,8 @@ struct Situation
 	bool dieOfGame {false};
 	/// The rule of the edition: a creature that sleeps on the spot walks to the clear place first
 	bool sleepWalksToClearPlace {true};
+	/// Two friends that sleep together sleep until each has rested, as in Creature Isle
+	bool friendsSleepUntilRested {false};
 	/// Whether it has enough life to start a fight
 	bool healthyEnoughToFight {false};
 	float radius {0.0f};

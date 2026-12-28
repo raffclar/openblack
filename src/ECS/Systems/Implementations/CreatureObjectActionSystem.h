@@ -112,6 +112,13 @@ public:
 
 private:
 	/// The rules of the game that the edition selected
+	/// Whether the thing is a pot or a pile of food that a creature can eat from its hand
+	[[nodiscard]] static bool IsFoodPot(entt::entity object);
+	/// The food that a creature gets when it eats the thing. A pot of food can be the same meal at any amount.
+	[[nodiscard]] std::optional<float> MealValueOf(entt::entity object) const;
+	/// The creature swallows what it ate, by the rules of the game
+	void SwallowEaten(entt::entity creature, components::CreatureObjectAction& action) const;
+
 	creature_object_actions::EditionRules _rules;
 	/// What a creature held and no longer holds falls, or it swallows what it ate. With no creature: the things that
 	/// creatures that are gone held.
