@@ -96,9 +96,9 @@ float DesireFloorOf(entt::entity entity)
 	{
 		return 0.0f;
 	}
-	const auto& species = Locator::infoConstants::value().creature;
 	const auto row = creature::InfoRow(creature->species);
-	return row < species.size() ? species.at(row).desireFloor : 0.0f;
+	const auto* speciesInfo = LoadedCreatureRow(row);
+	return speciesInfo != nullptr ? speciesInfo->desireFloor : 0.0f;
 }
 
 /// A mood that wears off clears its cheat by the rule of creature_spell_mind::MoodEndClearsCheat. The rule uses the leash

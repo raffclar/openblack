@@ -269,13 +269,13 @@ creature_desire_sources::InnateTraits InnateTraitsOf(CreatureType species)
 	{
 		return {};
 	}
-	const auto& creatures = Locator::infoConstants::value().creature;
 	const auto row = creature::InfoRow(species);
-	if (row >= creatures.size())
+	const auto* speciesInfo = LoadedCreatureRow(row);
+	if (speciesInfo == nullptr)
 	{
 		return {};
 	}
-	const auto& info = creatures.at(row);
+	const auto& info = *speciesInfo;
 	const auto& traits = info.innateTraits;
 	return {
 	    .kindness = traits.at(0),
@@ -446,9 +446,9 @@ float DesireFloorOf(entt::entity creature)
 	{
 		return 0.0f;
 	}
-	const auto& species = Locator::infoConstants::value().creature;
 	const auto row = creature::InfoRow(body->species);
-	return row < species.size() ? species.at(row).desireFloor : 0.0f;
+	const auto* speciesInfo = LoadedCreatureRow(row);
+	return speciesInfo != nullptr ? speciesInfo->desireFloor : 0.0f;
 }
 
 std::optional<creature_desires::ActionLessening> LesseningOf(std::string_view action)

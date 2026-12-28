@@ -550,9 +550,10 @@ uint32_t InspectWaitTurns(const ecs::Registry& registry, entt::entity creature)
 	{
 		return 0;
 	}
-	const auto& rows = Locator::infoConstants::value().creature;
 	const auto row = creature::InfoRow(registry.Get<const Creature>(creature).species);
-	return row < rows.size() ? creature_reaction::InspectWaitTurns(rows.at(row).inspectCreatureSeconds, k_TurnsPerSecond) : 0;
+	const auto* speciesInfo = LoadedCreatureRow(row);
+	return speciesInfo != nullptr ? creature_reaction::InspectWaitTurns(speciesInfo->inspectCreatureSeconds, k_TurnsPerSecond)
+	                              : 0;
 }
 
 /// What a creature does on taking up a reaction, for the kinds whose rules are its own; none for fire, teleport stones and
