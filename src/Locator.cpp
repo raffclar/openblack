@@ -1160,9 +1160,11 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	Locator::pickingSystem::emplace<PickingSystem>();
 	// The game's own kinds of thing in the physics
 	Locator::dynamicsSystem::value().SetClassHooks(std::make_unique<openblack::ecs::PhysicsGameHooks>());
-	// Creature Isle has its own rules for the script states of a villager
-	Locator::livingActionSystem::emplace<LivingActionSystem>(ecs::villager_script_rules::EditionRulesOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Creature Isle has its own rules for the script states of a villager, and for the turn of a villager in high detail
+	const auto villagerEdition =
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::livingActionSystem::emplace<LivingActionSystem>(ecs::villager_script_rules::EditionRulesOf(villagerEdition),
+	                                                         ecs::villager_draw::HighDetailTurnOf(villagerEdition));
 	// Creature Isle has its own rules for a storage pit that leaves a town, and for the fish farms of a town that goes
 	Locator::townSystem::emplace<TownSystem>(ecs::town_edition::EditionRulesOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
