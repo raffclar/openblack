@@ -820,7 +820,8 @@ void testbed_scenarios::AddObjects(std::vector<Scenario>& all)
 	    "creature-isle.",
 	    "In Creature Isle, the tiger throws the die one to four times. Each time it picks the die up, throws it a short way, "
 	    "watches it fly, and then plays a sad or an angry move. It is never happy, because the throw of a creature does not "
-	    "count as a roll. In the base game nothing occurs.",
+	    "count as a roll. The game ends early when the tiger stands too near the place to throw at. In the base game "
+	    "nothing occurs.",
 	    true));
 	all.push_back(diceAlone(
 	    "objects.play_dice_no_roll_check", "Playing dice alone with no roll check (Creature Isle)",

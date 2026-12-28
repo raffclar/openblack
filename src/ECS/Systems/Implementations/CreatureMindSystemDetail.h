@@ -202,6 +202,9 @@ void TellFainting(entt::entity creature);
 /// Whether the thing the creature's step waits for is back on the map: out of any hand, flight or tornado. None when the
 /// thing is gone, and when the step waits for nothing.
 [[nodiscard]] std::optional<bool> WaitedForInMap(const ecs::Registry& registry, const creature_mind::IdleMind& idle);
+/// Whether the thing that an action is done to, or done with, is a die that shows a face
+[[nodiscard]] bool UsesDieOfGame(const ecs::Registry& registry, const creature_plan_actions::Executor& executor,
+                                 std::optional<uint32_t> object, std::optional<uint32_t> instrument);
 /// The face of the die that the current step responds to, none when the step is another one or its object is not a die
 [[nodiscard]] std::optional<int32_t> FaceOfAnsweredDie(const ecs::Registry& registry, const creature_mind::IdleMind& idle);
 /// Whether the creature that the creature's step waits to be still is on its way somewhere or turning. A thing that is

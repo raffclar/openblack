@@ -107,7 +107,6 @@
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DeadTree.h"
-#include "ECS/Components/Die.h"
 #include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
@@ -1426,12 +1425,7 @@ CreatureMindSystem::PlanAgenda(entt::entity creature, uint32_t action, std::opti
 		const auto activity = static_cast<entt::entity>(*situated.activity);
 		situated.activityIsTown = registry.Valid(activity) && registry.AllOf<Town>(activity);
 	}
-	if (const auto die = executor->use == creature_plan_actions::Target::Die ? situated.instrument : object; die.has_value())
-	{
-		const auto& registry = Locator::entitiesRegistry::value();
-		const auto thing = static_cast<entt::entity>(*die);
-		situated.dieOfGame = registry.Valid(thing) && registry.AllOf<Die>(thing);
-	}
+	situated.dieOfGame = UsesDieOfGame(Locator::entitiesRegistry::value(), *executor, object, situated.instrument);
 	mind_football::Situate(Locator::entitiesRegistry::value(), creature, *executor, object, situated);
 	if (object.has_value())
 	{

@@ -454,6 +454,18 @@ std::optional<bool> WaitedForInMap(const ecs::Registry& registry, const creature
 	return ecs::InMapCells(registry, object) && !registry.AnyOf<InHand, HeldByCreature, InPhysics, CarriedByTornado>(object);
 }
 
+bool UsesDieOfGame(const ecs::Registry& registry, const creature_plan_actions::Executor& executor,
+                   std::optional<uint32_t> object, std::optional<uint32_t> instrument)
+{
+	const auto die = executor.use == creature_plan_actions::Target::Die ? instrument : object;
+	if (!die.has_value())
+	{
+		return false;
+	}
+	const auto thing = static_cast<entt::entity>(*die);
+	return registry.Valid(thing) && registry.AllOf<Die>(thing);
+}
+
 std::optional<int32_t> FaceOfAnsweredDie(const ecs::Registry& registry, const creature_mind::IdleMind& idle)
 {
 	if (idle.step >= idle.agenda.size() || idle.agenda[idle.step].kind != creature_mind::Step::Kind::RespondToDie ||
