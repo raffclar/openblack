@@ -985,7 +985,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>(helpNumbers);
 	Locator::helpMessageSystem::emplace<HelpMessageSystem>(help_messages::SetsOf(textEdition), helpNumbers);
 	Locator::guidanceSystem::emplace<GuidanceSystem>(helpNumbers);
-	Locator::tipBubbleSystem::emplace<TipBubbleSystem>();
+	// In Creature Isle, the pointer does not keep a bubble that is almost gone
+	Locator::tipBubbleSystem::emplace<TipBubbleSystem>(help::tip_bubble::PointerLimitOf(textEdition));
 	Locator::handDemoSystem::emplace<HandDemoSystem>();
 	Locator::playerCommandSystem::emplace<PlayerCommandSystem>();
 	Locator::syncChecksumSystem::emplace<SyncChecksumSystem>();
