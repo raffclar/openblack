@@ -20,6 +20,7 @@
 
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/SimulationSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -68,6 +69,11 @@ bool Game::OpenSkirmishBoxOverGame()
 		                    : land.stem);
 	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The skirmish box shows {} lands", names.size());
+	// The advisors of the game that ended say no more, and their words do not show over the box
+	if (Locator::helpTextSystem::has_value())
+	{
+		Locator::helpTextSystem::value().Reset();
+	}
 	// The game that ended stays under the box and does not move on
 	Locator::time::value().SetPlayerPause(true);
 	Locator::gameInterface::value().ShowSkirmishBoxOverGame(std::move(names));
