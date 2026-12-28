@@ -77,6 +77,12 @@ Result BringClanOrder(PlayerNames owner, const clan_creature_order::Order& order
 /// creature already brings no creature.
 Result BringKept(PlayerNames owner, std::shared_ptr<const creaturemind::MindFileData> mind);
 
+/// In Creature Isle, at the start of a skirmish, the god of the player brings the tyke that the profile keeps, after the
+/// creature that is its master. The tyke belongs to no player. It stands on the far side of its master from the temple.
+/// The mind file gives its mind, its body and its stage. The tyke gets no lesson and no leash from the start. A god with
+/// no temple or no tyke kept brings no tyke.
+Result BringTyke(PlayerNames owner, entt::entity master, std::shared_ptr<const creaturemind::MindFileData> mind);
+
 /// Whether a land script that makes a creature with no mind file makes one: the row is a row of the creature table, the
 /// player is one of the players of a land, the place is on the map and the player has no creature yet
 [[nodiscard]] constexpr bool ScriptMakesPlainCreature(bool knownRow, bool landPlayer, bool onMap, bool hasCreature)

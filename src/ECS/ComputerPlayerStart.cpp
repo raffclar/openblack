@@ -156,7 +156,7 @@ void Start(World& world, PlayerNames player, ecs::components::ComputerPlayer& st
 	// A player with a temple but no creature gets a creature of a random species at the pen of the temple
 	if (GetsCreature(FactsOf(world, player)))
 	{
-		const auto species = SpeciesFor(world.GameRand(k_SpeciesChoices));
+		const auto species = SpeciesFor(world.GameRand(world.SpeciesCount()));
 		world.MakeCreature(player, species, *world.Pen(player));
 	}
 	// The creature that the player has now, also a creature made above, gets its size and its miracles
@@ -186,12 +186,13 @@ void Start(World& world, PlayerNames player, ecs::components::ComputerPlayer& st
 	}
 }
 
-std::array<CreatureType, k_SpeciesChoices> SpeciesChoices()
+std::vector<CreatureType> SpeciesChoices(uint32_t speciesCount)
 {
-	std::array<CreatureType, k_SpeciesChoices> choices {};
-	for (uint32_t roll = 0; roll < k_SpeciesChoices; ++roll)
+	std::vector<CreatureType> choices;
+	choices.reserve(speciesCount);
+	for (uint32_t roll = 0; roll < speciesCount; ++roll)
 	{
-		choices.at(roll) = SpeciesFor(roll);
+		choices.push_back(SpeciesFor(roll));
 	}
 	return choices;
 }
@@ -208,7 +209,7 @@ bool AskForCreatureChoices(const World& world, PlayerNames player, const ecs::co
 	{
 		return false;
 	}
-	for (const auto species : SpeciesChoices())
+	for (const auto species : SpeciesChoices(world.SpeciesCount()))
 	{
 		art.AskFor(species);
 	}
