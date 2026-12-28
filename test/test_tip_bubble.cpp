@@ -486,3 +486,14 @@ TEST(TipBubble, TheHandScrollsOnlyAsFarAsTheWordsGo)
 	EXPECT_FALSE(scroll.moreBelow);
 	EXPECT_TRUE(scroll.moreAbove);
 }
+
+TEST(TipBubble, InCreatureIsleABubbleThatIsAlmostGoneDoesNotTakeThePointer)
+{
+	const auto base = openblack::help::tip_bubble::PointerLimitOf(openblack::edition::Edition::Base);
+	EXPECT_TRUE(base.Takes(0.05f));
+	EXPECT_FALSE(base.Takes(0.0f));
+	const auto isle = openblack::help::tip_bubble::PointerLimitOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_FALSE(isle.Takes(0.05f));
+	EXPECT_FALSE(isle.Takes(0.1f));
+	EXPECT_TRUE(isle.Takes(0.11f));
+}

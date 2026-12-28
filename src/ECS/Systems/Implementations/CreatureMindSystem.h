@@ -299,7 +299,8 @@ private:
 	/// still or go free. The joint action stops for both when either takes up another agenda or comes to the end of its
 	/// agenda (see components::CreaturePartner).
 	bool RequestPartner(entt::entity asker, entt::entity asked, creature_friendship::RequestKind kind);
-	void TakeOrder(entt::entity partner, entt::entity asker, const creature_mind::Step& ordered);
+	/// An unasked order needs no joint action: the other creature takes it from a creature that is not its partner.
+	void TakeOrder(entt::entity partner, entt::entity asker, const creature_mind::Step& ordered, bool unasked);
 	static void SetDemobilised(entt::entity partner, bool demobilised);
 	void EndJointAction(entt::entity creature);
 	/// The plan with no steps that the creature keeps also fails (see creature_plan_actions::FailsWithNoSteps): the plan
@@ -752,6 +753,11 @@ private:
 	/// In Creature Isle, an action of a creature ended for a cause. When the first tyke of the creature looks at it with no
 	/// end, the tyke stops that action as a failure (CreatureMindTyke.cpp).
 	void EndLongLookOfTyke(entt::entity master);
+	/// In Creature Isle, a creature completed an action. Each of its tykes that looks at something with no end stops that
+	/// action as a failure, before the tykes learn from the action. No order then holds the tyke (CreatureMindTyke.cpp).
+	void EndLongLooksOfTykes(entt::entity master);
+	/// The creature stops its action as a failure when the action is the look with no end (CreatureMindTyke.cpp)
+	void EndLongLook(entt::entity tyke);
 	/// In Creature Isle, a tyke completed an action. When its master would use another sort of thing, the master shows
 	/// that it is angry with the tyke, and the tyke learns from it. Whether the master did this (CreatureMindTyke.cpp).
 	bool ScoldTyke(entt::entity tyke, components::CreatureMindState& mind, const creature_planner::Plan& plan);

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "ECS/Systems/TipBubbleSystemInterface.h"
+#include "Help/TipBubble.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "ECS System implementations should only be included in Locator.cpp"
@@ -21,6 +22,13 @@ namespace openblack::ecs::systems
 class TipBubbleSystem final: public TipBubbleSystemInterface
 {
 public:
+	TipBubbleSystem() = default;
+	/// The bubble of a game, with the limit of that game for the pointer
+	explicit TipBubbleSystem(help::tip_bubble::PointerLimit pointerLimit)
+	    : _pointerLimit(pointerLimit)
+	{
+	}
+
 	void Show(entt::entity sign, uint32_t text) override;
 	void Hide() override;
 	[[nodiscard]] entt::entity GetSign() const override { return _sign; }
@@ -28,6 +36,7 @@ public:
 
 	void ProcessTurn() override;
 	void UpdateFrame(float gameMilliseconds) override;
+	[[nodiscard]] bool TakesPointer() const override { return _pointerLimit.Takes(_displayTime); }
 	void Hover() override;
 	void SetUnderPointer(std::optional<float> depth) override { _underPointer = depth; }
 	[[nodiscard]] std::optional<float> GetUnderPointer() const override { return _underPointer; }
@@ -46,6 +55,7 @@ public:
 	void Reset() override;
 
 private:
+	help::tip_bubble::PointerLimit _pointerLimit;
 	entt::entity _sign {entt::null};
 	uint32_t _text {0};
 	/// Kept from one opening to the next: the first bubble of a game shows only from the next turn

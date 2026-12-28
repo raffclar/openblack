@@ -63,6 +63,10 @@ constexpr uint32_t k_HappyAroundToyThrowLots = 2;
 /// Stroking a cuddly toy: picking it up and stroking it in its hand, looking at it, with a look of compassion
 [[nodiscard]] std::vector<Step> StrokeToy(uint32_t toy);
 
+/// The place that a creature throws a thing to when it has no target: the distance further along both of the land's axes
+/// than where it stands, in the whole units of the map
+[[nodiscard]] glm::vec2 ThrowPlaceAhead(glm::vec2 from, float ahead);
+
 /// Taking a toy home: picking it up and walking it to a place within five of home along each of the land's axes
 /// (offset by chance), until within the creature's height of it or five at most, then putting it down, eight times in
 /// ten, or else tossing it away; all with a look of compassion. The offsets are GameFloatRand draws.

@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 #include "Gestures/MiracleSelection.h"
 
@@ -106,6 +107,27 @@ struct Request
 	bool operator==(const Request&) const = default;
 };
 
+/// Where a scribble drops a seed that the hand cannot power up
+enum class SeedShakeRule : uint8_t
+{
+	/// Only with the hand in the player's influence. The base game does this.
+	InInfluence,
+	/// At each place. Creature Isle does this.
+	Anywhere,
+};
+/// The rule of a game
+[[nodiscard]] constexpr SeedShakeRule SeedShakeRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return SeedShakeRule::InInfluence;
+	case edition::Edition::CreatureIsle:
+		return SeedShakeRule::Anywhere;
+	}
+	return SeedShakeRule::InInfluence;
+}
+
 /// What the requests depend on
 struct HandContext
 {
@@ -131,9 +153,10 @@ struct HandContext
 		bool canPowerUp {true};
 	};
 	std::optional<Seed> seed;
-	/// The point under the hand is in the player's influence: a seed that can't be powered up is only dropped by a
-	/// scribble there
+	/// The point under the hand is in the player's influence: a thing in the hand is only shaken off there. The rule of the
+	/// game tells whether that is true for a seed that can't be powered up too.
 	bool inInfluence {true};
+	SeedShakeRule seedShake {SeedShakeRule::InInfluence};
 	/// A circle is remembered for the seed
 	bool circleRemembered {false};
 	/// The Action button is held: a storm or a shield is readied, and sized while it is held

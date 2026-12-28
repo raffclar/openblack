@@ -29,6 +29,7 @@
 #include "3D/Implementations/TempleInterior.h"
 #include "3D/Implementations/UnloadedIsland.h"
 #include "3D/LandData.h"
+#include "3D/LandMask.h"
 #include "3D/PlayersSymbols.h"
 #include "CHLApi.h"
 #include "Common/BuildVersion.h"
@@ -985,7 +986,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>(helpNumbers);
 	Locator::helpMessageSystem::emplace<HelpMessageSystem>(help_messages::SetsOf(textEdition), helpNumbers);
 	Locator::guidanceSystem::emplace<GuidanceSystem>(helpNumbers);
-	Locator::tipBubbleSystem::emplace<TipBubbleSystem>();
+	// In Creature Isle, the pointer does not keep a bubble that is almost gone
+	Locator::tipBubbleSystem::emplace<TipBubbleSystem>(help::tip_bubble::PointerLimitOf(textEdition));
 	Locator::handDemoSystem::emplace<HandDemoSystem>();
 	Locator::playerCommandSystem::emplace<PlayerCommandSystem>();
 	Locator::syncChecksumSystem::emplace<SyncChecksumSystem>();
@@ -1054,8 +1056,10 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// Each game has its own rule for when the fireflies go out and home
 	Locator::fireflySystem::emplace<FireflySystem>(fireflies::NightRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
-	Locator::gestureSystem::emplace<GestureSystem>(gesture_hints::EditionRulesOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Each game has its own rules for the hints. Creature Isle lets the player shake a seed off the hand at each place.
+	const auto gestureEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::gestureSystem::emplace<GestureSystem>(gesture_hints::EditionRulesOf(gestureEdition),
+	                                               gesture::SeedShakeRuleOf(gestureEdition));
 	// The miracles take the gestures the gesture system recognises; the system stays the owner
 	Locator::gestureEvents::reset(static_cast<GestureEventsInterface*>(&Locator::gestureSystem::value()),
 	                              [](GestureEventsInterface* /*unowned*/) {});
@@ -1157,9 +1161,11 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	Locator::pickingSystem::emplace<PickingSystem>();
 	// The game's own kinds of thing in the physics
 	Locator::dynamicsSystem::value().SetClassHooks(std::make_unique<openblack::ecs::PhysicsGameHooks>());
-	// Creature Isle has its own rules for the script states of a villager
-	Locator::livingActionSystem::emplace<LivingActionSystem>(ecs::villager_script_rules::EditionRulesOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Creature Isle has its own rules for the script states of a villager, and for the turn of a villager in high detail
+	const auto villagerEdition =
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::livingActionSystem::emplace<LivingActionSystem>(ecs::villager_script_rules::EditionRulesOf(villagerEdition),
+	                                                         ecs::villager_draw::HighDetailTurnOf(villagerEdition));
 	// Creature Isle has its own rules for a storage pit that leaves a town, and for the fish farms of a town that goes
 	Locator::townSystem::emplace<TownSystem>(ecs::town_edition::EditionRulesOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
@@ -1193,7 +1199,10 @@ void InitializeLevelWith(MakeLand&& makeLand)
 
 void openblack::InitializeLevel(const std::filesystem::path& path)
 {
-	InitializeLevelWith([&path] { Locator::terrainSystem::emplace<LandIsland>(path); });
+	// The mask of the land goes on its cells before the land is built. Only Creature Isle has masks.
+	const auto mask = land_mask::Load(land_mask::FileOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base, path));
+	InitializeLevelWith([&path, &mask] { Locator::terrainSystem::emplace<LandIsland>(path, mask.get()); });
 }
 
 void openblack::InitializeLevel(const LandData& land)

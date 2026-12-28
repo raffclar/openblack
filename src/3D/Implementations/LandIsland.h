@@ -34,6 +34,10 @@
 namespace openblack
 {
 struct LandData;
+namespace land_mask
+{
+struct LandMask;
+}
 namespace graphics
 {
 class IndexBuffer;
@@ -43,11 +47,12 @@ class VertexBuffer;
 class LandIsland final: public LandIslandInterface
 {
 public:
-	explicit LandIsland(const std::filesystem::path& path);
+	/// The land of a landscape file, with the marks of its mask when it has one
+	explicit LandIsland(const std::filesystem::path& path, const land_mask::LandMask* mask = nullptr);
 	explicit LandIsland(const LandData& data);
 	~LandIsland() noexcept;
 
-	void LoadFromFile(const std::filesystem::path& path);
+	void LoadFromFile(const std::filesystem::path& path, const land_mask::LandMask* mask = nullptr);
 
 	[[nodiscard]] float GetHeightAt(glm::vec2) const override;
 	[[nodiscard]] glm::vec3 GetNormalAt(glm::vec2) const override;

@@ -23,6 +23,7 @@
 #include "ECS/Components/WorshipChants.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
@@ -84,6 +85,11 @@ uint32_t PlacesOf(const Town& town)
 }
 } // namespace
 
+BuildingNames NamesOfBuildings()
+{
+	return BuildingNamesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base);
+}
+
 std::vector<Submission> Over(entt::entity object, bool handInInfluence)
 {
 	std::vector<Submission> submissions;
@@ -141,14 +147,16 @@ std::vector<Submission> Over(entt::entity object, bool handInInfluence)
 		else if (const auto* workshop = registry.TryGet<const Workshop>(object);
 		         workshop != nullptr && ecs::construction::IsBuilt(object) && Shows(Subject::Workshop, handInInfluence))
 		{
-			// A built workshop shows how much of its scaffold it made. With damage, it shows only the words.
+			// A built workshop shows how much of its scaffold it made. With damage, it shows only the words: in the base
+			// game its own, with no number in them, and in Creature Isle the name of the building.
 			const auto* info = ecs::world_objects::AbodeInfoOf(object);
 			const bool repaired = ecs::world_objects::LifeOf(object) >= 1.0f;
 			const auto made = ProductionCompleted(repaired && info != nullptr, workshop->makingTurns,
 			                                      info != nullptr ? info->timeEachMobileObjectTakesToProduce : 0.0f);
 			submissions.push_back(
 			    {.numbers = made.value_or(Numbered {.index = k_ProductionCompleted, .first = 0.0, .second = std::nullopt}),
-			     .wordsOnly = !made.has_value()});
+			     .wordsOnly = !made.has_value(),
+			     .otherWords = made.has_value() ? std::nullopt : NamesOfBuildings().workshop});
 		}
 		return submissions;
 	}

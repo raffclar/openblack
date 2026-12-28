@@ -60,6 +60,10 @@ TEST(CreatureSubStates, TheTableHoldsTheStagesOfEachKindOfStep)
 	EXPECT_TRUE(StagesOf(SubState::TurnOffNavigation).turn);
 	EXPECT_FALSE(StagesOf(SubState::TurnOffNavigation).end);
 	// The walk to the other side of a thing has a start and a stage of each turn, but no end
+	EXPECT_EQ(static_cast<int>(SubState::RespondToDie), 148);
+	EXPECT_TRUE(StagesOf(SubState::RespondToDie).start);
+	EXPECT_TRUE(StagesOf(SubState::RespondToDie).turn);
+	EXPECT_FALSE(StagesOf(SubState::RespondToDie).end);
 	EXPECT_TRUE(StagesOf(SubState::GoToOtherSideOfObject).start);
 	EXPECT_TRUE(StagesOf(SubState::GoToOtherSideOfObject).turn);
 	EXPECT_FALSE(StagesOf(SubState::GoToOtherSideOfObject).end);

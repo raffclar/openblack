@@ -10,9 +10,13 @@
 """Tests of the feedback that the training style of the simulation driver gives, and of its repeat comparison"""
 
 import argparse
+import contextlib
+import io
 import os
 import sys
+import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -340,6 +344,74 @@ class ScenarioPauseTests(unittest.TestCase):
         game = PausingGame()
         sim_run.keep_running(game, poll=0)
         self.assertEqual(game.resumes, 1)
+
+
+class RunFolderTests(unittest.TestCase):
+    """The folder in which each run of a repeat keeps its profile"""
+
+    def repeat_folders(self, out, runs):
+        """The folder of each game that the repeat starts, with a game that keeps a save in its profile"""
+        folders = []
+
+        class ShortGame:
+            def __init__(self, exe, args, cwd):
+                folders.append(cwd)
+                self.new_profile = not os.path.exists(os.path.join(cwd, "Profiles"))
+                os.makedirs(os.path.join(cwd, "Profiles", "Player"), exist_ok=True)
+                with open(os.path.join(cwd, "Profiles", "Player", "20.obsav"), "w", encoding="utf-8") as file:
+                    file.write(cwd)
+                hashed = "new" if self.new_profile else "kept"
+                with open(args[args.index("--sim-record") + 1], "w", encoding="utf-8") as file:
+                    file.write(f'{{"type": "record", "turn": 1, "hash": "{hashed}", "seeds": [1, 1], "draws": 1}}\n')
+                with open(args[args.index("-l") + 1], "w", encoding="utf-8"):
+                    pass
+
+            def wait(self):
+                return 0
+
+            def stop(self):
+                pass
+
+        options = sim_run.parse(["repeat", "--turns", "1", "--runs", str(runs), "--out", out, "--exe", "game"])
+        with (
+            unittest.mock.patch.object(sim_run, "Game", ShortGame),
+            unittest.mock.patch.object(sim_run, "compare_exit_saves", lambda first, other: None),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = sim_run.command_repeat(options)
+        return folders, code
+
+    def test_each_run_of_a_repeat_has_a_profile_of_its_own(self):
+        with tempfile.TemporaryDirectory() as out:
+            folders, code = self.repeat_folders(out, 3)
+            self.assertEqual(len(set(folders)), 3)
+            self.assertEqual(code, 0)
+            # The save that the tool keeps beside the record of a run is the save of that run
+            with open(os.path.join(out, "repeat-2.obsav"), encoding="utf-8") as file:
+                self.assertEqual(file.read(), folders[1])
+
+    def test_a_second_repeat_in_the_same_folder_starts_with_new_profiles(self):
+        with tempfile.TemporaryDirectory() as out:
+            self.repeat_folders(out, 2)
+            kept = os.path.join(out, "Profiles", "mine.txt")
+            os.makedirs(os.path.dirname(kept))
+            with open(kept, "w", encoding="utf-8"):
+                pass
+            self.assertEqual(self.repeat_folders(out, 2)[1], 0)
+            with open(os.path.join(out, "repeat-1.jsonl"), encoding="utf-8") as file:
+                self.assertIn('"new"', file.read())
+            # The profiles in the folder of the results are not those of a repeat, and stay
+            self.assertTrue(os.path.exists(kept))
+
+    def test_each_run_gets_the_settings_of_the_folder_of_the_results(self):
+        with tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(out, "settings.json"), "w", encoding="utf-8") as file:
+                file.write("{}")
+            folder = sim_run.own_run_folder(argparse.Namespace(out=out), "repeat-1")
+            self.assertTrue(os.path.isfile(os.path.join(folder, "settings.json")))
+
+    def test_the_other_commands_run_in_the_folder_of_the_results(self):
+        self.assertEqual(sim_run.run_folder(argparse.Namespace(out="results")), "results")
 
 
 if __name__ == "__main__":

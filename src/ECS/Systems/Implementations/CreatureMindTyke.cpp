@@ -227,17 +227,8 @@ std::optional<entt::entity> CreatureMindSystem::TykeThatSeesToo(entt::entity cre
 
 void CreatureMindSystem::TeachTykes(entt::entity master, const creature_planner::Plan& plan)
 {
-	const auto* tables = GetTables();
 	for (const auto tyke : TykesOf(master))
 	{
-		// The original Creature Isle writes this to its debug log only
-		const auto* mind = Locator::entitiesRegistry::value().TryGet<const CreatureMindState>(tyke);
-		if (tables != nullptr && mind != nullptr && mind->planActive && ActionInViewOf(*tables, *mind) == k_LookForeverAction)
-		{
-			SPDLOG_LOGGER_DEBUG(spdlog::get("game"),
-			                    "Tyke {}: its master {} completed an action, and the tyke looks at it still",
-			                    entt::to_integral(tyke), entt::to_integral(master));
-		}
 		TeachTyke(tyke, master, plan);
 	}
 }
@@ -253,22 +244,30 @@ bool CreatureMindSystem::HasPlayedInIsle(entt::entity creature)
 	return tables != nullptr && mind != nullptr && mind->planActive && ActionInViewOf(*tables, *mind) == k_LookForeverAction;
 }
 
+void CreatureMindSystem::EndLongLook(entt::entity tyke)
+{
+	const auto* tables = GetTables();
+	const auto* mind = Locator::entitiesRegistry::value().TryGet<const CreatureMindState>(tyke);
+	if (tables == nullptr || mind == nullptr || !mind->planActive || ActionInViewOf(*tables, *mind) != k_LookForeverAction)
+	{
+		return;
+	}
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Tyke {} stops its long look, because its master stopped its action",
+	                    entt::to_integral(tyke));
+	FailAction(tyke);
+}
+
 void CreatureMindSystem::EndLongLookOfTyke(entt::entity master)
 {
-	const auto tyke = FirstTykeOf(master);
-	const auto* tables = GetTables();
-	if (!tyke.has_value() || tables == nullptr)
+	if (const auto tyke = FirstTykeOf(master); tyke.has_value())
 	{
-		return;
+		EndLongLook(*tyke);
 	}
-	const auto* mind = Locator::entitiesRegistry::value().TryGet<const CreatureMindState>(*tyke);
-	if (mind == nullptr || !mind->planActive || ActionInViewOf(*tables, *mind) != k_LookForeverAction)
-	{
-		return;
-	}
-	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Tyke {} stops its long look, because its master {} stopped its action",
-	                    entt::to_integral(*tyke), entt::to_integral(master));
-	FailAction(*tyke);
+}
+
+void CreatureMindSystem::EndLongLooksOfTykes(entt::entity master)
+{
+	std::ranges::for_each(TykesOf(master), [this](entt::entity tyke) { EndLongLook(tyke); });
 }
 
 void CreatureMindSystem::TeachTyke(entt::entity tyke, entt::entity master, const creature_planner::Plan& plan)

@@ -100,9 +100,11 @@ float villager_draw::EasedDetailedHeading(float drawn, float heading, uint32_t g
 
 villager_draw::DrawnHeadings villager_draw::StepHeadings(std::optional<float> eased, std::optional<float> detailed,
                                                          float facing, uint32_t gameMilliseconds, bool highDetail,
-                                                         bool turnAtOnce)
+                                                         bool turnAtOnce, HighDetailTurn turn)
 {
-	const float turned = EasedHeading(eased.value_or(facing), facing, gameMilliseconds);
+	const float turned = highDetail && turn == HighDetailTurn::EasedOnce
+	                         ? facing
+	                         : EasedHeading(eased.value_or(facing), facing, gameMilliseconds);
 	if (!highDetail)
 	{
 		return {.eased = turned, .detailed = std::nullopt, .drawn = turned};

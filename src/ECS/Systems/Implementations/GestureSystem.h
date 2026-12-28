@@ -19,6 +19,7 @@
 #include <entt/resource/resource.hpp>
 
 #include "ECS/Systems/GestureSystemInterface.h"
+#include "Gestures/GestureRequests.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "ECS System implementations should only be included in Locator.cpp"
@@ -40,7 +41,9 @@ namespace openblack::ecs::systems
 class GestureSystem final: public GestureSystemInterface
 {
 public:
-	explicit GestureSystem(gesture_hints::EditionRules rules = {});
+	/// The gestures of a game, with the rules of that game for the hints and for a scribble that drops a seed
+	explicit GestureSystem(gesture_hints::EditionRules rules = {},
+	                       gesture::SeedShakeRule seedShake = gesture::SeedShakeRule::InInfluence);
 	~GestureSystem() override;
 
 	// GestureEventsInterface
@@ -130,6 +133,7 @@ private:
 	};
 
 	gesture_hints::EditionRules _rules;
+	gesture::SeedShakeRule _seedShake;
 	/// The cinema bars of a script keep the hints away
 	bool _hintsHidden {false};
 	std::vector<GestureEvent> _events;

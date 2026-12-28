@@ -981,7 +981,11 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 		for (const auto& submission : submissions)
 		{
 			const auto action = actionAfterLeashTip(submission.numbers.index, submission.action);
-			if (submission.wordsOnly)
+			if (submission.otherWords.has_value())
+			{
+				toolTips.SubmitInWords(submission.numbers.index, *submission.otherWords, 0.0f);
+			}
+			else if (submission.wordsOnly)
 			{
 				toolTips.Submit(submission.numbers.index, action, gui::ToolTipArrows::k_None, submission.force);
 			}

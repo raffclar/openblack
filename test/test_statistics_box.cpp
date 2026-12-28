@@ -416,6 +416,31 @@ TEST(StatisticsGlobal, EveryEntityThatGoesCounts)
 	EXPECT_GT(registry.GetEntitiesGone(), 2u);
 }
 
+TEST(StatisticsBoxRows, CreatureIsleWritesNoTotalAfterARowWhoseSumHasNoMeaning)
+{
+	auto figures = TwoPlayers();
+	const auto rules = TotalRulesOf(edition::Edition::CreatureIsle);
+	const auto town = MakePage(Tab::Town, figures, PlayerNames::PLAYER_ONE);
+	const auto player = MakePage(Tab::Player, figures, PlayerNames::PLAYER_ONE);
+	const auto& satisfaction = RowNamed(town, "HELP_TEXT_PAUSE_STATS_43");
+	const auto& defeated = RowNamed(player, "HELP_TEXT_PAUSE_STATS_111");
+	EXPECT_FALSE(Total(satisfaction, rules).has_value());
+	EXPECT_FALSE(Total(defeated, rules).has_value());
+	// The base game writes the sum, and each other row keeps its total in the two games
+	EXPECT_TRUE(Total(satisfaction, TotalRulesOf(edition::Edition::Base)).has_value());
+	EXPECT_TRUE(Total(defeated).has_value());
+	size_t without = 0;
+	for (const auto& row : town.rows)
+	{
+		without += Total(row, rules).has_value() ? 0u : 1u;
+	}
+	EXPECT_EQ(without, 1u);
+	// With one player, the total is the value itself, and it stays
+	figures.players.resize(1);
+	const auto alone = MakePage(Tab::Town, figures, PlayerNames::PLAYER_ONE);
+	EXPECT_TRUE(Total(RowNamed(alone, "HELP_TEXT_PAUSE_STATS_43"), rules).has_value());
+}
+
 TEST(StatisticsBoxTykes, CreatureIsleAddsThePeopleKilledAsANumber)
 {
 	const auto rules = CreatureTabRulesOf(edition::Edition::CreatureIsle);

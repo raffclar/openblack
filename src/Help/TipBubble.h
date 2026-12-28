@@ -23,6 +23,8 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "Common/Edition.h"
+
 /// The help's bubble that shows a "did you know" sign's tip over the sign: a rounded, see-through box with a tail
 /// pointing down at the sign, the tip's words in it under the title, sized by how far away the sign is
 namespace openblack::help::tip_bubble
@@ -61,6 +63,28 @@ constexpr float k_StartScroll = 1000.0f;
 constexpr float k_DisplayTime = 3.0f;
 /// What a hundredth of a game turn takes off the display time
 constexpr float k_DisplayTimePerHundredth = 0.0002f;
+
+/// The pointer over a bubble keeps the bubble, and the hand can take it, only while its display time is more than this
+struct PointerLimit
+{
+	float leastDisplayTime {0.0f};
+
+	[[nodiscard]] constexpr bool Takes(float displayTime) const noexcept { return displayTime > leastDisplayTime; }
+	bool operator==(const PointerLimit&) const = default;
+};
+/// The limit of a game. In the base game, each bubble that still shows takes the pointer. In Creature Isle, a bubble that
+/// is almost gone goes on fading under the pointer.
+[[nodiscard]] constexpr PointerLimit PointerLimitOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.leastDisplayTime = 0.0f};
+	case edition::Edition::CreatureIsle:
+		return {.leastDisplayTime = 0.1f};
+	}
+	return {};
+}
 
 /// A value's share of the way from a to b, held to 0..1
 [[nodiscard]] float Fraction(float value, float a, float b);

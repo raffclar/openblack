@@ -21,6 +21,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/AllMeshes.h"
+#include "Common/Edition.h"
 
 /// How a villager is drawn between the game's turns: the game moves and turns it once a turn, and its drawing glides
 /// after it every frame
@@ -66,9 +67,31 @@ struct DrawnHeadings
 	float drawn;
 };
 
+/// How the drawn heading of a villager drawn in high detail follows the way that the villager faces
+enum class HighDetailTurn : uint8_t
+{
+	/// It eases as the heading of each villager does, and the drawn body eases after it. The base game does this.
+	EasedTwice,
+	/// It is the way that the villager faces at once, and only the drawn body eases. Creature Isle does this.
+	EasedOnce,
+};
+/// The turn of a villager in high detail in a game
+[[nodiscard]] constexpr HighDetailTurn HighDetailTurnOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return HighDetailTurn::EasedTwice;
+	case edition::Edition::CreatureIsle:
+		return HighDetailTurn::EasedOnce;
+	}
+	return HighDetailTurn::EasedTwice;
+}
+
 /// The drawn headings a frame on, from the last frame's (none at first: they start facing its way)
 [[nodiscard]] DrawnHeadings StepHeadings(std::optional<float> eased, std::optional<float> detailed, float facing,
-                                         uint32_t gameMilliseconds, bool highDetail, bool turnAtOnce);
+                                         uint32_t gameMilliseconds, bool highDetail, bool turnAtOnce,
+                                         HighDetailTurn turn = HighDetailTurn::EasedTwice);
 
 /// The heading of a model turned only round the vertical, as a villager's way of facing is drawn; none for one tipped
 /// over (as in the physics)

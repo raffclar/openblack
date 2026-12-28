@@ -40,6 +40,9 @@ public:
 	virtual void ProcessTurn() = 0;
 	/// Each frame, with the frame's game milliseconds: its time to show runs down while it is up
 	virtual void UpdateFrame(float gameMilliseconds) = 0;
+	/// Whether the pointer over the bubble keeps it, and the hand can take it. A bubble that fades out can be too far
+	/// gone, by the rule of the game.
+	[[nodiscard]] virtual bool TakesPointer() const = 0;
 	/// The pointer is over the bubble: it keeps showing
 	virtual void Hover() = 0;
 	/// Drawn this frame with the pointer inside it: how far along the view it stands, for the interface's pick to weigh
