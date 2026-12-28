@@ -899,6 +899,11 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 		// something else (fainting, a fight, a more pressing plan) or given up, it is still wanted.
 		const auto plan = *mind.planner.current;
 		const bool completed = idle.serial == mind.planSerial && !idle.gaveUp;
+		// In Creature Isle, no tyke of the creature stays in its long look when the action of the creature is complete
+		if (completed)
+		{
+			EndLongLooksOfTykes(creature);
+		}
 		// In Creature Isle, a master that is angry with what its tyke did takes the action from it: nothing of it counts
 		const bool carriedOut = completed && !ScoldTyke(creature, mind, plan);
 		if (carriedOut)
@@ -960,6 +965,10 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 	if (mind.underway.has_value() && creature_mind::AgendaOver(idle))
 	{
 		EndUnderway(mind);
+		if (!idle.gaveUp)
+		{
+			EndLongLooksOfTykes(creature);
+		}
 		EndLongLookOfTyke(creature);
 		if (!idle.gaveUp)
 		{
