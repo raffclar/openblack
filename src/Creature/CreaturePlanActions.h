@@ -237,6 +237,8 @@ enum class Build : uint8_t
 	EatFromFieldWithFriend,
 	PlayThrowingGameWithFriend,
 	GiveFriendToy,
+	/// To give food to another creature, with the steps that give a toy to a friend
+	GiveFoodToCreature,
 	ShowFriendCitadel,
 	/// Showing a friend its home, a miracle that attacks or a miracle that makes something; confusing a friend; showing
 	/// another creature how nice it thinks that creature is (see creature_mind::ShowFriendHome and the others)
@@ -629,6 +631,8 @@ struct Situation
 	bool sleepWalksToClearPlace {true};
 	/// Two friends that sleep together sleep until each has rested, as in Creature Isle
 	bool friendsSleepUntilRested {false};
+	/// How near it goes to a creature to give it a thing
+	float giveNearDistance {0.0f};
 	/// Whether it has enough life to start a fight
 	bool healthyEnoughToFight {false};
 	float radius {0.0f};
@@ -780,10 +784,15 @@ struct CastInfo
 	/// To amuse another creature: the spells on creatures that it knows and can pay for, in the order of their types
 	std::vector<creature_mind::AmusingSpell> amusingSpells;
 };
-/// Whether a friend uses the thing of the action too: the die, or the toy that the two throw to each other
+/// Whether the action gives a thing to another creature
+[[nodiscard]] constexpr bool GivesThing(Build build)
+{
+	return build == Build::GiveFriendToy || build == Build::GiveFoodToCreature;
+}
+/// Whether a friend uses the thing of the action too: the die, the toy that the two throw to each other, or a gift
 [[nodiscard]] constexpr bool FriendUsesInstrument(Build build)
 {
-	return build == Build::PlayDiceWithCreature || build == Build::PlayThrowingGameWithFriend;
+	return build == Build::PlayDiceWithCreature || build == Build::PlayThrowingGameWithFriend || GivesThing(build);
 }
 /// Whether an action casts a miracle
 [[nodiscard]] bool IsCast(const Executor& executor);

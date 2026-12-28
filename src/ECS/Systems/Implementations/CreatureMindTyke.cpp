@@ -523,7 +523,7 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 			                       .action = k_GiveFoodAction,
 			                       .object = tyke,
 			                       .agenda = creature_mind::GiveFriendToy(entt::to_integral(master), entt::to_integral(tyke),
-			                                                              entt::to_integral(*food), handFull,
+			                                                              entt::to_integral(*food), handFull, 0.0f,
 			                                                              [this](uint32_t range) { return Random(range); }),
 			                       .instrument = *food,
 			                       .activityObject = tyke,

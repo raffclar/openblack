@@ -292,18 +292,24 @@ constexpr std::array k_Executors {
               .build = Build::PlayThrowingGameWithFriend},
     Executor {
         .action = "GiveFriendToy", .target = Target::CreatureFreeForJoint, .use = Target::Toy, .build = Build::GiveFriendToy},
+    // No desire has the next two actions, so no creature plans them. A script can force them, and in Creature Isle a master
+    // gives food to its tyke.
+    Executor {.action = "GiveToCreature", .target = Target::Creature, .build = Build::GiveFriendToy},
+    Executor {.action = "GiveFoodToCreature", .target = Target::Creature, .build = Build::GiveFoodToCreature},
     Executor {.action = "ShowFriendCitadel", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendCitadel},
     // To teach a friend, it shows the friend a miracle, its home, or a thing. Showing a thing never makes an agenda.
-    Executor {
-        .action = "ShowFriendSpellFireball", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendAttackMiracle},
+    Executor {.action = "ShowFriendSpellFireball",
+              .target = Target::CreatureFreeForJoint,
+              .build = Build::ShowFriendAttackMiracle},
     Executor {.action = "ShowFriendSpellLightningBolt",
               .target = Target::CreatureFreeForJoint,
               .build = Build::ShowFriendAttackMiracle},
     Executor {.action = "ShowFriendSpellLightningStorm",
               .target = Target::CreatureFreeForJoint,
               .build = Build::ShowFriendAttackMiracle},
-    Executor {
-        .action = "ShowFriendSpellMagicFood", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendMakingMiracle},
+    Executor {.action = "ShowFriendSpellMagicFood",
+              .target = Target::CreatureFreeForJoint,
+              .build = Build::ShowFriendMakingMiracle},
     Executor {.action = "ShowFriendSpellMagicWood",
               .target = Target::CreatureFreeForJoint,
               .build = Build::ShowFriendMakingMiracle},
@@ -979,11 +985,13 @@ std::optional<std::vector<creature_mind::Step>> FriendsAgenda(const Executor& ex
 		return creature_mind::PlayThrowingGameWithFriend(friends, *situation.instrument, situation.standing,
 		                                                 situation.friendly->position, situation.handFull);
 	case Build::GiveFriendToy:
+	case Build::GiveFoodToCreature:
 		if (!situation.instrument.has_value())
 		{
 			return std::nullopt;
 		}
-		return creature_mind::GiveFriendToy(situation.self, friendly, *situation.instrument, situation.handFull, random);
+		return creature_mind::GiveFriendToy(situation.self, friendly, *situation.instrument, situation.handFull,
+		                                    situation.giveNearDistance, random);
 	case Build::ShowFriendCitadel:
 		if (!situation.templeHeart.has_value() || !situation.head.has_value())
 		{
@@ -1533,6 +1541,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::EatFromFieldWithFriend:
 	case Build::PlayThrowingGameWithFriend:
 	case Build::GiveFriendToy:
+	case Build::GiveFoodToCreature:
 	case Build::ShowFriendCitadel:
 	case Build::ShowFriendHome:
 	case Build::ConfuseFriend:
@@ -1916,5 +1925,14 @@ bool creature_plan_actions::CanPooBy(bool alive, bool fieldOrFishFarm, float hei
 bool creature_plan_actions::FailsWithNoSteps(const Executor* executor, const Situation& situation,
                                              bool heldFoodFailsEatFromPile)
 {
-	return heldFoodFailsEatFromPile && executor != nullptr && executor->build == Build::EatFromPile && situation.holdingEatable;
+	if (executor == nullptr)
+	{
+		return false;
+	}
+	// A gift makes no steps when there is nothing to give or no creature to give it to, and the plan then fails
+	if (GivesThing(executor->build))
+	{
+		return true;
+	}
+	return heldFoodFailsEatFromPile && executor->build == Build::EatFromPile && situation.holdingEatable;
 }

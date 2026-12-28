@@ -378,7 +378,7 @@ constexpr float k_WaitAfterThrowSeconds = 3.0f;
 /// 1. It asks the friend to be its friend, as it looks at it. If the friend refuses, the agenda stops.
 /// 2. It tells the friend to point at it for five seconds.
 /// 3. When its hand holds nothing, it picks up the toy, as it looks at it.
-/// 4. It goes right up to the friend, as it looks at it.
+/// 4. It goes to the friend and stops at the near distance, as it looks at it.
 /// 5. It turns to face the friend for a tenth of a second, with a face of compassion, fluttering its eyelids.
 /// 6. It puts the toy down, with a smile. This is the main step.
 /// 7. It waits until the toy is on the map, as it looks at it.
@@ -387,7 +387,8 @@ constexpr float k_WaitAfterThrowSeconds = 3.0f;
 /// 10. It waits for five seconds with a smile.
 /// 11. It waits until the friend is free, four turns at least.
 /// 12. It tells the friend to do one of the four actions with what it holds, chosen at random.
-[[nodiscard]] std::vector<Step> GiveFriendToy(uint32_t self, uint32_t friendly, uint32_t toy, bool handFull,
+/// The creature gives any other thing or food to a creature with the same steps.
+[[nodiscard]] std::vector<Step> GiveFriendToy(uint32_t self, uint32_t friendly, uint32_t toy, bool handFull, float nearDistance,
                                               const Random& random);
 constexpr float k_FriendPointsAtGiverSeconds = 5.0f;
 constexpr float k_WaitAfterGiftSeconds = 5.0f;

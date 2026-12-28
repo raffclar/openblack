@@ -445,7 +445,8 @@ void CreatureMindSystem::FriendBelievesInToy(const creature_plan_actions::Execut
                                              const creature_plan_actions::Situation& situation,
                                              std::optional<uint32_t> friendly)
 {
-	// As the creature sets off to play with a friend, the friend comes to believe in the thing of the game
+	// As the creature sets off to play with a friend or to give it a thing, the friend comes to believe in the thing.
+	// Before a gift, it first comes to believe in the giver.
 	if (!creature_plan_actions::FriendUsesInstrument(executor.build) || !friendly.has_value() ||
 	    !situation.instrument.has_value())
 	{
@@ -455,6 +456,10 @@ void CreatureMindSystem::FriendBelievesInToy(const creature_plan_actions::Execut
 	auto& registry = Locator::entitiesRegistry::value();
 	if (auto* mind = registry.Valid(other) ? registry.TryGet<CreatureMindState>(other) : nullptr)
 	{
+		if (creature_plan_actions::GivesThing(executor.build))
+		{
+			ComeAcross(other, *mind, static_cast<entt::entity>(situation.self));
+		}
 		ComeAcross(other, *mind, static_cast<entt::entity>(*situation.instrument));
 	}
 }

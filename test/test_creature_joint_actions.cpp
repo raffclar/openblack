@@ -181,12 +181,13 @@ TEST(CreatureJointActions, InCreatureIsleTheTwoFriendsSleepUntilEachHasRested)
 	EXPECT_EQ(agenda[9].animation, animations::k_Confused);
 }
 
-TEST(CreatureJointActions, OnlyTheTwoGamesWithAThingGiveTheFriendABeliefInIt)
+TEST(CreatureJointActions, TheGamesWithAThingAndTheGiftsGiveTheFriendABeliefInTheThing)
 {
 	using creature_plan_actions::Build;
 	EXPECT_TRUE(creature_plan_actions::FriendUsesInstrument(Build::PlayDiceWithCreature));
 	EXPECT_TRUE(creature_plan_actions::FriendUsesInstrument(Build::PlayThrowingGameWithFriend));
-	EXPECT_FALSE(creature_plan_actions::FriendUsesInstrument(Build::GiveFriendToy));
+	EXPECT_TRUE(creature_plan_actions::FriendUsesInstrument(Build::GiveFriendToy));
+	EXPECT_TRUE(creature_plan_actions::FriendUsesInstrument(Build::GiveFoodToCreature));
 	EXPECT_FALSE(creature_plan_actions::FriendUsesInstrument(Build::SleepWithFriend));
 }
 
@@ -494,7 +495,7 @@ TEST(CreatureJointActions, PlayingAThrowingGameWithAFriend)
 
 TEST(CreatureJointActions, GivingAToyToAFriend)
 {
-	const auto agenda = creature_mind::GiveFriendToy(k_Asker, k_Friend, 4, false, Always(2));
+	const auto agenda = creature_mind::GiveFriendToy(k_Asker, k_Friend, 4, false, 0.0f, Always(2));
 	ASSERT_EQ(agenda.size(), 12);
 	EXPECT_EQ(Ordered(agenda[1]).order.object, k_Asker);
 	EXPECT_TRUE(agenda[5].main);
@@ -503,6 +504,39 @@ TEST(CreatureJointActions, GivingAToyToAFriend)
 	EXPECT_EQ(agenda[10].kind, Step::Kind::WaitForFree);
 	EXPECT_EQ(agenda[10].turns, creature_mind::k_WaitForFreeTurns);
 	EXPECT_EQ(Ordered(agenda[11]).order.animation, 102u);
+}
+
+TEST(CreatureJointActions, GivingAThingOrFoodHasTheStepsOfTheToy)
+{
+	creature_plan_actions::Situation situation {.self = k_Asker};
+	situation.instrument = 4;
+	situation.friendly = creature_plan_actions::Situation::Friend {};
+	situation.giveNearDistance = 7.0f;
+	for (const auto* const action : {"GiveFriendToy", "GiveToCreature", "GiveFoodToCreature"})
+	{
+		const auto* executor = creature_plan_actions::For(action);
+		ASSERT_NE(executor, nullptr) << action;
+		const auto agenda = creature_plan_actions::Agenda(*executor, k_Friend, {}, situation, Always(2));
+		ASSERT_TRUE(agenda.has_value()) << action;
+		ASSERT_EQ(agenda->size(), 12) << action;
+		EXPECT_EQ(agenda->at(2).order.object, 4u) << action;
+		EXPECT_FLOAT_EQ(agenda->at(3).movement.maxDistance, 7.0f) << action;
+		EXPECT_EQ(agenda->at(6).object, 4u) << action;
+		EXPECT_EQ(Ordered(agenda->at(7)).order.object, 4u) << action;
+	}
+}
+
+TEST(CreatureJointActions, WithNothingToGiveThePlanFails)
+{
+	creature_plan_actions::Situation situation {.self = k_Asker};
+	situation.friendly = creature_plan_actions::Situation::Friend {};
+	for (const auto* const action : {"GiveFriendToy", "GiveToCreature", "GiveFoodToCreature"})
+	{
+		const auto* executor = creature_plan_actions::For(action);
+		EXPECT_FALSE(creature_plan_actions::Agenda(*executor, k_Friend, {}, situation, Always(2)).has_value()) << action;
+		EXPECT_TRUE(creature_plan_actions::FailsWithNoSteps(executor, situation, false)) << action;
+	}
+	EXPECT_FALSE(creature_plan_actions::FailsWithNoSteps(creature_plan_actions::For("SleepWithFriend"), situation, false));
 }
 
 TEST(CreatureJointActions, ShowingACitadelToAFriend)
@@ -585,7 +619,7 @@ TEST(CreatureJointActions, TheAskerPullsTheFaceOfEachOrder)
 	          (Faces {Cue::Playfulness, Cue::Playfulness, Cue::None}));
 	EXPECT_EQ(FacesOfOrders(creature_mind::PlayThrowingGameWithFriend(friends, 4, {}, {}, false)),
 	          (Faces {Cue::Grimace, Cue::None, Cue::None}));
-	EXPECT_EQ(FacesOfOrders(creature_mind::GiveFriendToy(k_Asker, k_Friend, 4, false, Always(2))),
+	EXPECT_EQ(FacesOfOrders(creature_mind::GiveFriendToy(k_Asker, k_Friend, 4, false, 0.0f, Always(2))),
 	          (Faces {Cue::Smile, Cue::Smile, Cue::Smile}));
 	EXPECT_EQ(FacesOfOrders(creature_mind::ShowFriendCitadel(friends, {.point = {50.0f, 2.0f, 50.0f}, .radius = 10.0f}, 3.0f,
 	                                                         2.0f, {1.0f, 2.0f, 3.0f}, false, InTurn({0, 0}))),
@@ -659,7 +693,7 @@ TEST(CreatureJointActions, TheAskerTakesTheLookOfEachOrder)
 	          (Looks {"thing", "thing", "-"}));
 	EXPECT_EQ(LooksOfOrders(creature_mind::PlayThrowingGameWithFriend(friends, 4, {}, {}, false)),
 	          (Looks {"ahead", "going", "-"}));
-	EXPECT_EQ(LooksOfOrders(creature_mind::GiveFriendToy(k_Asker, k_Friend, 4, false, Always(2))),
+	EXPECT_EQ(LooksOfOrders(creature_mind::GiveFriendToy(k_Asker, k_Friend, 4, false, 0.0f, Always(2))),
 	          (Looks {"ahead+flutter", "-", "-"}));
 	EXPECT_EQ(LooksOfOrders(creature_mind::ShowFriendCitadel(friends, {.point = {50.0f, 2.0f, 50.0f}, .radius = 10.0f}, 3.0f,
 	                                                         2.0f, {1.0f, 2.0f, 3.0f}, false, InTurn({0, 0}))),

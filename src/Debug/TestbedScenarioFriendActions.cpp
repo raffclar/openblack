@@ -350,6 +350,37 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .commands = {Smile(1, 0), Do("GiveFriendToy", 1, k_ActionDelay, 0)},
 	});
 	all.push_back({
+	    .id = "friends.give_food",
+	    .name = "Give food to another creature",
+	    .facet = Facet::Mind,
+	    .description = "A tiger and a lion of no player stand 30 apart. A toy ball lies at the feet of the tiger, and a "
+	                   "sheep stands near it. After one second, a script tells the tiger to give food to the lion, with "
+	                   "the ball as the thing to give.",
+	    .expected = "In the base game, the tiger gives the ball. In Creature Isle, it gives the sheep, because it looks for "
+	                "the best thing to eat itself, and it stops at its own height from the lion. The lion then picks up the "
+	                "thing.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
+	    .creatures = {Asker(), Partner()},
+	    .objects = {{.type = MobileStaticInfo::ToyBall, .offset = {-k_Apart * 0.5f, -8.0f}},
+	                {.type = AnimalInfo::Sheep, .offset = {-k_Apart * 0.5f, 14.0f}}},
+	    .commands = {Do("GiveFoodToCreature", 1, 1.0f, 0)},
+	});
+	all.push_back({
+	    .id = "friends.give_food_none",
+	    .name = "Give food to another creature with no food near",
+	    .facet = Facet::Mind,
+	    .description = "The same two creatures and the toy ball, but no sheep. After one second, a script tells the tiger to "
+	                   "give food to the lion, with the ball as the thing to give.",
+	    .expected = "In the base game, the tiger gives the ball. In Creature Isle, it finds nothing to eat, so its plan "
+	                "fails and it gives nothing.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
+	    .creatures = {Asker(), Partner()},
+	    .objects = {{.type = MobileStaticInfo::ToyBall, .offset = {-k_Apart * 0.5f, -8.0f}}},
+	    .commands = {Do("GiveFoodToCreature", 1, 1.0f, 0)},
+	});
+	all.push_back({
 	    .id = "friends.citadel",
 	    .name = "Show the citadel to a friend",
 	    .facet = Facet::Mind,

@@ -619,6 +619,7 @@ void CreatureMindSystem::SituateFriend(entt::entity creature, const creature_pla
 	case Build::PlayThrowingGameWithFriend:
 	case Build::PlayDiceWithCreature:
 	case Build::GiveFriendToy:
+	case Build::GiveFoodToCreature:
 	case Build::ShowFriendCitadel:
 	case Build::ShowFriendHome:
 	case Build::ShowFriendAttackMiracle:
