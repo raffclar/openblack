@@ -546,6 +546,9 @@ private:
 	void BelievedThingsToActOn(entt::entity creature, components::CreatureMindState& mind, creature_desires::Desire desire,
 	                           const std::function<bool(entt::entity)>& suitsAction, BelievedFacts& kept,
 	                           std::vector<creature_planner::ObjectCandidate>& found);
+	/// The best thing to eat that the creature knows of: of the things that it can eat alive, the most useful for its
+	/// hunger, the first of equals. None when it knows of no such thing.
+	[[nodiscard]] std::optional<entt::entity> SomethingToEat(entt::entity creature);
 	/// The whole thing that a thing shown to the creature is part of. The creature comes across the thing and the whole
 	/// thing. A creature is part of no whole thing.
 	[[nodiscard]] std::optional<entt::entity> WholeOfShownThing(entt::entity creature, components::CreatureMindState& mind,

@@ -539,6 +539,16 @@ TEST(CreatureJointActions, WithNothingToGiveThePlanFails)
 	EXPECT_FALSE(creature_plan_actions::FailsWithNoSteps(creature_plan_actions::For("SleepWithFriend"), situation, false));
 }
 
+TEST(CreatureJointActions, OnlyCreatureIsleLooksForTheFoodAndGivesFromItsHeight)
+{
+	const auto base = creature_friendship::FriendRuleOf(edition::Edition::Base);
+	EXPECT_FALSE(base.looksForFoodToGive);
+	EXPECT_FALSE(base.givesFromItsHeight);
+	const auto isle = creature_friendship::FriendRuleOf(edition::Edition::CreatureIsle);
+	EXPECT_TRUE(isle.looksForFoodToGive);
+	EXPECT_TRUE(isle.givesFromItsHeight);
+}
+
 TEST(CreatureJointActions, ShowingACitadelToAFriend)
 {
 	const auto friends = TwoFriends();

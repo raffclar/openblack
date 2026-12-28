@@ -663,6 +663,17 @@ void CreatureMindSystem::SituateFriend(entt::entity creature, const creature_pla
 		    mind_detail::ClearAreaFor(registry, creature, selfPoint,
 		                              creature_mind::SleepTogetherRadius(situation.height, situation.friendly->height), false);
 		break;
+	case Build::GiveFoodToCreature:
+		// The food that it finds takes the place of the thing of the plan. With nothing found, it has nothing to give.
+		if (_friends.looksForFoodToGive)
+		{
+			const auto food = SomethingToEat(creature);
+			situation.instrument = food.has_value() ? std::optional(entt::to_integral(*food)) : std::nullopt;
+		}
+		[[fallthrough]];
+	case Build::GiveFriendToy:
+		situation.giveNearDistance = _friends.givesFromItsHeight ? situation.height : 0.0f;
+		break;
 	case Build::DrinkWithFriend:
 		// The coast nearest the creature, and the sea nearest that coast, by its map of the land
 		situation.explorePlace = land::FindPlace(creature, creature_exploration::Kind::Coast, selfPoint, false);

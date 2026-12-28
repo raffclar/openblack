@@ -840,6 +840,22 @@ CreatureMindSystem::BelievedThingsToActOn(entt::entity creature, CreatureMindSta
 	return found;
 }
 
+std::optional<entt::entity> CreatureMindSystem::SomethingToEat(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* mind = registry.TryGet<CreatureMindState>(creature);
+	const auto* executor = creature_plan_actions::For("EatAlive");
+	if (mind == nullptr || executor == nullptr || !mind->desires.has_value() || !mind->learnt.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto food = BelievedThingsToActOn(creature, *mind, Desire::Hunger, [&](entt::entity thing) {
+		return mind_detail::Accepts(registry, executor->target, thing, creature);
+	});
+	const auto best = std::ranges::max_element(food, {}, &creature_planner::ObjectCandidate::usefulness);
+	return best != food.end() && best->usefulness > 0.0f ? std::optional(static_cast<entt::entity>(best->id)) : std::nullopt;
+}
+
 void CreatureMindSystem::BelievedThingsToActOn(entt::entity creature, CreatureMindState& mind, Desire desire,
                                                const std::function<bool(entt::entity)>& suitsAction, BelievedFacts& kept,
                                                std::vector<creature_planner::ObjectCandidate>& found)
