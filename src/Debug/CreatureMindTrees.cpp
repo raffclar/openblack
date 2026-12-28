@@ -19,6 +19,7 @@
 #include <entt/entity/entity.hpp>
 #include <fmt/format.h>
 
+#include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureMindView.h"
 #include "Creature/CreatureTreeView.h"
 #include "ECS/Components/CreatureMind.h"
@@ -84,13 +85,21 @@ bool OnPath(const std::vector<size_t>& path, size_t from, size_t to)
 	return found != path.end() && std::next(found) != path.end() && *std::next(found) == to;
 }
 
+/// The rules of the attributes of the game that runs
+creature_tree::AttributeRules RulesNow()
+{
+	const auto* tables = Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().GetTables() : nullptr;
+	return tables != nullptr ? tables->attributeRules : creature_tree::AttributeRules {};
+}
+
 std::string Attributes(const creature_tree::Belief& belief)
 {
+	const auto rules = RulesNow();
 	std::string text;
 	for (const auto attribute : creature_tree::SlotsFor(belief.type))
 	{
 		const auto value = belief.Value(attribute);
-		text += fmt::format("{}{}={}", text.empty() ? "" : ", ", creature_tree::Name(attribute),
+		text += fmt::format("{}{}={}", text.empty() ? "" : ", ", creature_tree::Name(attribute, rules),
 		                    value.has_value() ? creature_tree_view::ValueName(attribute, *value) : std::string("-"));
 	}
 	return text;
@@ -412,6 +421,7 @@ void CreatureMindTrees::DrawGraph(const creature_tree::Tree& tree, const Watch& 
                                   GraphView& view) noexcept
 {
 	const auto layout = creature_tree_view::LayOut(tree);
+	const auto rules = RulesNow();
 	const ImVec2 size {std::max(ImGui::GetContentRegionAvail().x, 100.0f), k_GraphHeight};
 	const auto corner = ImGui::GetCursorScreenPos();
 	const ImVec2 end {corner.x + size.x, corner.y + size.y};
@@ -522,7 +532,7 @@ void CreatureMindTrees::DrawGraph(const creature_tree::Tree& tree, const Watch& 
 		}
 		if (showText)
 		{
-			const auto label = creature_tree_view::NodeLabel(node);
+			const auto label = creature_tree_view::NodeLabel(node, rules);
 			const auto textSize = ImGui::CalcTextSize(label.c_str());
 			const float scale = fontSize / ImGui::GetFontSize();
 			draw->AddText(ImGui::GetFont(), fontSize, {c.x - textSize.x * scale * 0.5f, c.y - fontSize * 0.5f},
@@ -541,8 +551,8 @@ void CreatureMindTrees::DrawGraph(const creature_tree::Tree& tree, const Watch& 
 		ImGui::BeginTooltip();
 		if (node.test.has_value())
 		{
-			ImGui::Text("Node %zu tests %s, %zu examples, %zu branches", *under, creature_tree::Name(*node.test), node.examples,
-			            node.children.size());
+			ImGui::Text("Node %zu tests %s, %zu examples, %zu branches", *under, creature_tree::Name(*node.test, rules),
+			            node.examples, node.children.size());
 		}
 		else
 		{
@@ -569,7 +579,9 @@ void CreatureMindTrees::DrawTextTree(const creature_tree::Tree& tree, const Watc
 	const bool picked = Contains(paths.picked, index);
 	const bool changed = watch.changed.size() == tree.nodes.size() && watch.changed[index];
 	auto label = branch.has_value() ? fmt::format("= {} -> ", *branch) : std::string();
-	label += node.test.has_value() ? fmt::format("{}?", creature_tree::Name(*node.test)) : creature_tree_view::NodeLabel(node);
+	const auto rules = RulesNow();
+	label += node.test.has_value() ? fmt::format("{}?", creature_tree::Name(*node.test, rules))
+	                               : creature_tree_view::NodeLabel(node, rules);
 	label += fmt::format("{}{}{}###{}", planner ? "  [planner]" : "", picked ? "  [tested]" : "", changed ? "  [changed]" : "",
 	                     index);
 	const auto colour = !node.test.has_value() ? ToVec4(creature_tree_view::LeafColour(creature_tree_view::LeafValue(node)))

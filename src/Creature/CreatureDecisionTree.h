@@ -67,7 +67,21 @@ enum class Attribute : uint8_t
 constexpr size_t k_AttributeCount = static_cast<size_t>(Attribute::_Count);
 /// The game's tables use this for no attribute
 constexpr uint32_t k_NoAttribute = k_AttributeCount;
-[[nodiscard]] const char* Name(Attribute attribute);
+
+/// The names of the attributes in the debug readouts, by attribute
+using AttributeNames = std::array<const char*, k_AttributeCount>;
+constexpr AttributeNames k_BaseNames {
+    "allegiance", "origin",      "animate",         "player",      "harder than me", "creature type",
+    "type",       "life",        "tribe",           "town belief", "town needs",     "town size",
+    "desire",     "height",      "spell knowledge", "carrying",    "forest size",    "job",
+    "sex",        "object type", "abode type",      "being built", "on fire",
+};
+/// The names of Creature Isle. The fifth attribute is the animal type.
+constexpr AttributeNames k_IsleNames = [] {
+	auto names = k_BaseNames;
+	names.at(static_cast<size_t>(Attribute::HarderThanMe)) = "animal type";
+	return names;
+}();
 
 /// How many values a script's forced tree gives each attribute a branch for, by attribute. These are the ranges of
 /// the game's attribute tests. The game tests the "on fire" attribute with the test of the dominant desire, so that
@@ -79,6 +93,27 @@ constexpr AttributeRanges k_ScriptValueRanges {3,  3, 2,  8,  2, 17, 24, 2,  9, 
 /// The ranges of Creature Isle. The fifth attribute is the animal type, with a value for each animal row and one more.
 /// Creature Isle also has more creature types, miracles and object types.
 constexpr AttributeRanges k_IsleValueRanges {3, 3, 2, 8, 31, 19, 24, 2, 9, 4, 17, 3, 41, 4, 45, 46, 3, 17, 2, 41, 32768, 2, 41};
+/// Whether a belief keeps the value of each attribute from the first time that the creature saw the thing, by attribute.
+/// The kind of thing, its origin, whether it lives, its player number, the job, sex and tribe of a villager, the size of
+/// a town and the kind of a building or a mobile object do not change after the first sight. All other attributes change
+/// with the thing.
+using AttributeFlags = std::array<bool, k_AttributeCount>;
+constexpr AttributeFlags k_BaseKeptFromFirstSight = [] {
+	AttributeFlags kept {};
+	for (const auto attribute :
+	     {Attribute::Origin, Attribute::Animate, Attribute::PlayerNumber, Attribute::Type, Attribute::Tribe,
+	      Attribute::TownSize, Attribute::VillagerJob, Attribute::Sex, Attribute::MobileObjectType, Attribute::AbodeType})
+	{
+		kept.at(static_cast<size_t>(attribute)) = true;
+	}
+	return kept;
+}();
+/// In Creature Isle, a belief also keeps the animal type from the first sight
+constexpr AttributeFlags k_IsleKeptFromFirstSight = [] {
+	auto kept = k_BaseKeptFromFirstSight;
+	kept.at(static_cast<size_t>(Attribute::HarderThanMe)) = true;
+	return kept;
+}();
 /// The value of the animal type attribute for a thing that is not an animal
 constexpr uint32_t k_NotAnAnimal = 30;
 /// The rules of the attributes that are not the same in the two games
@@ -88,6 +123,10 @@ struct AttributeRules
 	/// The fifth attribute of each belief is the animal type of the thing, not whether the thing is a creature that is
 	/// taller than the creature of the player of the creature
 	bool animalTypeForHarder {false};
+	/// The names of the attributes in the debug readouts
+	AttributeNames names {k_BaseNames};
+	/// The attributes that a belief keeps from the first sight
+	AttributeFlags keptFromFirstSight {k_BaseKeptFromFirstSight};
 
 	bool operator==(const AttributeRules&) const = default;
 };
@@ -98,10 +137,15 @@ struct AttributeRules
 	case edition::Edition::Base:
 		return {};
 	case edition::Edition::CreatureIsle:
-		return {.ranges = k_IsleValueRanges, .animalTypeForHarder = true};
+		return {.ranges = k_IsleValueRanges,
+		        .animalTypeForHarder = true,
+		        .names = k_IsleNames,
+		        .keptFromFirstSight = k_IsleKeptFromFirstSight};
 	}
 	return {};
 }
+/// The name of an attribute in the debug readouts of the game that the rules are of
+[[nodiscard]] const char* Name(Attribute attribute, const AttributeRules& rules = {});
 
 /// The kinds of thing a creature has beliefs about, as the game numbers them
 namespace belief_types
@@ -232,14 +276,11 @@ constexpr uint32_t k_CarriesNothing = 29;
 [[nodiscard]] uint32_t CarryingValue(std::optional<uint32_t> objectType,
                                      uint32_t range = k_ScriptValueRanges[static_cast<size_t>(Attribute::Carrying)]);
 
-/// Whether a belief keeps the value of an attribute from the first time the creature saw the thing. The kind of thing,
-/// its origin, whether it lives, its player number, the job, sex and tribe of a villager, the size of a town and the
-/// kind of a building or a mobile object do not change after the first sight. All other attributes change with the
-/// thing.
-[[nodiscard]] bool KeptFromFirstSight(Attribute attribute);
+/// Whether a belief keeps the value of an attribute from the first time that the creature saw the thing
+[[nodiscard]] bool KeptFromFirstSight(Attribute attribute, const AttributeRules& rules = {});
 /// A belief about a thing as the creature knows it now. The kind of thing and the attributes that do not change come from
 /// the first sight. The other attributes of the first sight take their values now, when the thing has them now.
-[[nodiscard]] Belief WithFirstSight(const Belief& firstSight, const Belief& now);
+[[nodiscard]] Belief WithFirstSight(const Belief& firstSight, const Belief& now, const AttributeRules& rules = {});
 
 /// One example: a thing and the feedback for acting on it, from -1 to 1
 struct Episode
@@ -332,6 +373,6 @@ constexpr float k_MostUsefulness = 0.125f;
 /// the worst step. A value out of the range gives only leaves with the worst step.
 [[nodiscard]] Tree DistinctionTree(Attribute attribute, uint32_t value, const AttributeRanges& ranges = k_ScriptValueRanges);
 /// The tree as lines of text, for the debug readouts
-[[nodiscard]] std::vector<std::string> Describe(const Tree& tree);
+[[nodiscard]] std::vector<std::string> Describe(const Tree& tree, const AttributeRules& rules = {});
 
 } // namespace openblack::creature_tree

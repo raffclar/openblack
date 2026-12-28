@@ -35,13 +35,6 @@ constexpr float k_Third = 0.333333343f;
 constexpr double k_Log10Of2 = 0.30102999566398120;
 constexpr double k_GameLog2Of10 = 3.3219279368523034;
 
-constexpr std::array<const char*, k_AttributeCount> k_Names {
-    "allegiance", "origin",      "animate",         "player",      "harder than me", "creature type",
-    "type",       "life",        "tribe",           "town belief", "town needs",     "town size",
-    "desire",     "height",      "spell knowledge", "carrying",    "forest size",    "job",
-    "sex",        "object type", "abode type",      "being built", "on fire",
-};
-
 using enum Attribute;
 constexpr std::array k_Common {Allegiance, Origin, Animate, PlayerNumber, HarderThanMe, CreatureType, Type};
 constexpr std::array k_TownSlots {Allegiance,          Origin,        Animate,  PlayerNumber, HarderThanMe, CreatureType, Type,
@@ -148,7 +141,8 @@ size_t Grow(Tree& tree, std::vector<Episode> episodes, std::vector<Attribute> re
 	return index;
 }
 
-void DescribeNode(const Tree& tree, size_t index, size_t depth, std::vector<std::string>& lines, const std::string& prefix)
+void DescribeNode(const Tree& tree, const AttributeRules& rules, size_t index, size_t depth, std::vector<std::string>& lines,
+                  const std::string& prefix)
 {
 	const auto& node = tree.nodes.at(index);
 	const std::string indent(depth * 2, ' ');
@@ -157,18 +151,18 @@ void DescribeNode(const Tree& tree, size_t index, size_t depth, std::vector<std:
 		lines.push_back(fmt::format("{}{}{:+.1f} ({} examples)", indent, prefix, k_Buckets.at(node.bucket), node.examples));
 		return;
 	}
-	lines.push_back(fmt::format("{}{}{}?", indent, prefix, Name(*node.test)));
+	lines.push_back(fmt::format("{}{}{}?", indent, prefix, Name(*node.test, rules)));
 	for (const auto& [value, child] : node.children)
 	{
-		DescribeNode(tree, child, depth + 1, lines, fmt::format("{} -> ", value));
+		DescribeNode(tree, rules, child, depth + 1, lines, fmt::format("{} -> ", value));
 	}
 }
 } // namespace
 
-const char* creature_tree::Name(Attribute attribute)
+const char* creature_tree::Name(Attribute attribute, const AttributeRules& rules)
 {
 	const auto index = static_cast<size_t>(attribute);
-	return index < k_Names.size() ? k_Names.at(index) : "none";
+	return index < rules.names.size() ? rules.names.at(index) : "none";
 }
 
 const char* creature_tree::BeliefName(uint32_t type)
@@ -515,43 +509,29 @@ Tree creature_tree::DistinctionTree(Attribute attribute, uint32_t value, const A
 	return tree;
 }
 
-std::vector<std::string> creature_tree::Describe(const Tree& tree)
+std::vector<std::string> creature_tree::Describe(const Tree& tree, const AttributeRules& rules)
 {
 	std::vector<std::string> lines;
 	if (!tree.nodes.empty())
 	{
-		DescribeNode(tree, 0, 0, lines, "");
+		DescribeNode(tree, rules, 0, 0, lines, "");
 	}
 	return lines;
 }
 
-bool creature_tree::KeptFromFirstSight(Attribute attribute)
+bool creature_tree::KeptFromFirstSight(Attribute attribute, const AttributeRules& rules)
 {
-	switch (attribute)
-	{
-	case Attribute::Origin:
-	case Attribute::Animate:
-	case Attribute::PlayerNumber:
-	case Attribute::Type:
-	case Attribute::Tribe:
-	case Attribute::TownSize:
-	case Attribute::VillagerJob:
-	case Attribute::Sex:
-	case Attribute::MobileObjectType:
-	case Attribute::AbodeType:
-		return true;
-	default:
-		return false;
-	}
+	const auto index = static_cast<size_t>(attribute);
+	return index < rules.keptFromFirstSight.size() && rules.keptFromFirstSight.at(index);
 }
 
-creature_tree::Belief creature_tree::WithFirstSight(const Belief& firstSight, const Belief& now)
+creature_tree::Belief creature_tree::WithFirstSight(const Belief& firstSight, const Belief& now, const AttributeRules& rules)
 {
 	auto belief = firstSight;
 	for (size_t i = 0; i < k_AttributeCount; ++i)
 	{
 		const auto attribute = static_cast<Attribute>(i);
-		if (belief.values.at(i).has_value() && !KeptFromFirstSight(attribute) && now.values.at(i).has_value())
+		if (belief.values.at(i).has_value() && !KeptFromFirstSight(attribute, rules) && now.values.at(i).has_value())
 		{
 			belief.values.at(i) = now.values.at(i);
 		}

@@ -105,6 +105,13 @@ std::optional<entt::entity> EntityParam(const ecs::Registry& registry, const Jso
 	return entity;
 }
 
+/// The rules of the attributes of the game that runs
+creature_tree::AttributeRules RulesOf(const CreatureSources& sources)
+{
+	const auto* tables = sources.tables ? sources.tables() : nullptr;
+	return tables != nullptr ? tables->attributeRules : creature_tree::AttributeRules {};
+}
+
 const InfoConstants* Info(const WorldSources& sources)
 {
 	return sources.info ? sources.info() : nullptr;
@@ -972,6 +979,7 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 		    const auto* tables = sources.tables ? sources.tables() : nullptr;
 		    const auto& learnt = *mind.learnt;
 		    auto opinions = Json::array();
+		    const auto rules = RulesOf(sources);
 		    for (size_t a = 0; a < learnt.opinions.size(); ++a)
 		    {
 			    if (learnt.opinions[a] != 0.0f)
@@ -999,7 +1007,8 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 					    for (const auto attribute : creature_tree::SlotsFor(episode.belief.type))
 					    {
 						    const auto value = episode.belief.Value(attribute);
-						    attributes[creature_tree::Name(attribute)] = value.has_value() ? Json(*value) : Json(nullptr);
+						    attributes[creature_tree::Name(attribute, rules)] =
+						        value.has_value() ? Json(*value) : Json(nullptr);
 					    }
 					    examples.push_back({{"kind", creature_tree::BeliefName(episode.belief.type)},
 					                        {"attributes", std::move(attributes)},
@@ -1010,7 +1019,7 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 				        {{"tree", k == static_cast<size_t>(creature_mind_model::TreeKind::ActOn) ? "act on" : "activity"},
 				         {"desire", creature_desires::Name(static_cast<creature_desires::Desire>(d))},
 				         {"examples", std::move(examples)},
-				         {"lines", creature_tree::Describe(learnt.trees[k][d])}});
+				         {"lines", creature_tree::Describe(learnt.trees[k][d], rules)}});
 			    }
 		    }
 		    // The actions that the next stroke or slap can teach about, the oldest first, with the share of the lesson that
@@ -1065,6 +1074,7 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 		    {
 			    return QueryResult::Error("its learning isn't set up yet: its mind hasn't thought");
 		    }
+		    const auto rules = RulesOf(sources);
 		    std::optional<size_t> onlyDesire;
 		    if (const auto name = StringMember(context.params, "desire"); name.has_value())
 		    {
@@ -1143,7 +1153,7 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 							                        {"value_name", creature_tree_view::ValueName(*node.test, value)},
 							                        {"node", child}});
 						    }
-						    item["test"] = creature_tree::Name(*node.test);
+						    item["test"] = creature_tree::Name(*node.test, rules);
 						    item["branches"] = std::move(branches);
 						    // Each value of the range with no branch above is a branch with no examples: a leaf with the
 						    // value of this node, the mean of its examples
@@ -1165,7 +1175,8 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 					    for (const auto attribute : creature_tree::SlotsFor(episode.belief.type))
 					    {
 						    const auto value = episode.belief.Value(attribute);
-						    attributes[creature_tree::Name(attribute)] = value.has_value() ? Json(*value) : Json(nullptr);
+						    attributes[creature_tree::Name(attribute, rules)] =
+						        value.has_value() ? Json(*value) : Json(nullptr);
 					    }
 					    examples.push_back({{"order", e + 1},
 					                        {"kind", creature_tree::BeliefName(episode.belief.type)},
@@ -1225,6 +1236,7 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 		    const auto entity = std::get<entt::entity>(creature);
 		    const auto& mind = registry->Get<const CreatureMindState>(entity);
 		    const auto kind = NumberMember(context.params, "kind");
+		    const auto rules = RulesOf(sources);
 		    auto counts = Json::object();
 		    auto beliefs = Json::array();
 		    for (const auto& belief : mind.beliefs.InListOrder())
@@ -1245,7 +1257,7 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 				    for (const auto attribute : creature_tree::SlotsFor(held->type))
 				    {
 					    const auto value = held->Value(attribute);
-					    attributes[creature_tree::Name(attribute)] = value.has_value() ? Json(*value) : Json(nullptr);
+					    attributes[creature_tree::Name(attribute, rules)] = value.has_value() ? Json(*value) : Json(nullptr);
 				    }
 			    }
 			    beliefs.push_back({{"thing", ToId(belief.thing)},

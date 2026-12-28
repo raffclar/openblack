@@ -558,7 +558,9 @@ void CreatureMindSystem::ComeAcrossThing(entt::entity creature, components::Crea
 	{
 		if (const auto now = mind_detail::BeliefNowOf(registry, thing, creature, *kind, place))
 		{
-			beliefs::TakeIn(*added.belief, added.isNew, *now);
+			const auto* tables = GetTables();
+			beliefs::TakeIn(*added.belief, added.isNew, *now,
+			                tables != nullptr ? tables->attributeRules : creature_tree::AttributeRules {});
 		}
 	}
 	if (added.isNew || added.belief == nullptr || beliefs::SightChangesTests(before, *added.belief))

@@ -262,11 +262,11 @@ std::string creature_tree_view::ValueName(Attribute attribute, uint32_t value)
 	return name != nullptr ? fmt::format("{} {}", value, name) : std::to_string(value);
 }
 
-std::string creature_tree_view::NodeLabel(const Node& node)
+std::string creature_tree_view::NodeLabel(const Node& node, const creature_tree::AttributeRules& rules)
 {
 	if (node.test.has_value())
 	{
-		return creature_tree::Name(*node.test);
+		return creature_tree::Name(*node.test, rules);
 	}
 	return fmt::format("{:+.1f} ({})", LeafValue(node), node.examples);
 }

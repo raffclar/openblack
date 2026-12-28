@@ -35,7 +35,8 @@ bool openblack::creature_object_beliefs::TakesInAgain(uint32_t kind)
 	return kind != creature_tree::belief_types::k_Abode;
 }
 
-void openblack::creature_object_beliefs::TakeIn(Belief& belief, bool isNew, const creature_tree::Belief& now)
+void openblack::creature_object_beliefs::TakeIn(Belief& belief, bool isNew, const creature_tree::Belief& now,
+                                                const creature_tree::AttributeRules& rules)
 {
 	// A belief with no attributes yet takes all of them, as a new belief does
 	if (isNew || !belief.attributes.has_value())
@@ -45,7 +46,7 @@ void openblack::creature_object_beliefs::TakeIn(Belief& belief, bool isNew, cons
 	}
 	if (TakesInAgain(belief.kind))
 	{
-		belief.attributes = creature_tree::WithFirstSight(*belief.attributes, now);
+		belief.attributes = creature_tree::WithFirstSight(*belief.attributes, now, rules);
 	}
 }
 
