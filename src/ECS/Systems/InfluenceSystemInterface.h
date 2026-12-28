@@ -143,6 +143,8 @@ public:
 	/// and lets out a mana path back towards the border; otherwise the hum is stopped. Neither changes while the hand is
 	/// not drawn.
 	virtual void ShowHandInfluence(std::chrono::duration<float, std::milli> gameTime) = 0;
+	/// Stops the hum of the hand past the border at once
+	virtual void StopHandHum() = 0;
 
 	/// How much a place is in a player's influence, from -1 to 1, as every rule of the game asks it: the player's own
 	/// influence (see PlayerOwnInfluence). Where that is none or less, it is the own influence of the first ally, in the

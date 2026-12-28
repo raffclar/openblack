@@ -186,8 +186,11 @@ public:
 	/// The row of hints of the gestures the hand waits for, at the bottom right of the screen
 	[[nodiscard]] virtual const gesture_hints::Row& GetHints() const = 0;
 	/// Once a frame, by the game's time: the hints fade while the advisors' words show, and while they show their dots
-	/// run and their collars turn
-	virtual void StepHints(float seconds, bool wordsShowing) = 0;
+	/// run and their collars turn. In Creature Isle, a script that holds the cinema bars takes the hints away. They come
+	/// back at the start of their shapes when the script lets the bars go.
+	virtual void StepHints(float seconds, bool wordsShowing, bool scriptHoldsBars) = 0;
+	/// Whether the sparks of a selection draw round the hand (see gesture_hints::ShowsSelectionSparks)
+	[[nodiscard]] virtual bool ShowsSelectionSparks(bool scriptHoldsBars, bool demoPlays) const = 0;
 	/// A gesture's shape shown on the land as if it had just been drawn and recognised, without anyone drawing it (a
 	/// reward showing the gesture of a power-up): its square, so many metres across, laid on the land from a corner
 	/// towards the east and south. The gesture of another player is heard at the place of that player's hand; none for a

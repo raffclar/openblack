@@ -16,6 +16,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 
 namespace openblack::virtual_influence
 {
@@ -122,6 +123,20 @@ void Switch(State& state, bool on);
 /// the last place it was in is still in influence and unshielded
 [[nodiscard]] bool HumPlays(const State& state, bool handShielded, bool handInInfluence, bool anchorShielded,
                             bool anchorInInfluence);
+
+/// Whether the hum stops at once while a script holds the cinema bars. In the base game, a hum that plays then continues to
+/// the end of its sample.
+[[nodiscard]] constexpr bool ScriptBarsStopHum(edition::Edition edition, bool scriptHoldsBars) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return scriptHoldsBars;
+	}
+	return false;
+}
 
 /// Where the mana path leads back to: halfway from the hand to the last place it was in influence, as map positions,
 /// rounded to the nearest step
