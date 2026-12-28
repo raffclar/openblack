@@ -78,6 +78,7 @@ public:
 	[[nodiscard]] bool HoldsRun() const override;
 	[[nodiscard]] bool HoldsFixedStep() const override;
 	[[nodiscard]] bool HoldsFixedStepAtService() const override;
+	[[nodiscard]] bool RunsFixedStep() const override;
 	[[nodiscard]] bool PictureWaits() const override;
 	[[nodiscard]] uint64_t ViewWrites() const override { return _viewWrites; }
 	void RecordInputOnLoad(const std::filesystem::path& path) override;

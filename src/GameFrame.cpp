@@ -109,6 +109,7 @@
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/HighDetailSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
+#include "ECS/Systems/InspectorSystemInterface.h"
 #include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
@@ -500,8 +501,11 @@ bool Game::StartTurnsBesideDraw(bool besideEncode)
 	const bool turnWaits = Locator::landSystem::has_value() && Locator::landSystem::value().IsTurnSplit();
 	// While the game stops for a minimised window, no turn plays
 	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
-	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked || gameStops ||
-	    !turn_beside_draw::PlaysBesideWhileTurnWaits(turnWaits, loop.turnStoppedBeside))
+	// A picture that a tool takes after a step with a fixed frame time shows the last stepped frame again. A turn beside
+	// the draw of that frame moves the bodies of the creatures but not their eyes, so the turn plays in the next frame.
+	const bool toolSteps = Locator::inspector::has_value() && Locator::inspector::value().RunsFixedStep();
+	if (toolSteps || _scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked ||
+	    gameStops || !turn_beside_draw::PlaysBesideWhileTurnWaits(turnWaits, loop.turnStoppedBeside))
 	{
 		return false;
 	}

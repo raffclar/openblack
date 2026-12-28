@@ -1082,17 +1082,21 @@ TEST(InspectorRunControl, AFixedStepHoldsTheFramesAfterIt)
 	inspector.Add(std::move(provider));
 	EXPECT_FALSE(game->HoldsFixedStepAtFrame());
 
+	EXPECT_FALSE(game->RunsFixedStep());
 	Ask(inspector, R"({"query": "game.step", "params": {"frames": 2, "fixed_ms": 16}})");
 	EXPECT_FALSE(game->HoldsFixedStepAtFrame());
 	game->Frame();
 	EXPECT_FALSE(game->HoldsFixedStepAtFrame());
 	game->Frame();
+	// The last stepped frame is a part of the step, so no turn plays beside its draw
+	EXPECT_TRUE(game->RunsFixedStep());
 	// The next frame ends the step and pauses the game
 	EXPECT_TRUE(game->HoldsFixedStepAtFrame());
 	EXPECT_FALSE(game->HoldsFixedStep());
 	game->Frame();
 	EXPECT_TRUE(game->HoldsFixedStep());
 	EXPECT_TRUE(game->HoldsFixedStepAtFrame());
+	EXPECT_FALSE(game->RunsFixedStep());
 
 	// A step of turns ends at its turn
 	Ask(inspector, R"({"query": "game.step", "params": {"turns": 1, "fixed_ms": 16}})");
@@ -1107,6 +1111,7 @@ TEST(InspectorRunControl, AFixedStepHoldsTheFramesAfterIt)
 	// A step without a fixed frame time gives back the frame time from before the fixed steps
 	Ask(inspector, R"({"query": "game.step", "params": {"frames": 1}})");
 	EXPECT_FALSE(target.fixedMs.has_value());
+	EXPECT_FALSE(game->RunsFixedStep());
 	game->Frame();
 	game->Frame();
 	EXPECT_FALSE(game->HoldsFixedStep());

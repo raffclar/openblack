@@ -149,6 +149,8 @@ public:
 		}
 		return _control.Stepping() ? _control.EndsAtFrame(_target.GetTurn()) : _target.IsPaused();
 	}
+	/// Whether a step with a fixed frame time runs
+	[[nodiscard]] bool RunsFixedStep() const { return _control.Stepping() && _frameTimeAfterStep.has_value(); }
 	/// Whether the tool holds the run: the game is paused between the tool's steps, or a step of the tool runs
 	[[nodiscard]] bool HoldsRun() const { return _target.IsPaused() || _control.Stepping(); }
 	/// The frames served so far

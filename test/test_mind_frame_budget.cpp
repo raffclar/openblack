@@ -198,3 +198,15 @@ TEST(MindFrameBudget, AFrameWithNoBudgetNeverStopsBeforeAPlayer)
 	budget.AddMindTime(1000.0f);
 	EXPECT_FALSE(budget.StopsBefore(10));
 }
+
+// The frame draws the poses of the turn that ended before a turn that can stop starts
+TEST(MindFrameBudget, ATurnThatCanStopWaitsForTheDrawOfTheTurnBeforeIt)
+{
+	using openblack::simulation::NextTurnStartsInFrame;
+	EXPECT_FALSE(NextTurnStartsInFrame(true, true));
+	// No turn ended in this frame: the turn starts at once
+	EXPECT_TRUE(NextTurnStartsInFrame(false, true));
+	// A turn that cannot stop starts at once, so that a computer that is behind the game server catches up
+	EXPECT_TRUE(NextTurnStartsInFrame(true, false));
+	EXPECT_TRUE(NextTurnStartsInFrame(false, false));
+}

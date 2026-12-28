@@ -744,6 +744,11 @@ bool InspectorSystem::HoldsFixedStepAtService() const
 	return _game != nullptr && _game->HoldsFixedStepAtFrame();
 }
 
+bool InspectorSystem::RunsFixedStep() const
+{
+	return _game != nullptr && _game->RunsFixedStep();
+}
+
 bool InspectorSystem::PictureWaits() const
 {
 	return _screenshots != nullptr && _screenshots->WaitsForFrames();
