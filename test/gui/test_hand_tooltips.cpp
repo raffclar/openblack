@@ -377,3 +377,15 @@ TEST(HandToolTips, ARemovedIconComesBackWhenTheCameraOfTheScriptLetsGo)
 	toolTips.ProcessTurn();
 	EXPECT_TRUE(toolTips.GetShown().has_value());
 }
+
+TEST(HandToolTips, CreatureIsleNamesTheWorkshopAndTheWonderInPlaceOfTap)
+{
+	const auto names = world_tooltip::BuildingNamesOf(openblack::edition::Edition::CreatureIsle);
+	const auto tapOf = [&names](openblack::AbodeNumber type) { return TapOffer(TapKind::Knock, names.Of(type)); };
+	EXPECT_EQ(tapOf(openblack::AbodeNumber::Workshop),
+	          (Offer {.index = world_tooltip::k_Workshop, .action = ToolTipAction::Apply}));
+	EXPECT_EQ(tapOf(openblack::AbodeNumber::Wonder),
+	          (Offer {.index = world_tooltip::k_Wonder, .action = ToolTipAction::Apply}));
+	EXPECT_EQ(tapOf(openblack::AbodeNumber::Creche).index, k_Tap);
+	EXPECT_EQ(world_tooltip::BuildingNamesOf(openblack::edition::Edition::Base), world_tooltip::BuildingNames {});
+}

@@ -19,6 +19,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 #include "Magic/HeldCastRules.h"
 
@@ -129,8 +130,41 @@ constexpr uint32_t k_WoodAmount = 139;
 constexpr uint32_t k_Build = 125;
 /// "Graveyard", what a scaffold held over a planned graveyard says: its info's text for building it. The buildings'
 /// names (Abode, Totem, Village Store, Creche, Workshop, Wonder, Graveyard, Village Centre, Football Pitch, Miracle
-/// Dispenser, Field) are shown this way only, never over a standing building.
+/// Dispenser, Field) are shown this way, and in the base game never over a standing building.
 constexpr uint32_t k_Graveyard = 147;
+constexpr uint32_t k_Workshop = 145;
+constexpr uint32_t k_Wonder = 146;
+
+/// The standing buildings that show their own name, by their tooltips. None for a building with no name to show.
+struct BuildingNames
+{
+	std::optional<uint32_t> workshop;
+	std::optional<uint32_t> wonder;
+
+	/// The name that a kind of building shows in place of "Tap"
+	[[nodiscard]] constexpr std::optional<uint32_t> Of(AbodeNumber type) const noexcept
+	{
+		if (type == AbodeNumber::Workshop)
+		{
+			return workshop;
+		}
+		return type == AbodeNumber::Wonder ? wonder : std::nullopt;
+	}
+
+	bool operator==(const BuildingNames&) const = default;
+};
+/// The names of a game. The base game shows none. Creature Isle names the workshops and the wonders.
+[[nodiscard]] constexpr BuildingNames BuildingNamesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.workshop = k_Workshop, .wonder = k_Wonder};
+	}
+	return {};
+}
 
 /// The game's text of its first tooltip, and how many there are
 constexpr uint32_t k_FirstToolTipText = 0xE73;

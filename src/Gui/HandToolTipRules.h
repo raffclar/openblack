@@ -134,8 +134,8 @@ enum class TapKind : uint8_t
 	Open,
 };
 
-/// The tooltip of a tap, by the Action button
-[[nodiscard]] Offer TapOffer(TapKind kind);
+/// The tooltip of a tap, by the Action button. A building that shows its name shows it in place of "Tap".
+[[nodiscard]] Offer TapOffer(TapKind kind, std::optional<uint32_t> buildingName = std::nullopt);
 
 /// The tooltip over a scroll that a script put in the world: "Reminder" after the script starts it. Before that, it is
 /// the tooltip of the help text that the kind of scroll has in Creature Isle, such as "Swap Creature". A kind with no

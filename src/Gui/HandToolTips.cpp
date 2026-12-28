@@ -49,6 +49,7 @@
 #include "ECS/WorkshopRules.h"
 #include "ECS/WorldObjects.h"
 #include "Gui/WorldToolTipRules.h"
+#include "Gui/WorldToolTips.h"
 #include "InfoConstants.h"
 #include "InfoExtras.h"
 #include "Locator.h"
@@ -194,7 +195,9 @@ std::optional<Offer> TapOf(entt::entity object)
 	// A town's building, but not its village centre, is knocked on
 	if (const auto* abode = registry.TryGet<const Abode>(object))
 	{
-		return abode->type != AbodeNumber::TownCentre ? std::optional(TapOffer(TapKind::Knock)) : std::nullopt;
+		return abode->type != AbodeNumber::TownCentre
+		           ? std::optional(TapOffer(TapKind::Knock, world_tooltip::NamesOfBuildings().Of(abode->type)))
+		           : std::nullopt;
 	}
 	if (registry.AllOf<SpellDispenser>(object))
 	{
