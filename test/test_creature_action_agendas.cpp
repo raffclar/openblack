@@ -737,6 +737,23 @@ TEST(CreatureActionAgendas, InCreatureIsleEatingFromAPileWithFoodInTheHandFails)
 	EXPECT_FALSE(plan_actions::FailsWithNoSteps(nullptr, holding, isle));
 }
 
+// Each cast of a creature miracle at a creature takes a creature that it can cast at. Creature Isle does not cast at a
+// creature in a fight. The base game casts at any creature.
+TEST(CreatureActionAgendas, InCreatureIsleACreatureMiracleIsNotCastAtACreatureInAFight)
+{
+	for (const auto* name : {"CastMakeCreatureFreeze", "CastMakeCreatureSmall", "CastMakeCreatureItchy"})
+	{
+		const auto* cast = plan_actions::For(name);
+		ASSERT_NE(cast, nullptr) << name;
+		EXPECT_EQ(cast->target, plan_actions::Target::CastableCreature) << name;
+	}
+	const auto* amusing = plan_actions::For("CastAmusingSpellOnCreature");
+	ASSERT_NE(amusing, nullptr);
+	EXPECT_EQ(amusing->target, plan_actions::Target::FriendlyCreature);
+	EXPECT_FALSE(plan_actions::CastSkipsFighters(edition::Edition::Base));
+	EXPECT_TRUE(plan_actions::CastSkipsFighters(edition::Edition::CreatureIsle));
+}
+
 // Throwing a ball at something throws a toy it can pick up; kicking one about is only done to a ball
 TEST(CreatureActionAgendas, BallGamesArePlayedWithToys)
 {

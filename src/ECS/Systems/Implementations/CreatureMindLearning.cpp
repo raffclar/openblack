@@ -524,11 +524,10 @@ void CreatureMindSystem::RememberAction(entt::entity creature, CreatureMindState
 	{
 		return;
 	}
-	const auto& species = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(body->species);
+	const auto* info = LoadedCreatureRow(creature::InfoRow(body->species));
 	const auto desire = forgotten->desire;
-	const auto approval = creature_learning::ForgottenOrderApproval(
-	    *forgotten, tables->rules.at(static_cast<size_t>(desire)), row < species.size() ? species.at(row).orderApproval : 0.0f);
+	const auto approval = creature_learning::ForgottenOrderApproval(*forgotten, tables->rules.at(static_cast<size_t>(desire)),
+	                                                                info != nullptr ? info->orderApproval : 0.0f);
 	if (!approval.has_value())
 	{
 		return;

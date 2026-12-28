@@ -24,6 +24,9 @@
 namespace openblack::animals::script_dolphin
 {
 
+/// The row of the dolphin in the mobile objects of Creature Isle. The dolphin takes its model and its help texts from it.
+inline constexpr uint32_t k_InfoRow = 32;
+
 /// The map units that a new dolphin swims in one turn
 inline constexpr int32_t k_StartSpeed = 18000;
 

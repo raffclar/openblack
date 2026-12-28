@@ -131,7 +131,7 @@ inline constexpr Table k_IsleTable {.lastCreate = ObjectType::FemaleCreature,
 	return k_BaseTable;
 }
 
-/// Whether CREATE accepts the type: from the marker to the last type of the table
+/// Whether CREATE, POPULATE_CONTAINER and IS_OF_TYPE accept the type: from the marker to the last type of the table
 [[nodiscard]] constexpr bool IsCreatable(const Table& table, int32_t type) noexcept
 {
 	return type >= static_cast<int32_t>(ObjectType::Marker) && type <= static_cast<int32_t>(table.lastCreate);

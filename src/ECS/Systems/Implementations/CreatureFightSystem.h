@@ -25,6 +25,7 @@
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/PosedModel.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
+#include "ECS/Systems/SavedStateInterface.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "ECS System implementations should only be included in Locator.cpp"
@@ -38,8 +39,27 @@ class FightCameraModel;
 namespace openblack::ecs::systems
 {
 
+class CreatureFightSystem;
+
+/// The saved state of the switches that the scripts of Creature Isle set for their fights
+class IsleFightSwitchState final: public SavedStateInterface
+{
+public:
+	explicit IsleFightSwitchState(CreatureFightSystem& fights)
+	    : _fights(&fights)
+	{
+	}
+	void SaveState(reflection::BinaryWriter& out) const override;
+	bool LoadState(reflection::BinaryReader& in) override;
+
+private:
+	CreatureFightSystem* _fights;
+};
+
 class CreatureFightSystem final: public CreatureFightSystemInterface
 {
+	friend class IsleFightSwitchState;
+
 public:
 	explicit CreatureFightSystem(creature_fight::HitCount hitCount = creature_fight::HitCount::Blows,
 	                             const creature_fight::FightRules& rules = {}, fight_view::EditionRules viewRules = {})
@@ -143,6 +163,9 @@ public:
 	void SetFightLock(int32_t value) override { _fightLock = value; }
 	[[nodiscard]] bool FightLocked() const override { return _fightLock != 0; }
 	void SetFightQueueOnly(int32_t value) override { _fightQueueOnly = value; }
+	[[nodiscard]] SavedStateInterface* GetIsleSwitchState() override { return &_isleSwitchState; }
+	[[nodiscard]] bool IsleSwitchesUsed() const override { return _exitHeld || _fightLock != 0 || _fightQueueOnly != 0; }
+	void ResetIsleSwitches() override;
 	void ClearQueue(entt::entity creature) override;
 	[[nodiscard]] bool FightMusicHeard(const glm::vec3& camera) const override;
 	void LoseFightHealth(entt::entity creature, float damage) override;
@@ -364,6 +387,7 @@ private:
 	/// The switches of Creature Isle that the scripts set for their fights. The base game never sets them.
 	int32_t _fightLock {0};
 	int32_t _fightQueueOnly {0};
+	IsleFightSwitchState _isleSwitchState {*this};
 	/// A press on a body is held: the sparkle added last charges
 	bool _markHeld {false};
 	/// The point on the opponent's body that the hand goes to, from the last drawing

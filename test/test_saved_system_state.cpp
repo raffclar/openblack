@@ -34,6 +34,7 @@
 
 #include "3D/CameraTrack.h"
 #include "3D/WaterRings.h"
+#include "CHLApi.h"
 #include "Camera/CameraBookmarks.h"
 #include "Camera/ScriptCameraModel.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -48,6 +49,7 @@
 #include "ECS/Systems/Implementations/CinematicDirectorSystem.h"
 #include "ECS/Systems/Implementations/CreatureAudioSystem.h"
 #include "ECS/Systems/Implementations/CreatureCaveSystem.h"
+#include "ECS/Systems/Implementations/CreatureFightSystem.h"
 #include "ECS/Systems/Implementations/CreatureHelpSystem.h"
 #include "ECS/Systems/Implementations/CreatureMindSystem.h"
 #include "ECS/Systems/Implementations/CreaturePhysiologySystem.h"
@@ -266,6 +268,48 @@ TEST(SavedSystemState, TheEndOfTheControlOfTheSpeedShowsTheWordsAgain)
 	control.StartGameSpeed(6);
 	control.Reset();
 	EXPECT_FALSE(control.HidesSpeedWords());
+}
+
+TEST(SavedSystemState, TheFightSwitchesOfCreatureIsleComeBack)
+{
+	CreatureFightSystem saved;
+	// The base game sets no switch, so its saves have no section
+	EXPECT_FALSE(saved.IsleSwitchesUsed());
+	saved.SetFightExit(false);
+	EXPECT_FALSE(saved.IsleSwitchesUsed());
+	saved.SetFightLock(1);
+	EXPECT_TRUE(saved.IsleSwitchesUsed());
+	saved.SetFightQueueOnly(1);
+	saved.SetFightCameraExit(false);
+	CreatureFightSystem loaded;
+	LoadInto(*loaded.GetIsleSwitchState(), StateOf(*saved.GetIsleSwitchState()));
+	EXPECT_TRUE(loaded.FightLocked());
+	EXPECT_TRUE(loaded.IsExitHeld());
+	EXPECT_FALSE(loaded.GetFightExit());
+	EXPECT_EQ(StateOf(*loaded.GetIsleSwitchState()), StateOf(*saved.GetIsleSwitchState()));
+	// A save with no section puts the switches back
+	loaded.ResetIsleSwitches();
+	EXPECT_FALSE(loaded.IsleSwitchesUsed());
+	EXPECT_TRUE(loaded.GetFightExit());
+	// The switch of the base game stays as its scripts set it
+	loaded.SetFightExit(false);
+	loaded.ResetIsleSwitches();
+	EXPECT_FALSE(loaded.GetFightExit());
+}
+
+TEST(SavedSystemState, TheVillagerSoundSwitchOfCreatureIsleComesBack)
+{
+	chlapi::CHLApi saved;
+	const auto baseBytes = StateOf(saved);
+	saved.SetVillagerSoundOn(false);
+	// Only the switch that is off goes in the save, so the saves of the base game stay the same
+	EXPECT_GT(StateOf(saved).size(), baseBytes.size());
+	chlapi::CHLApi loaded;
+	LoadInto(loaded, StateOf(saved));
+	EXPECT_FALSE(loaded.IsVillagerSoundOn());
+	// A save with no value for the switch puts it on again
+	LoadInto(loaded, baseBytes);
+	EXPECT_TRUE(loaded.IsVillagerSoundOn());
 }
 
 TEST(SavedSystemState, TheCreaturesVoiceSwitchesComeBack)

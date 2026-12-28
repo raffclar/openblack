@@ -275,6 +275,7 @@ std::vector<Action> EachCommand()
 	                       .position = {7.0f, 8.0f, 9.0f},
 	                       .goal = {-10, 20},
 	                       .speed = 1.25f},
+	    CreatureActionSeen {.creature = Entity(46), .action = 0x01020304},
 	};
 }
 
@@ -315,7 +316,7 @@ Action RandomAction(std::mt19937& random)
 		return value;
 	};
 	const auto vector = [&]() { return glm::vec3 {number(), number(), number()}; };
-	switch (bits(random) % 79)
+	switch (bits(random) % 80)
 	{
 	case 0:
 		return LeashKey {.key = static_cast<creature_leash::LeashKey>(bits(random) % 3)};
@@ -749,6 +750,8 @@ Action RandomAction(std::mt19937& random)
 		                          .position = vector(),
 		                          .goal = {static_cast<int32_t>(bits(random)), static_cast<int32_t>(bits(random))},
 		                          .speed = number()};
+	case 79:
+		return CreatureActionSeen {.creature = entity(), .action = bits(random)};
 	default:
 		return PlayerLeft {};
 	}
@@ -814,7 +817,7 @@ TEST(TurnCodec, EachCommandHasItsSize)
 	const std::vector<size_t> sizes {2,   5,  9,  5,  53, 5,  10, 18, 5, 49, 17, 5,  5,  5,  9,  12, 1,  18, 11, 5,  19,
 	                                 15,  7,  5,  1,  2,  1,  61, 5,  2, 1,  14, 10, 18, 1,  58, 1,  5,  51, 5,  16, 7,
 	                                 1,   1,  13, 1,  2,  9,  13, 1,  1, 8,  1,  5,  37, 3,  10, 34, 2,  15, 78, 20, 36,
-	                                 107, 14, 85, 25, 17, 14, 14, 30, 8, 40, 36, 7,  45, 15, 35, 36, 40, 30};
+	                                 107, 14, 85, 25, 17, 14, 14, 30, 8, 40, 36, 7,  45, 15, 35, 36, 40, 30, 9};
 	const auto commands = EachCommand();
 	ASSERT_EQ(commands.size(), sizes.size());
 	for (size_t i = 0; i < commands.size(); ++i)
@@ -952,6 +955,11 @@ TEST(TurnCodec, EachCommandHasItsSize)
 		if (std::holds_alternative<DebugVillagerPath>(commands[i]))
 		{
 			tag = 87;
+		}
+		// The help that told a player what the creature wants has the tag 88
+		if (std::holds_alternative<CreatureActionSeen>(commands[i]))
+		{
+			tag = 88;
 		}
 		EXPECT_EQ(static_cast<size_t>(TagOf(commands[i])), tag) << i;
 	}

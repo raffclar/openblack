@@ -105,14 +105,27 @@ bool creature_watching::MeterShows(uint32_t lastShown, uint32_t turn)
 	return turn - lastShown > k_MeterTurns;
 }
 
-uint32_t creature_watching::StateToLearnFrom(const VillagerAtWork& villager)
+uint32_t creature_watching::StateToLearnFrom(const VillagerAtWork& villager, const VillagerLessonRules& rules)
 {
-	const auto state = villager.state == k_WaitForAnimationState ? villager.finalState : villager.state;
+	const bool showsNextState =
+	    villager.state == k_WaitForAnimationState || (rules.pathShowsNextState && villager.state == k_MoveOnPathState);
+	const auto state = showsNextState ? villager.finalState : villager.state;
 	if (state == k_GoToStoragePitForFoodState && villager.distanceToGoal > k_FarFromPitMetres)
 	{
 		return k_DecideWhatToDoState;
 	}
 	return state;
+}
+
+bool creature_watching::ShowsSkill(size_t skill, float distanceToGoal, const VillagerLessonRules& rules)
+{
+	const bool onlyNearGoal = rules.buildAndStoreOnlyNearGoal && (skill == k_BuildSkill || skill == k_UseStoragePitSkill);
+	return !onlyNearGoal || distanceToGoal <= k_FarFromPitMetres;
+}
+
+bool creature_watching::GoesAfterVillager(bool knowsSkillNow, const VillagerLessonRules& rules)
+{
+	return !rules.followsOnlyWhenLearnt || knowsSkillNow;
 }
 
 bool creature_watching::WatchesVillagers(const Watcher& watcher)

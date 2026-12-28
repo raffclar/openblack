@@ -499,8 +499,10 @@ void KickAway(entt::entity creature, const Creature& body, const Transform& tran
 	const auto direction = creature_object_actions::KickDirection(forward, lean, transform.scale.x);
 	const auto velocity = (ShownSize(body) * creature_object_actions::k_KickSpeedPerSize) * direction;
 	const auto* points = PointsOf(body);
-	const auto foot = points != nullptr && points->rightFoot < animation.boneMatrices.size()
-	                      ? glm::vec3(creature::PosedBone(points->rightFoot, animation.boneMatrices, PlacementOf(transform))[3])
+	// The foot is where the newest turn posed it. The bones that a frame draws are not the same on every computer.
+	const auto pose = creature::TurnPose(animation.newerTurnPose, animation.boneMatrices, PlacementOf(transform));
+	const auto foot = points != nullptr && points->rightFoot < pose.bones.size()
+	                      ? glm::vec3(creature::PosedBone(points->rightFoot, pose.bones, pose.placement)[3])
 	                      : transform.position;
 	PlayKickSound(registry, target, foot);
 

@@ -99,6 +99,8 @@ struct Tables
 	std::array<std::vector<creature_tree::Attribute>, k_DesireCount> attributes {};
 	/// The ranges of the attributes and the meaning of the fifth attribute, by the game that runs
 	creature_tree::AttributeRules attributeRules {};
+	/// What the creature learns from the work of a villager, by the game that runs
+	creature_watching::VillagerLessonRules villagerLessons {};
 	std::array<DesireTexts, k_DesireCount> texts {};
 	std::vector<creature_watching::SkillRule> skills;
 	std::vector<creature_watching::MiracleRule> miracles;

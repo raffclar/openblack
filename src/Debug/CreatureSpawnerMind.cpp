@@ -293,7 +293,9 @@ void CreatureSpawner::DrawLearning(entt::entity entity) noexcept
 				                k == 0 ? "the whole thing" : "what to act on", episodes.size(), k, d);
 				if (ImGui::TreeNode(label.c_str()))
 				{
-					for (const auto& line : creature_tree::Describe(learnt.trees.at(k).at(d)))
+					for (const auto& line :
+					     creature_tree::Describe(learnt.trees.at(k).at(d),
+					                             tables != nullptr ? tables->attributeRules : creature_tree::AttributeRules {}))
 					{
 						ImGui::TextUnformatted(line.c_str());
 					}

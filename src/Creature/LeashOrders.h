@@ -73,6 +73,8 @@ struct Tapped
 	bool leashTarget {true};
 	/// A miracle bubble that can be taken only once
 	bool miracleBubble {false};
+	/// In Creature Isle, a script can stop the leash from acting on the thing. A double tap then does nothing to it.
+	bool cannotBeLeashed {false};
 };
 
 /// What a single tap does. Held untied, the leash gives an order on a thing or on the land. A tap on the creature itself
@@ -81,7 +83,7 @@ struct Tapped
 [[nodiscard]] Tap OnTap(const Leash& leash, const Tapped& tapped);
 /// What the second tap of a double tap does. Tied, a double tap on what the leash is tied to, or on the creature,
 /// unties it, and on anything else does nothing. Untied, it ties the leash to the thing tapped; a miracle bubble that
-/// can be taken only once is taken as usual instead.
+/// can be taken only once is taken as usual instead. Untied, it does nothing to a thing that cannot be leashed.
 [[nodiscard]] Tap OnDoubleTap(const Leash& leash, const Tapped& tapped);
 
 /// The hand's tooltips for the leash, by their place among the game's tooltips. Each shows the Action button's mouse.

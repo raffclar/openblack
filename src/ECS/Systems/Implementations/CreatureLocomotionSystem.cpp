@@ -171,12 +171,9 @@ Fractions FractionsOf(CreatureType species)
 {
 	if (Locator::infoConstants::has_value())
 	{
-		const auto& creatures = Locator::infoConstants::value().creature;
-		const auto row = creature::InfoRow(species);
-		if (row < creatures.size())
+		if (const auto* info = LoadedCreatureRow(creature::InfoRow(species)); info != nullptr)
 		{
-			const auto& info = creatures.at(row);
-			return {.slow = info.slowSpeed, .walk = info.walkSpeed, .run = info.runSpeed, .runAway = info.runAwayDistance};
+			return {.slow = info->slowSpeed, .walk = info->walkSpeed, .run = info->runSpeed, .runAway = info->runAwayDistance};
 		}
 	}
 	return {.slow = k_DefaultSlowFraction,
@@ -1512,17 +1509,22 @@ void CreatureLocomotionSystem::Place(entt::entity creature, glm::vec3 position)
 	}
 }
 
-void CreatureLocomotionSystem::PlaceWithoutWalking(entt::entity creature, glm::vec3 position)
+void CreatureLocomotionSystem::PlaceInFight(entt::entity creature, glm::vec3 position)
 {
 	Place(creature, position);
-	auto& registry = Locator::entitiesRegistry::value();
 	// The body shows its own size at once, also when it lands in its temple's pen
-	ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
+	ecs::archetypes::CreatureArchetype::ShowOwnSize(Locator::entitiesRegistry::value(), creature);
 	// The body keeps its last pose as both poses, at its old place, until its next turn
 	if (Locator::creatureAnimationSystem::has_value())
 	{
 		Locator::creatureAnimationSystem::value().HoldTurnPose(creature);
 	}
+}
+
+void CreatureLocomotionSystem::PlaceWithoutWalking(entt::entity creature, glm::vec3 position)
+{
+	PlaceInFight(creature, position);
+	auto& registry = Locator::entitiesRegistry::value();
 	// The route starts again at the new place, and the walk or turn stops. A walk step of the plan is then complete.
 	if (auto* self = registry.TryGet<CreatureLocomotion>(creature))
 	{

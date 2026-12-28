@@ -34,9 +34,11 @@
 #include "Creature/ClanCreatureOrder.h"
 #include "Creature/CreatureFileLoad.h"
 #include "Creature/CreatureHandRules.h"
+#include "Creature/CreatureLearning.h"
 #include "Creature/LeashReport.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLeash.h"
+#include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/LeftGame.h"
 #include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/ObserverInterfaces.h"
@@ -216,6 +218,22 @@ void LogRefused(openblack::PlayerNames player, std::string_view command, entt::e
 	{
 		SPDLOG_LOGGER_WARN(logger, "The turn refuses the {} of player {} on thing {}: {}", command, static_cast<int>(player),
 		                   entt::to_integral(thing), why);
+	}
+}
+
+/// The player saw an action of the creature. Only the player of the creature can say this.
+void MarkCreatureActionSeen(openblack::ecs::Registry& registry, openblack::PlayerNames player, const CreatureActionSeen& seen)
+{
+	// The creature can go from the world before the turn of the command
+	if (!registry.Valid(seen.creature))
+	{
+		return;
+	}
+	const auto* body = registry.TryGet<const openblack::ecs::components::Creature>(seen.creature);
+	auto* mind = registry.TryGet<openblack::ecs::components::CreatureMindState>(seen.creature);
+	if (body != nullptr && body->owner == player && mind != nullptr && mind->learnt.has_value())
+	{
+		openblack::creature_learning::MarkSeenAsTold(mind->learnt->contexts, seen.action);
 	}
 }
 
@@ -1231,6 +1249,10 @@ void Run(const Command& command, uint32_t turn, const TurnCommandSourceInterface
 			    {
 				    openblack::Locator::helpProfileSystem::value().DoReport(action);
 			    }
+		    }
+		    else if constexpr (std::is_same_v<Kind, CreatureActionSeen>)
+		    {
+			    MarkCreatureActionSeen(registry, command.player, action);
 		    }
 		    else if constexpr (std::is_same_v<Kind, FishScare>)
 		    {

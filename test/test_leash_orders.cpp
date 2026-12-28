@@ -79,6 +79,17 @@ TEST(LeashOrders, ADoubleTapTiesAndUnties)
 	EXPECT_EQ(OnDoubleTap({}, {.object = k_Tree}), Tap::Normal);
 }
 
+// In Creature Isle, a double tap does nothing to a thing that a script stopped the leash from acting on
+TEST(LeashOrders, ADoubleTapDoesNothingToAThingThatCannotBeLeashed)
+{
+	EXPECT_EQ(OnDoubleTap(Held(), {.object = k_Tree, .cannotBeLeashed = true}), Tap::Nothing);
+	EXPECT_EQ(OnDoubleTap(Held(), {.object = k_Tree, .miracleBubble = true, .cannotBeLeashed = true}), Tap::Nothing);
+	// Tied, the double tap unties the leash as before
+	EXPECT_EQ(OnDoubleTap(TiedTo(k_Tree), {.object = k_Tree, .cannotBeLeashed = true}), Tap::Untie);
+	// A single tap still gives the order
+	EXPECT_EQ(OnTap(Held(), {.object = k_Tree, .cannotBeLeashed = true}), Tap::OrderOnThing);
+}
+
 TEST(LeashOrders, TheLeashToolTips)
 {
 	EXPECT_EQ(ToolTipFor(Held(), {}), k_FocusCreatureTip);

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -23,16 +24,21 @@
 
 #include "CHLApi.h"
 #include "Creature/CreatureSpells.h"
+#include "ECS/Components/Abode.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureHeldScale.h"
 #include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/PhysicsEntry.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "Locator.h"
+#include "Physics/Body.h"
+#include "ScriptHeaders/ScriptEnums.h"
 #include "ScriptHeaders/ScriptPropertyNumbers.h"
 
 namespace property_numbers = openblack::script::property_numbers;
@@ -182,7 +188,11 @@ public:
 		return object;
 	}
 
+	[[nodiscard]] ecs::PhysicsEntry* Find(entt::entity object) override { return object == entry.entity ? &entry : nullptr; }
+
 	std::vector<Removal> removals;
+	/// The one thing with a body
+	ecs::PhysicsEntry entry;
 };
 
 using Results = std::vector<std::pair<lhvm::VMValue, lhvm::DataType>>;
@@ -259,6 +269,7 @@ protected:
 	}
 };
 
+constexpr int32_t k_IsleHealth = 1;
 constexpr int32_t k_IsleScale = 8;
 constexpr int32_t k_IsleActualHeight = 20;
 constexpr int32_t k_IsleHeight = 21;
@@ -361,6 +372,23 @@ TEST_F(IslePropertyNatives, AnObjectOfTheWorldStaysDrawnWhereItIs)
 	EXPECT_FLOAT_EQ(registry.Get<ecs::components::Transform>(creature).position.x, 100.0f);
 }
 
+// In Creature Isle, the health of a building that is not built is how much of it is built
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, TheHealthOfABuildingThatIsNotBuiltIsHowMuchOfItIsBuilt)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto abode = registry.Create();
+	registry.Assign<ecs::components::Abode>(abode, ecs::components::Abode {});
+	registry.Assign<ecs::components::BuildProgress>(abode, ecs::components::BuildProgress {.built = 0.3f});
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleHealth, abode), 0.3f);
+	SetProperty(k_IsleHealth, abode, 0.6f);
+	EXPECT_FLOAT_EQ(registry.Get<ecs::components::BuildProgress>(abode).built, 0.6f);
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleHealth, abode), 0.6f);
+	// A set below none builds none of it
+	SetProperty(k_IsleHealth, abode, -1.0f);
+	EXPECT_FLOAT_EQ(registry.Get<ecs::components::BuildProgress>(abode).built, 0.0f);
+}
+
 TEST(ScriptPropertyNumbers, OnlyCreatureIsleEndsTheFlightOfAThingThatGetsAHeight)
 {
 	EXPECT_FALSE(property_numbers::k_BaseTable.yPositionEndsFlight);
@@ -369,6 +397,10 @@ TEST(ScriptPropertyNumbers, OnlyCreatureIsleEndsTheFlightOfAThingThatGetsAHeight
 	EXPECT_TRUE(property_numbers::k_IsleTable.flyingSetLands);
 	EXPECT_FALSE(property_numbers::k_BaseTable.scaleHoldsCreature);
 	EXPECT_TRUE(property_numbers::k_IsleTable.scaleHoldsCreature);
+	EXPECT_FALSE(property_numbers::k_BaseTable.healthOfUnbuiltIsBuilt);
+	EXPECT_TRUE(property_numbers::k_IsleTable.healthOfUnbuiltIsBuilt);
+	EXPECT_FALSE(property_numbers::k_BaseTable.yPositionFromFlight);
+	EXPECT_TRUE(property_numbers::k_IsleTable.yPositionFromFlight);
 }
 
 // The intro of Creature Isle throws a missionary from the ark, then gives him the height 0 before it moves him
@@ -401,4 +433,36 @@ TEST_F(IslePropertyNatives, AHeightLeavesAThingOnTheLandWhereItIs)
 	SetProperty(k_IsleYPosition, thing, 2.0f);
 	EXPECT_TRUE(dynamic_cast<RemoveRecordingDynamics&>(Locator::dynamicsSystem::value()).removals.empty());
 	EXPECT_FLOAT_EQ(registry.Get<ecs::components::Transform>(thing).position.y, 2.0f);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, TheHeightOfAFlyingThingIsTheHeightOfItsBody)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto thing = registry.Create();
+	registry.Assign<ecs::components::Transform>(thing, ecs::components::Transform {.position = {678.0f, 9.0f, 1044.0f},
+	                                                                               .rotation = glm::mat3(1.0f),
+	                                                                               .scale = glm::vec3(1.0f)});
+	auto& entry = dynamic_cast<RemoveRecordingDynamics&>(Locator::dynamicsSystem::value()).entry;
+	entry.entity = thing;
+	entry.body = std::make_unique<physics::Body>(physics::BodySetup {}, physics::Shape {});
+	entry.body->SetPoseDirect(glm::mat3(1.0f), {678.0f, 12.5f, 1044.0f});
+	// Out of flight, it gives its own height
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleYPosition, thing), 9.0f);
+	registry.Assign<ecs::components::InPhysics>(thing);
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleYPosition, thing), 12.5f);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, TheTypeTestAcceptsTheTypesOfCreatureIsle)
+{
+	const auto creature = MakeCreature(1.0f);
+	Locator::entitiesRegistry::value().Assign<ecs::components::DumbCreature>(creature);
+	const auto isOfType = [creature](int32_t type) {
+		const auto results = Call("IS_OF_TYPE", {Object(creature), Int(type), Int(5000)});
+		return !results.empty() && results.front().first.floatVal != 0.0f;
+	};
+	EXPECT_TRUE(isOfType(static_cast<int32_t>(script::ObjectType::DumbCreature)));
+	EXPECT_FALSE(isOfType(static_cast<int32_t>(script::ObjectType::Creature)));
+	EXPECT_FALSE(isOfType(static_cast<int32_t>(script::ObjectType::Last)));
 }

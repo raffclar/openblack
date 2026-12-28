@@ -193,9 +193,8 @@ void CreatureMindSystem::EndRunAway(entt::entity creature, CreatureMindState& mi
 	{
 		return;
 	}
-	const auto& creatures = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(body->species);
-	if (row >= creatures.size())
+	const auto* info = LoadedCreatureRow(creature::InfoRow(body->species));
+	if (info == nullptr)
 	{
 		return;
 	}
@@ -215,7 +214,7 @@ void CreatureMindSystem::EndRunAway(entt::entity creature, CreatureMindState& mi
 	}
 	if (from.has_value() &&
 	    creature_emote::RanFarEnough(gutils::GetDistanceInMetres(map_coords::FromMetres(glm::xz(at->position)), *from),
-	                                 creatures.at(row).runAwayDistance))
+	                                 info->runAwayDistance))
 	{
 		mind.desireSeenTo = true;
 	}
