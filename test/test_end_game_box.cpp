@@ -232,6 +232,21 @@ TEST(EndGameBox, TheBoxOpacityIsCutOffToAWholeStep)
 	EXPECT_EQ(BoxOpacity(-0.5f), 0);
 }
 
+TEST(EndGameBox, CreatureIsleHasNoTabForTheConditions)
+{
+	using openblack::end_game_box::PlaceOf;
+	using openblack::end_game_box::Tab;
+	using openblack::end_game_box::TabsOf;
+	EXPECT_EQ(TabsOf(true).size(), 3u);
+	EXPECT_EQ(PlaceOf(Tab::GameOver, true), 0u);
+	EXPECT_EQ(PlaceOf(Tab::Conditions, true), 1u);
+	EXPECT_EQ(PlaceOf(Tab::Statistics, true), 2u);
+	EXPECT_EQ(TabsOf(false).size(), 2u);
+	EXPECT_EQ(PlaceOf(Tab::GameOver, false), 0u);
+	EXPECT_FALSE(PlaceOf(Tab::Conditions, false).has_value());
+	EXPECT_EQ(PlaceOf(Tab::Statistics, false), 1u);
+}
+
 TEST(SetupMessageOpacity, ABoxBehindAMessageDimsByThreeQuartersOfTheMessageFade)
 {
 	using openblack::gui::SetupMessage;

@@ -9,7 +9,10 @@
 
 #include "EndGameBoxRules.h"
 
+#include <algorithm>
 #include <array>
+#include <optional>
+#include <span>
 #include <string>
 
 #include "PlayerSlots.h"
@@ -142,6 +145,20 @@ std::u16string GodName(PlayerNames god, std::optional<std::u16string_view> human
 		name += static_cast<char16_t>(digit);
 	}
 	return name + u"]";
+}
+
+std::span<const Tab> TabsOf(bool conditionsTab) noexcept
+{
+	static constexpr std::array k_WithConditions {Tab::GameOver, Tab::Conditions, Tab::Statistics};
+	static constexpr std::array k_WithoutConditions {Tab::GameOver, Tab::Statistics};
+	return conditionsTab ? std::span<const Tab>(k_WithConditions) : std::span<const Tab>(k_WithoutConditions);
+}
+
+std::optional<size_t> PlaceOf(Tab tab, bool conditionsTab) noexcept
+{
+	const auto tabs = TabsOf(conditionsTab);
+	const auto place = std::ranges::find(tabs, tab);
+	return place != tabs.end() ? std::optional(static_cast<size_t>(place - tabs.begin())) : std::nullopt;
 }
 
 } // namespace openblack::end_game_box

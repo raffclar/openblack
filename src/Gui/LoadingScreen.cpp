@@ -20,10 +20,12 @@
 #include <glm/common.hpp>
 #include <spdlog/spdlog.h>
 
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Graphics/Texture2D.h"
 #include "Graphics/VideoOverlay.h"
 #include "Gui/GlyphTexture.h"
+#include "Gui/InterfaceTexts.h"
 #include "Gui/JpegPicture.h"
 #include "Gui/ScreenFit.h"
 #include "Locator.h"
@@ -37,8 +39,6 @@ using openblack::filesystem::Path;
 
 namespace
 {
-/// The scripts the game's text is in, in the order the game reads them
-constexpr std::array k_TextScripts = {"InfoScript2.txt", "InfoScriptPatch2.txt", "InfoScriptMultiplayer2.txt"};
 /// The front end's font
 constexpr std::string_view k_Font = "j0";
 /// The front end's button atlas, 256 pixels square
@@ -139,7 +139,8 @@ std::unique_ptr<LoadingScreen> LoadingScreen::Create()
 {
 	auto& fileSystem = Locator::filesystem::value();
 	TextDatabase texts;
-	for (const auto* script : k_TextScripts)
+	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	for (const auto& script : interface_texts::ScriptsOf(gameEdition))
 	{
 		texts.AddScript(ReadIfExists(fileSystem.GetPath<Path::Scripts>() / script));
 	}
