@@ -1169,6 +1169,12 @@ openblack_setup_and_add_test(test_input_method_rules gui/test_input_method_rules
 openblack_setup_and_add_test(test_new_player_box gui/test_new_player_box.cpp)
 openblack_setup_and_add_test(test_creature_names test_creature_names.cpp)
 openblack_setup_and_add_test(test_creature_help test_creature_help.cpp)
+openblack_setup_and_add_test(
+  test_creature_help_network test_creature_help_network.cpp
+)
+openblack_setup_and_add_test(
+  test_creature_kick_pose test_creature_kick_pose.cpp
+)
 openblack_setup_and_add_test(test_help_messages test_help_messages.cpp)
 openblack_setup_and_add_test(test_help_numbers test_help_numbers.cpp)
 openblack_setup_and_add_test(test_object_draw_list test_object_draw_list.cpp)

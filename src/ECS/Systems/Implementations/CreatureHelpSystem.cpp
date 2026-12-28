@@ -20,6 +20,7 @@
 #include "3D/CreatureBody.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
+#include "Commands/PlayerCommands.h"
 #include "Creature/CreatureLearning.h"
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreaturePlanner.h"
@@ -40,6 +41,7 @@
 #include "ECS/Systems/DialogueControlSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
+#include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "InfoConstants.h"
@@ -199,6 +201,34 @@ void Say(std::string_view script, uint32_t text)
 	vm.StartScript(std::string(script), script::start::StartableScripts());
 }
 
+bool NetworkGame()
+{
+	return Locator::time::has_value() && Locator::time::value().IsNetworkGame();
+}
+
+/// The player saw the newest action of the creature, because the help told what the creature wants. In a network game,
+/// each computer tells only the help of its own player. Thus a command marks the mind on every computer at the same
+/// turn. The game server has no player, so it sends no command.
+void MarkNewestActionSeen(entt::entity creature, PlayerNames owner, CreatureMindState& mind)
+{
+	if (!mind.learnt.has_value() || mind.learnt->contexts.empty())
+	{
+		return;
+	}
+	auto& newest = mind.learnt->contexts.back();
+	if (!NetworkGame())
+	{
+		newest.seen = true;
+		return;
+	}
+	if (Locator::handSystem::has_value() && Locator::handSystem::value().IsOwnPlayer(owner) &&
+	    Locator::playerCommandSystem::has_value())
+	{
+		Locator::playerCommandSystem::value().Submit(
+		    player_commands::CreatureActionSeen {.creature = creature, .action = newest.action});
+	}
+}
+
 help::Memory& MemoryOf(ecs::Registry& registry, entt::entity creature)
 {
 	if (auto* help = registry.TryGet<CreatureHelpMemory>(creature); help != nullptr)
@@ -280,7 +310,10 @@ void CreatureHelpSystem::Tell(entt::entity creature, const help::Message& messag
 	case help::Telling::StageScript:
 	{
 		const auto land = static_cast<uint32_t>(registry.Context().mapScriptGlobals.landNumber);
-		if (const auto script = help::StageScript(message.kind, land); script.has_value() && Locator::vm::has_value())
+		// The lesson scripts do not start in a network game. Thus the mind, which is the same on every computer, stays as
+		// it is.
+		if (const auto script = help::StageScript(message.kind, land);
+		    script.has_value() && Locator::vm::has_value() && !NetworkGame())
 		{
 			Locator::vm::value().StartScript(std::string(*script), script::start::StartableScripts());
 			if (auto* mind = registry.TryGet<CreatureMindState>(creature); mind != nullptr)
@@ -303,13 +336,12 @@ void CreatureHelpSystem::Tell(entt::entity creature, const help::Message& messag
 			    *text);
 		}
 		// The help about what the creature wants or why it acts also marks its mind
-		const auto marks =
-		    help::MarksOfTelling(message.kind, Locator::time::has_value() && Locator::time::value().IsNetworkGame());
+		const auto marks = help::MarksOfTelling(message.kind, NetworkGame());
 		if (auto* mind = registry.TryGet<CreatureMindState>(creature); mind != nullptr)
 		{
-			if (marks.newestSeen && mind->learnt.has_value() && !mind->learnt->contexts.empty())
+			if (marks.newestSeen)
 			{
-				mind->learnt->contexts.back().seen = true;
+				MarkNewestActionSeen(creature, registry.Get<const Creature>(creature).owner, *mind);
 			}
 			mind->showingDesire = mind->showingDesire || marks.showsDesire;
 		}
