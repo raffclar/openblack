@@ -20,6 +20,7 @@
 #include <GameSocket.h>
 #include <LHVM.h>
 #include <SaveSlots.h>
+#include <WorldFile.h>
 #include <glm/gtx/vec_swizzle.hpp>
 #include <spdlog/spdlog.h>
 
@@ -251,23 +252,28 @@ void Game::FollowGameEnd()
 	}
 }
 
+namespace
+{
+edition::Edition EditionOfGame()
+{
+	return Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+}
+} // namespace
+
 void Game::ReadStartFiles()
 {
 	if (_challengePath.has_value())
 	{
 		return;
 	}
-	auto& fileSystem = Locator::filesystem::value();
-	// Each edition has the challenge file in its own folder
-	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
-	const auto files = edition::StartFilesOf(gameEdition);
-	_challengePath = fileSystem.GetPath<filesystem::Path::Scripts>() / files.questFolder / "challenge.chl";
+	UseStartFiles({});
 	if (!_launchSwitches.settingsFile.has_value())
 	{
 		return;
 	}
 	// The game opens the settings file from its own folder. When the file does not open, the usual files stay. A "\" of the
 	// name divides the folders on each system.
+	auto& fileSystem = Locator::filesystem::value();
 	const std::filesystem::path settingsFile(launch_switches::GamePath(*_launchSwitches.settingsFile));
 	if (!fileSystem.Exists(settingsFile))
 	{
@@ -275,24 +281,48 @@ void Game::ReadStartFiles()
 		return;
 	}
 	const auto bytes = fileSystem.ReadAll(settingsFile);
-	const auto settings = launch_switches::SettingsOf(
-	    std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), files.settingsMapFile);
-	// Creature Isle reads the files of the settings file only from its own folder. The base game uses its usual folders.
-	const auto namedFile = [&files, &fileSystem](std::string_view named) {
-		return edition::NamedStartFile(std::filesystem::path(named), files, fileSystem.GetEditionFolder());
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The settings file is {}", player_profiles::PathForLog(settingsFile));
+	UseStartFiles(launch_switches::SettingsOf(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()),
+	                                          edition::StartFilesOf(EditionOfGame()).settingsMapFile));
+}
+
+void Game::UseStartFiles(launch_switches::SettingsFile named)
+{
+	const auto& fileSystem = Locator::filesystem::value();
+	// Each edition has the challenge file in its own folder
+	const auto files = edition::StartFilesOf(EditionOfGame());
+	// Creature Isle reads the named files only from its own folder. The base game uses its usual folders.
+	const auto namedFile = [&files, &fileSystem](std::string_view name) {
+		return edition::NamedStartFile(std::filesystem::path(name), files, fileSystem.GetEditionFolder());
 	};
-	if (settings.questFolder.has_value())
+	_namedStartFiles = std::move(named);
+	_challengePath = fileSystem.GetPath<filesystem::Path::Scripts>() / files.questFolder / "challenge.chl";
+	_mapScriptFile.reset();
+	if (_namedStartFiles.questFolder.has_value())
 	{
-		_challengePath = namedFile(launch_switches::ChallengePath(*settings.questFolder));
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Settings file {}: the challenge file is {}",
-		                   player_profiles::PathForLog(settingsFile), player_profiles::PathForLog(*_challengePath));
+		_challengePath = namedFile(launch_switches::ChallengePath(*_namedStartFiles.questFolder));
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The challenge file is {}", player_profiles::PathForLog(*_challengePath));
 	}
-	if (settings.mapFile.has_value())
+	if (_namedStartFiles.mapFile.has_value())
 	{
-		_mapScriptFile = namedFile(launch_switches::GamePath(*settings.mapFile));
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Settings file {}: the map script is {}",
-		                   player_profiles::PathForLog(settingsFile), player_profiles::PathForLog(*_mapScriptFile));
+		_mapScriptFile = namedFile(launch_switches::GamePath(*_namedStartFiles.mapFile));
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The map script is {}", player_profiles::PathForLog(*_mapScriptFile));
 	}
+}
+
+gamesave::StartFileNames Game::StartFilesToSave()
+{
+	ReadStartFiles();
+	return {.questFolder = _namedStartFiles.questFolder.value_or(""),
+	        .mapScript = _namedStartFiles.mapFile.value_or(""),
+	        .settingsFile = _launchSwitches.settingsFile.value_or("")};
+}
+
+void Game::TakeSavedStartFiles(const gamesave::StartFileNames& names)
+{
+	const auto named = [](const std::string& name) { return name.empty() ? std::nullopt : std::optional(name); };
+	_launchSwitches.settingsFile = named(names.settingsFile);
+	UseStartFiles({.questFolder = named(names.questFolder), .mapFile = named(names.mapScript)});
 }
 
 const std::filesystem::path& Game::ChallengePath()

@@ -70,7 +70,8 @@ TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 	                                                            .shownVersion = 100,
 	                                                            .settingsMapFile = true,
 	                                                            .settingsFilesInOwnFolder = true,
-	                                                            .playsWithNoChallengeFile = true}));
+	                                                            .playsWithNoChallengeFile = true,
+	                                                            .savesStartFiles = true}));
 }
 
 // With no challenge file, the original Creature Isle loads no script and the start continues. In the base game,
@@ -98,6 +99,8 @@ TEST(Edition, OnlyCreatureIsleKeepsItsProfilesInASubFolder)
 TEST(Edition, OnlyCreatureIsleReadsTheMapScriptOfASettingsFile)
 {
 	EXPECT_FALSE(StartFilesOf(Edition::Base).settingsMapFile);
+	EXPECT_FALSE(StartFilesOf(Edition::Base).savesStartFiles);
+	EXPECT_TRUE(StartFilesOf(Edition::CreatureIsle).savesStartFiles);
 	EXPECT_TRUE(StartFilesOf(Edition::CreatureIsle).settingsMapFile);
 }
 
