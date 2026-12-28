@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 
 /// How a creature learns by watching. Grown up enough, it learns the ordinary skills it sees villagers practise (building,
@@ -154,9 +155,43 @@ constexpr uint32_t k_GoToStoragePitForFoodState = 33;
 constexpr uint32_t k_DecideWhatToDoState = 163;
 /// A villager on its way to the storage pit for food shows nothing to learn while it is farther than this from the pit
 constexpr float k_FarFromPitMetres = 40.0f;
+/// The villager state of a walk along a path
+constexpr uint32_t k_MoveOnPathState = 29;
+/// The ordinary skills that a villager shows only near its goal in Creature Isle, by their number in the game's table
+constexpr size_t k_BuildSkill = 0;
+constexpr size_t k_UseStoragePitSkill = 3;
+/// The rules of the skills that a creature sees in the work of a villager, which are not the same in the two games
+struct VillagerLessonRules
+{
+	/// A villager that walks along a path shows the state that it goes to
+	bool pathShowsNextState {false};
+	/// A villager shows how to build and how to use the storage pit only when it is near its goal
+	bool buildAndStoreOnlyNearGoal {false};
+	/// The creature goes after the villager only when it learns the skill at this sighting, not at each sighting
+	bool followsOnlyWhenLearnt {false};
+
+	bool operator==(const VillagerLessonRules&) const = default;
+};
+/// The rules of the game. All three are of Creature Isle.
+[[nodiscard]] constexpr VillagerLessonRules VillagerLessonRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.pathShowsNextState = true, .buildAndStoreOnlyNearGoal = true, .followsOnlyWhenLearnt = true};
+	}
+	return {};
+}
 /// The state whose skill a creature can learn from a villager: the state it goes back to while it waits for an
 /// animation, and none to learn while it is still far on its way to the storage pit for food
-[[nodiscard]] uint32_t StateToLearnFrom(const VillagerAtWork& villager);
+[[nodiscard]] uint32_t StateToLearnFrom(const VillagerAtWork& villager, const VillagerLessonRules& rules = {});
+/// Whether a villager shows the skill of its state at this distance from its goal, in metres
+[[nodiscard]] bool ShowsSkill(size_t skill, float distanceToGoal, const VillagerLessonRules& rules = {});
+/// Whether the creature goes after the villager that it learns from. The value tells if the creature knows the skill
+/// after the sighting.
+[[nodiscard]] bool GoesAfterVillager(bool knowsSkillNow, const VillagerLessonRules& rules = {});
 
 /// What the creature is like when it sees a villager at work
 struct Watcher

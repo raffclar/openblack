@@ -19,9 +19,6 @@
 namespace openblack::ecs::script_populate
 {
 
-/// The kinds of thing a script may fill a container with: the scripts' object types from the first to the forty-first
-[[nodiscard]] bool IsValidType(int32_t type);
-
 /// How many things: the script's quantity with its fraction dropped, taken as an unsigned count, so a negative quantity
 /// asks for a great many; none when the quantity is beyond any whole number
 [[nodiscard]] uint32_t CountOf(float quantity);

@@ -92,13 +92,12 @@ std::optional<computer_hand::CreatureSpeeds> GameHandCreature::SpeedsOf(entt::en
 		return std::nullopt;
 	}
 	const auto& body = Locator::entitiesRegistry::value().Get<const Creature>(creature);
-	const auto& infos = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(body.species);
-	if (row >= infos.size())
+	const auto* info = LoadedCreatureRow(creature::InfoRow(body.species));
+	if (info == nullptr)
 	{
 		return std::nullopt;
 	}
-	return computer_hand::CreatureSpeeds {.walk = infos.at(row).walkSpeed, .run = infos.at(row).runSpeed};
+	return computer_hand::CreatureSpeeds {.walk = info->walkSpeed, .run = info->runSpeed};
 }
 
 void GameHandCreature::DrawForShortJourney()

@@ -29,6 +29,10 @@ namespace openblack::water_cannon
 inline constexpr float k_Scale = 0.5f;
 /// The number of the model of the barrel in the model pack of Creature Isle
 inline constexpr uint32_t k_BarrelPackModel = 79;
+/// The row of the cannon in the mobile statics of Creature Isle. The cannon takes its model and its help texts from it.
+inline constexpr uint32_t k_CannonRow = 86;
+/// The row of a shot in the mobile statics of Creature Isle
+inline constexpr uint32_t k_ShotRow = 87;
 /// The number of the sound of a shot in the sound effects of the game
 inline constexpr uint32_t k_ShotSound = 224;
 /// The shots that the cannon fires before it pauses

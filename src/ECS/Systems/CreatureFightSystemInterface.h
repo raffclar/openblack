@@ -19,6 +19,7 @@
 
 #include "Creature/CreatureFight.h"
 #include "Creature/CreatureFightHud.h"
+#include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
 
 namespace openblack::ecs::systems
@@ -305,6 +306,13 @@ public:
 	/// In Creature Isle, a script makes the fighters do only their queued moves. A value of 1 stops the step that keeps
 	/// a fighter inside the arena, and a value that is not zero stops the move that pulls apart two bodies that touch.
 	virtual void SetFightQueueOnly(int32_t /*value*/) {}
+	/// The saved state of the three switches of Creature Isle: the held exit, the held end of the fights and the queued
+	/// moves only. None for a system that has no switches.
+	[[nodiscard]] virtual SavedStateInterface* GetIsleSwitchState() { return nullptr; }
+	/// Whether a script of Creature Isle set one of the three switches. The base game never sets them.
+	[[nodiscard]] virtual bool IsleSwitchesUsed() const { return false; }
+	/// Puts the three switches back to their start values, for the load of a save that does not have them
+	virtual void ResetIsleSwitches() {}
 	/// In Creature Isle, a script removes all the moves queued for a creature
 	virtual void ClearQueue(entt::entity /*creature*/) {}
 	/// A creature in a duel loses damage to its life: it also loses as much fight health, and when none is left it is

@@ -55,7 +55,7 @@ using namespace openblack::ecs::systems;
 namespace
 {
 /// The row of the shot in the mobile statics of Creature Isle
-constexpr auto k_ShotRow = static_cast<MobileStaticInfo>(87);
+constexpr auto k_ShotRow = static_cast<MobileStaticInfo>(water_cannon::k_ShotRow);
 /// The angles in radians that a shot starts with
 constexpr float k_ShotLean = 1.5707964f;
 

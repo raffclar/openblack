@@ -422,9 +422,8 @@ bool ecs::systems::mind_detail::MayBeAngryWith(const ecs::Registry& registry, en
 	{
 		return false;
 	}
-	const auto& rows = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(registry.Get<const Creature>(other).species);
-	return row < rows.size() && rows.at(row).canCreatureAttackMe != 0;
+	const auto* info = LoadedCreatureRow(creature::InfoRow(registry.Get<const Creature>(other).species));
+	return info != nullptr && info->canCreatureAttackMe != 0;
 }
 
 namespace

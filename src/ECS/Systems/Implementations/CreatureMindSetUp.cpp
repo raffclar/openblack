@@ -373,7 +373,9 @@ const creature_mind_tables::Tables* CreatureMindSystem::GetTables()
 		_tables = creature_mind_tables::Build(Locator::infoConstants::value(), extraActions);
 		if (Locator::edition::has_value())
 		{
-			_tables->attributeRules = creature_tree::AttributeRulesOf(Locator::edition::value().GetEdition());
+			const auto edition = Locator::edition::value().GetEdition();
+			_tables->attributeRules = creature_tree::AttributeRulesOf(edition);
+			_tables->villagerLessons = creature_watching::VillagerLessonRulesOf(edition);
 		}
 		_executors.clear();
 		std::ranges::transform(

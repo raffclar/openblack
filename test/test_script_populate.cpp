@@ -18,16 +18,6 @@
 
 using namespace openblack::ecs::script_populate;
 
-TEST(ScriptPopulate, OnlyTheScriptsObjectTypesCanFillAContainer)
-{
-	EXPECT_FALSE(IsValidType(0));
-	EXPECT_TRUE(IsValidType(1));
-	EXPECT_TRUE(IsValidType(6));
-	EXPECT_TRUE(IsValidType(41));
-	EXPECT_FALSE(IsValidType(42));
-	EXPECT_FALSE(IsValidType(-6));
-}
-
 TEST(ScriptPopulate, TheCountDropsTheFraction)
 {
 	EXPECT_EQ(CountOf(20.0f), 20u);

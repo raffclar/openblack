@@ -301,6 +301,32 @@ TEST(CreatureDecisionTree, ABeliefKeepsWhatDoesNotChangeFromTheFirstSight)
 	EXPECT_FALSE(creature_tree::KeptFromFirstSight(Attribute::HarderThanMe));
 }
 
+TEST(CreatureDecisionTree, InCreatureIsleABeliefKeepsTheAnimalTypeOfTheFirstSight)
+{
+	const auto isle = creature_tree::AttributeRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_TRUE(creature_tree::KeptFromFirstSight(Attribute::HarderThanMe, isle));
+	// The other attributes change as in the base game
+	for (size_t i = 0; i < creature_tree::k_AttributeCount; ++i)
+	{
+		const auto attribute = static_cast<Attribute>(i);
+		if (attribute != Attribute::HarderThanMe)
+		{
+			EXPECT_EQ(creature_tree::KeptFromFirstSight(attribute, isle), creature_tree::KeptFromFirstSight(attribute))
+			    << creature_tree::Name(attribute);
+		}
+	}
+	creature_tree::Belief first {.type = creature_tree::belief_types::k_Animal};
+	first.Set(Attribute::HarderThanMe, 9);
+	first.Set(Attribute::Allegiance, 1);
+	creature_tree::Belief now {.type = creature_tree::belief_types::k_Animal};
+	now.Set(Attribute::HarderThanMe, 4);
+	now.Set(Attribute::Allegiance, 0);
+	const auto isleKept = creature_tree::WithFirstSight(first, now, isle);
+	EXPECT_EQ(isleKept.Value(Attribute::HarderThanMe), 9u);
+	EXPECT_EQ(isleKept.Value(Attribute::Allegiance), 0u);
+	EXPECT_EQ(creature_tree::WithFirstSight(first, now).Value(Attribute::HarderThanMe), 4u);
+}
+
 TEST(CreatureDecisionTree, EveryThingIsFriendlyOnlyWhenItHasTheCreaturesPlayer)
 {
 	namespace types = creature_tree::belief_types;
@@ -395,6 +421,17 @@ TEST(CreatureDecisionTree, InCreatureIsleTheFifthAttributeIsTheAnimalType)
 	EXPECT_EQ(creature_tree::CommonBelief(rock).Value(Attribute::HarderThanMe), 0u);
 	const creature_tree::CommonFacts pastTheTable {.animalType = 40};
 	EXPECT_EQ(creature_tree::CommonBelief(pastTheTable, isle).Value(Attribute::HarderThanMe), 30u);
+}
+
+TEST(CreatureDecisionTree, TheReadoutsNameTheFifthAttributeOfTheGame)
+{
+	const auto isle = creature_tree::AttributeRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_STREQ(creature_tree::Name(Attribute::HarderThanMe), "harder than me");
+	EXPECT_STREQ(creature_tree::Name(Attribute::HarderThanMe, isle), "animal type");
+	EXPECT_STREQ(creature_tree::Name(Attribute::Allegiance, isle), creature_tree::Name(Attribute::Allegiance));
+	const auto tree = creature_tree::DistinctionTree(Attribute::HarderThanMe, 3, isle.ranges);
+	EXPECT_EQ(creature_tree::Describe(tree, isle).front(), "animal type?");
+	EXPECT_EQ(creature_tree::Describe(tree).front(), "harder than me?");
 }
 
 TEST(CreatureDecisionTree, InCreatureIsleATreeSplitsOnEachAnimalType)
@@ -1564,6 +1601,34 @@ TEST(CreatureWatching, AVillagerShowsTheStateItGoesBackTo)
 	// On its way to the pit for food, only near the pit
 	EXPECT_EQ(StateToLearnFrom({.state = 33, .distanceToGoal = 40.0f}), 33u);
 	EXPECT_EQ(StateToLearnFrom({.state = 33, .distanceToGoal = 40.5f}), creature_watching::k_DecideWhatToDoState);
+}
+
+TEST(CreatureWatching, InCreatureIsleAVillagerShowsItsSkillsByOtherRules)
+{
+	using creature_watching::GoesAfterVillager;
+	using creature_watching::ShowsSkill;
+	using creature_watching::StateToLearnFrom;
+	const auto base = creature_watching::VillagerLessonRulesOf(edition::Edition::Base);
+	const auto isle = creature_watching::VillagerLessonRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_EQ(base, creature_watching::VillagerLessonRules {});
+	// On a path, the villager shows the state that it goes to
+	EXPECT_EQ(StateToLearnFrom({.state = 29, .finalState = 41}, base), 29u);
+	EXPECT_EQ(StateToLearnFrom({.state = 29, .finalState = 41}, isle), 41u);
+	// The path to the storage pit for food shows nothing while the pit is far
+	EXPECT_EQ(StateToLearnFrom({.state = 29, .finalState = 33, .distanceToGoal = 40.5f}, isle),
+	          creature_watching::k_DecideWhatToDoState);
+	// The villager shows how to build and how to use the pit only near its goal
+	for (size_t skill = 0; skill < 6; ++skill)
+	{
+		const bool onlyNear = skill == creature_watching::k_BuildSkill || skill == creature_watching::k_UseStoragePitSkill;
+		EXPECT_TRUE(ShowsSkill(skill, 40.0f, isle)) << skill;
+		EXPECT_EQ(ShowsSkill(skill, 40.5f, isle), !onlyNear) << skill;
+		EXPECT_TRUE(ShowsSkill(skill, 40.5f, base)) << skill;
+	}
+	// The creature goes after the villager only when it learns the skill
+	EXPECT_TRUE(GoesAfterVillager(false, base));
+	EXPECT_FALSE(GoesAfterVillager(false, isle));
+	EXPECT_TRUE(GoesAfterVillager(true, isle));
 }
 
 TEST(CreatureWatching, ACreatureWatchesVillagersWhenFreeToAndGrownUpEnough)
