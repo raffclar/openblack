@@ -11,6 +11,7 @@
 
 #include "Creature/CreatureMindModel.h"
 #include "Creature/CreatureWatching.h"
+#include "Creature/TykeFollow.h"
 #include "Creature/TykeLearning.h"
 
 using namespace openblack;
@@ -96,6 +97,18 @@ TEST(TykeLearning, TheMasterSeesToOneProblemAtATime)
 	EXPECT_TRUE(CareIsDue(5, std::nullopt));
 	EXPECT_FALSE(CareIsDue(305, 5));
 	EXPECT_TRUE(CareIsDue(306, 5));
+}
+
+TEST(TykeLearning, ATykeThatIsHungryEnoughForFoodIsNotWellEnoughToBeAFriend)
+{
+	// A gift starts with the request to be friends, and a tyke with a problem of the body refuses it. So the master
+	// that gives food by hand does not feed its tyke.
+	for (const float energy : {0.0f, 0.1f, 0.2f, 0.3f, 0.39f})
+	{
+		const Body hungry {.energy = energy};
+		EXPECT_EQ(CareFor({.body = hungry, .feedDue = true}), Care::Feed) << energy;
+		EXPECT_TRUE(HasBodyProblem(hungry)) << energy;
+	}
 }
 
 TEST(TykeLearning, TheMasterPraisesATykeThatCopiesIt)

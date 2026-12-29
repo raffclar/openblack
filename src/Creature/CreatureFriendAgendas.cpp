@@ -756,7 +756,7 @@ std::vector<Step> creature_mind::PlayThrowingGameWithFriend(const Friends& frien
 }
 
 std::vector<Step> creature_mind::GiveFriendToy(uint32_t self, uint32_t friendly, uint32_t toy, bool handFull,
-                                               const Random& random)
+                                               float nearDistance, const Random& random)
 {
 	std::vector<Step> agenda {
 	    AskToBeFriends(friendly),
@@ -769,7 +769,7 @@ std::vector<Step> creature_mind::GiveFriendToy(uint32_t self, uint32_t friendly,
 	auto face = Fluttering(FaceThing(friendly, k_FaceFriendSeconds), friendly);
 	face.face = Cue::Compassion;
 	Append(agenda, std::array {
-	                   GoNearLooking(friendly, 0.0f),
+	                   GoNearLooking(friendly, nearDistance),
 	                   face,
 	                   Main({.kind = Step::Kind::Object,
 	                         .order = {.kind = ObjectOrder::Kind::Discard, .animation = creature_throw::k_PutDown},

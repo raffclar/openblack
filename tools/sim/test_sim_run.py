@@ -346,6 +346,28 @@ class ScenarioPauseTests(unittest.TestCase):
         self.assertEqual(game.resumes, 1)
 
 
+class UsedFolderTests(unittest.TestCase):
+    def run_main(self, out):
+        """The exit code of main and whether the run started"""
+        with unittest.mock.patch.object(sim_run, "command_run", return_value=0) as run:
+            with contextlib.redirect_stderr(io.StringIO()):
+                code = sim_run.main(["run", "--out", out])
+        return code, run.called
+
+    def test_a_folder_with_a_profile_is_refused(self):
+        with tempfile.TemporaryDirectory() as out:
+            os.mkdir(os.path.join(out, "Profiles"))
+            self.assertEqual(self.run_main(out), (2, False))
+
+    def test_a_folder_with_no_profile_is_used(self):
+        with tempfile.TemporaryDirectory() as out:
+            self.assertEqual(self.run_main(out), (0, True))
+
+    def test_a_new_folder_is_used(self):
+        with tempfile.TemporaryDirectory() as parent:
+            self.assertEqual(self.run_main(os.path.join(parent, "new")), (0, True))
+
+
 class RunFolderTests(unittest.TestCase):
     """The folder in which each run of a repeat keeps its profile"""
 

@@ -67,7 +67,6 @@ constexpr std::string_view k_FieldMealAction = "EatFromContainer";
 constexpr std::string_view k_HealAction = "CastHealSpell";
 constexpr std::string_view k_FoodMiracleAction = "CastMagicFood";
 constexpr std::string_view k_GiveFoodAction = "GiveFoodToCreature";
-constexpr std::string_view k_EatAliveAction = "EatAlive";
 constexpr std::string_view k_SleepTogetherAction = "SleepWithFriend";
 constexpr std::string_view k_PraiseAction = "NoticeHelpfulAction";
 constexpr std::string_view k_ScoldAction = "ShowCreatureYouHateHim";
@@ -504,30 +503,22 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 			tykeWaits();
 			return;
 		}
-		// With no miracle, the master gives the thing that the tyke would eat alive
-		const auto meal = PlanFor(tyke, Desire::Hunger);
-		const auto food =
-		    meal.has_value() && meal->action < tables->actions.size() && tables->actions[meal->action].name == k_EatAliveAction
-		        ? ThingOf(meal->object)
-		        : std::nullopt;
-		if (food.has_value() && registry.Valid(*food))
+		// With no miracle, the master gives food when the tyke knows of something to eat. The master then looks for the
+		// food itself, so it can give another thing than that one, or fail to find a thing.
+		if (const auto food = SomethingToEat(tyke); food.has_value())
 		{
 			last.fed = turn;
-			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} gives the food {} to its tyke {}", entt::to_integral(master),
-			                   entt::to_integral(*food), entt::to_integral(tyke));
-			const bool handFull = Locator::creatureObjectActionSystem::has_value() &&
-			                      Locator::creatureObjectActionSystem::value().GetHeld(master).has_value();
-			static_cast<void>(
-			    ForcePlan(master, {.desire = Desire::Compassion,
-			                       .action = k_GiveFoodAction,
-			                       .object = tyke,
-			                       .agenda = creature_mind::GiveFriendToy(entt::to_integral(master), entt::to_integral(tyke),
-			                                                              entt::to_integral(*food), handFull,
-			                                                              [this](uint32_t range) { return Random(range); }),
-			                       .instrument = *food,
-			                       .activityObject = tyke,
-			                       .ordered = true,
-			                       .fightBodyEndsAgain = true}));
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} gives food to its tyke {}, which wants {}",
+			                   entt::to_integral(master), entt::to_integral(tyke), entt::to_integral(*food));
+			ComeAcross(master, registry.Get<CreatureMindState>(master), *food);
+			static_cast<void>(ForceActivity(master, {.desire = Desire::Compassion,
+			                                         .activityObject = tyke,
+			                                         .action = k_GiveFoodAction,
+			                                         .actionObject = tyke,
+			                                         .instrument = *food,
+			                                         .ordered = true,
+			                                         .comeAcross = true,
+			                                         .fightBodyEndsAgain = true}));
 			tykeWaits();
 			return;
 		}
