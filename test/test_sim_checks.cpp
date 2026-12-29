@@ -30,6 +30,20 @@ TEST(SimChecks, NumbersThatAreNotNumbersFlag)
 	EXPECT_FALSE(CheckValue("x", 12345.0, std::nullopt, 0).has_value());
 }
 
+TEST(SimChecks, OnlyTheTimeOfAWaitStepOfAnAgendaCanBeInfinite)
+{
+	constexpr double k_Endless = std::numeric_limits<double>::infinity();
+	constexpr auto k_StepSeconds = "CreatureMindState.idle.agenda[].seconds";
+	EXPECT_TRUE(IsEndlessWait(k_StepSeconds, true, k_Endless));
+	// Another step, another value, a time that is not a number and a time below 0 are faults
+	EXPECT_FALSE(IsEndlessWait(k_StepSeconds, false, k_Endless));
+	EXPECT_FALSE(IsEndlessWait("CreatureMindState.idle.stepSeconds", true, k_Endless));
+	EXPECT_FALSE(IsEndlessWait("CreatureMindState.idle.agenda[].order.seconds", true, k_Endless));
+	EXPECT_FALSE(IsEndlessWait(k_StepSeconds, true, std::numeric_limits<double>::quiet_NaN()));
+	EXPECT_FALSE(IsEndlessWait(k_StepSeconds, true, -k_Endless));
+	EXPECT_FALSE(IsEndlessWait(k_StepSeconds, true, 5.0));
+}
+
 TEST(SimChecks, ValuesOutsideTheirRangeFlag)
 {
 	const Range unit {.lowest = 0.0f, .highest = 1.0f};

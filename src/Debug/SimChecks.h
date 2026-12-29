@@ -64,6 +64,10 @@ struct Range
 /// A flag when the value is not a number or is infinite, or when it is outside its range (if it has one)
 [[nodiscard]] std::optional<Flag> CheckValue(std::string_view what, double value, std::optional<Range> range, uint32_t turn);
 
+/// Whether an infinite number is correct: it is the time of a wait step in the agenda of a creature. Such a wait has no end
+/// of its own. A creature that obeys another creature waits in this way until the other creature ends the joint action.
+[[nodiscard]] bool IsEndlessWait(std::string_view what, bool waitStep, double value);
+
 /// The longest time that a plan or an activity can stay the same, by its key: "plan:" or "activity:" and the name. A
 /// key of "plan:*" or "activity:*" applies to all the names that have no row. A row with no turns gives no limit: the
 /// check then only keeps the longest time that it saw.
