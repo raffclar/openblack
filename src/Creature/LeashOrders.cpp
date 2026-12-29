@@ -265,6 +265,15 @@ bool creature_leash_orders::Acknowledges(const std::vector<Attempt>& attempts)
 	}
 }
 
+creature_leash_orders::AfterOrder creature_leash_orders::AfterOrderOf(Attempt attempt)
+{
+	if (attempt == Attempt::FishAndEat)
+	{
+		return {.runsWhenToldAgain = false, .teaches = false};
+	}
+	return {};
+}
+
 bool creature_leash_orders::KicksOnOrder(const KickRules& rules, bool football, std::optional<MobileStaticInfo> kind)
 {
 	if (football)
