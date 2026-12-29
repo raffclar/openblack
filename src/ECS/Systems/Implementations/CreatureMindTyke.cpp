@@ -50,6 +50,7 @@
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TykeDesire.h"
 #include "Locator.h"
 #include "ObjectMeasures.h"
 #include "ScriptHeaders/IsleNativeRules.h"
@@ -344,11 +345,8 @@ void CreatureMindSystem::TeachTyke(entt::entity tyke, entt::entity master, const
 		return;
 	case Lesson::Desire:
 		log("takes the desire");
-		MakeDesireDominant(tyke, static_cast<Desire>(action.desire), creature_tyke::k_TakenDesireSeconds, true);
-		if (auto* needs = registry.TryGet<CreatureNeeds>(tyke))
-		{
-			needs->needs.energy = creature_tyke::KeptEnergy(needs->needs.energy);
-		}
+		ecs::tyke_desire::MakeDominant(registry, *this, tyke, static_cast<Desire>(action.desire),
+		                               creature_tyke::k_TakenDesireSeconds);
 		mark();
 		return;
 	case Lesson::Plan:
