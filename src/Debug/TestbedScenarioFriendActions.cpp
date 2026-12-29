@@ -450,6 +450,22 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	                 Smile(1, 0),
 	                 Do("ShowFriendSpellMagicFood", 1)},
 	});
+	all.push_back({
+	    .id = "friends.feed_by_miracle",
+	    .name = "Cast food at another creature",
+	    .facet = Facet::Mind,
+	    .description = "A tiger that knows the food miracle and a lion of no player stand 30 apart. A script tells the lion "
+	                   "to smile at the tiger, then tells the tiger to cast food at the lion.",
+	    .expected = "The tiger turns to the lion and holds its arms out for three seconds, and food falls. In the base "
+	                "game, no more occurs. In Creature Isle, a handful of wheat then appears at the feet of the lion and "
+	                "lies there for a short time. The lion picks it up and eats it. Then the tiger looks at the player.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
+	    .creatures = {Asker(), Partner()},
+	    .commands = {{.kind = Kind::KnowMiracle, .delaySeconds = 0.5f, .value = static_cast<size_t>(MagicType::Food)},
+	                 Smile(1, 0),
+	                 Do("CastMagicFood", 1)},
+	});
 	all.push_back(TwoFriends("friends.confuse", "Confuse a friend", "ConfuseFriend",
 	                         "The two walk near each other and face each other. The tiger points at its home and grimaces. "
 	                         "The lion turns to face that home. The tiger points at the lion, sad, and flutters its "

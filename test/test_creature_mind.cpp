@@ -769,9 +769,9 @@ TEST(CreatureIdleMind, TheStepsThatAreDoneOnTheirFirstTurnStartWhileTheBodyIsBus
 {
 	using Step = creature_mind::Step;
 	constexpr uint32_t k_Thing = 9;
-	for (const auto kind :
-	     {Step::Kind::Douse, Step::Kind::CoolDown, Step::Kind::Shatter, Step::Kind::Repair, Step::Kind::Observe,
-	      Step::Kind::Face, Step::Kind::Heal, Step::Kind::HealItself, Step::Kind::ActOnItself, Step::Kind::FishFromSea})
+	for (const auto kind : {Step::Kind::Douse, Step::Kind::CoolDown, Step::Kind::Shatter, Step::Kind::Repair,
+	                        Step::Kind::Observe, Step::Kind::Face, Step::Kind::Heal, Step::Kind::HealItself,
+	                        Step::Kind::ActOnItself, Step::Kind::FishFromSea, Step::Kind::FoodFromNothing})
 	{
 		creature_mind::IdleMind mind;
 		creature_mind::Plan(mind, creature_mind::Activity::Told,
@@ -963,6 +963,7 @@ TEST(CreatureIdleMind, StepsThatNeedEmptyHands)
 	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::Wait}), HandsNeed::Any);
 	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::Overlay}), HandsNeed::Any);
 	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::WatchHand}), HandsNeed::Any);
+	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::FoodFromNothing}), HandsNeed::Any);
 	const auto object = [](ObjectOrder::Kind kind) { return Step {.kind = Step::Kind::Object, .order = {.kind = kind}}; };
 	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::PickUp)), HandsNeed::FreeOrTarget);
 	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::Catch)), HandsNeed::Free);

@@ -621,6 +621,10 @@ struct Step
 		/// Food comes out of the sea: a handful of the size of the creature appears at its feet. The fish farm loses
 		/// nothing. The step is done as it starts, and the creature picks the food up on a later turn.
 		FishFromSea,
+		/// In Creature Isle, a creature that gets the food miracle of another creature makes food from nothing. A handful of
+		/// its size appears at its feet, also when it holds a thing. The step is done as it starts. The creature picks the
+		/// food up on a later turn.
+		FoodFromNothing,
 	};
 	Kind kind {Kind::Wait};
 	float seconds {0.0f};
@@ -1101,6 +1105,8 @@ struct Commands
 	bool coolDown {false};
 	/// Food comes out of the sea at the feet of the creature
 	bool fishFromSea {false};
+	/// In Creature Isle, the creature makes food from nothing at its feet
+	bool foodFromNothing {false};
 	/// The creature heals itself (see Step::Kind::HealItself)
 	bool healItself {false};
 	/// A rock to break in two, by its entity's number

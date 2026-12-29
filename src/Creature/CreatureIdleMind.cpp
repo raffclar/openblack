@@ -1172,6 +1172,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::StartPlan:
 	case Step::Kind::NavigationOff:
 	case Step::Kind::NavigationOn:
+	case Step::Kind::FoodFromNothing:
 		break;
 	}
 	return HandsNeed::Any;
@@ -1618,6 +1619,8 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::StopBeingOnFire;
 	case Step::Kind::FishFromSea:
 		return SubState::CreateFishFromSea;
+	case Step::Kind::FoodFromNothing:
+		return SubState::CreatedHandObjectExNihilo;
 	case Step::Kind::Shatter:
 		return SubState::ShatterRock;
 	case Step::Kind::Repair:
@@ -1804,6 +1807,7 @@ bool StartsWhileBodyIsBusy(const Step& step)
 	case Step::Kind::HealItself:
 	case Step::Kind::ActOnItself:
 	case Step::Kind::FishFromSea:
+	case Step::Kind::FoodFromNothing:
 		return true;
 	default:
 		return false;
@@ -2123,6 +2127,10 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			break;
 		case Step::Kind::FishFromSea:
 			commands.fishFromSea = true;
+			FinishStep(mind);
+			break;
+		case Step::Kind::FoodFromNothing:
+			commands.foodFromNothing = true;
 			FinishStep(mind);
 			break;
 		case Step::Kind::HealItself:
@@ -2646,6 +2654,7 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	case Step::Kind::CountActionDone:
 	case Step::Kind::UseItself:
 	case Step::Kind::FishFromSea:
+	case Step::Kind::FoodFromNothing:
 		// Done as it starts
 		FinishStep(mind);
 		break;

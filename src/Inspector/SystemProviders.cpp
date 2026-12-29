@@ -393,6 +393,8 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "transported";
 	case Kind::FishFromSea:
 		return "fish_from_sea";
+	case Kind::FoodFromNothing:
+		return "food_from_nothing";
 	case Kind::CoolDown:
 		return "cool_down";
 	case Kind::HealItself:

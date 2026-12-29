@@ -352,7 +352,7 @@ TEST(CreatureCastAgenda, FoodCastAtACreatureFeedsItInCreatureIsle)
 	EXPECT_FALSE(FoodMiracleFeedsCreatures(edition::Edition::Base));
 	EXPECT_TRUE(FoodMiracleFeedsCreatures(edition::Edition::CreatureIsle));
 	const auto agenda = FeedCreatureByMiracle(14, 3, 7);
-	ASSERT_EQ(agenda.size(), 11u);
+	ASSERT_EQ(agenda.size(), 13u);
 	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 20.0f);
 	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::TurnToFaceObject);
 	EXPECT_EQ(agenda[2].kind, Step::Kind::RequestPartner);
@@ -360,18 +360,23 @@ TEST(CreatureCastAgenda, FoodCastAtACreatureFeedsItInCreatureIsle)
 	EXPECT_EQ(agenda[3].kind, Step::Kind::Gesture);
 	EXPECT_EQ(agenda[4].kind, Step::Kind::Cast);
 	ASSERT_NE(agenda[5].ordered, nullptr);
-	EXPECT_EQ(agenda[5].ordered->order.kind, ObjectOrder::Kind::FishFromSea);
+	// The other creature makes the food on one order and picks it up on the next order
+	EXPECT_EQ(agenda[5].ordered->kind, Step::Kind::FoodFromNothing);
 	EXPECT_EQ(agenda[6].kind, Step::Kind::WaitForFree);
 	ASSERT_NE(agenda[7].ordered, nullptr);
-	EXPECT_EQ(agenda[7].ordered->order.kind, ObjectOrder::Kind::Eat);
-	EXPECT_FALSE(agenda[7].ordered->order.swallows);
+	EXPECT_EQ(agenda[7].ordered->order.kind, ObjectOrder::Kind::PickUpMade);
 	EXPECT_EQ(agenda[8].kind, Step::Kind::WaitForFree);
-	EXPECT_EQ(agenda[9].kind, Step::Kind::Remobilise);
-	EXPECT_EQ(agenda[10].kind, Step::Kind::Wait);
-	EXPECT_FLOAT_EQ(agenda[10].seconds, 1.1f);
-	EXPECT_TRUE(agenda[10].gaze->camera);
+	ASSERT_NE(agenda[9].ordered, nullptr);
+	EXPECT_EQ(agenda[9].ordered->order.kind, ObjectOrder::Kind::Eat);
+	EXPECT_EQ(agenda[9].ordered->effect, creature_mind::Effect::Eat);
+	EXPECT_FALSE(agenda[9].ordered->order.swallows);
+	EXPECT_EQ(agenda[10].kind, Step::Kind::WaitForFree);
+	EXPECT_EQ(agenda[11].kind, Step::Kind::Remobilise);
+	EXPECT_EQ(agenda[12].kind, Step::Kind::Wait);
+	EXPECT_FLOAT_EQ(agenda[12].seconds, 1.1f);
+	EXPECT_TRUE(agenda[12].gaze->camera);
 	// No gesture, no gesture step
-	EXPECT_EQ(FeedCreatureByMiracle(14, 0, 7).size(), 10u);
+	EXPECT_EQ(FeedCreatureByMiracle(14, 0, 7).size(), 12u);
 }
 
 TEST(CreatureCastAgenda, AShieldIsCastFromWhereItStands)

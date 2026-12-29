@@ -129,6 +129,7 @@ TEST(CreatureSubStates, EachStepGivesTheKindOfTheGameStepThatItStandsFor)
 	take.order = {.kind = creature_mind::ObjectOrder::Kind::TakeFromPile};
 	EXPECT_EQ(SubStateOf(take), SubState::CreatePickUpThenRemove);
 	EXPECT_EQ(SubStateOf({.kind = Step::Kind::FishFromSea}), SubState::CreateFishFromSea);
+	EXPECT_EQ(SubStateOf({.kind = Step::Kind::FoodFromNothing}), SubState::CreatedHandObjectExNihilo);
 	take.order = {.kind = creature_mind::ObjectOrder::Kind::PickUpMade};
 	EXPECT_EQ(SubStateOf(take), SubState::PickupCreatedObject);
 	EXPECT_EQ(SubStateOf({.kind = Step::Kind::Kiss}), SubState::SingleKiss);
