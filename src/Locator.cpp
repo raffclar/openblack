@@ -916,7 +916,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// a start that fails. An eat from a food pile with food in the hand fails. The act on a thing in the hand sets the
 	// mark that the creature fainted. A fight step fails while the creature is much taller or much smaller than the
 	// other creature. The meal that a stroke makes the creature eat is a forced plan. A creature does not cast a creature
-	// miracle at a creature in a fight. A creature that casts on itself does not walk away first.
+	// miracle at a creature in a fight. A creature that casts on itself does not walk away first. In a fight, a try
+	// that fizzles costs no stamina.
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
@@ -926,7 +927,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_mind::ScriptedWalkIgnoresNoRoute(mindEdition), creature_plan_actions::HeldFoodFailsEatFromPile(mindEdition),
 	    creature_mind::ScriptedWalkIgnoresFailedStart(mindEdition), creature_mind::HeldActSetsFaintMark(mindEdition),
 	    creature_mind::FightSizeLimitsOf(mindEdition), creature_learning::StrokeMealIsForced(mindEdition),
-	    creature_plan_actions::CastSkipsFighters(mindEdition), creature_mind::StaysToCastOnItself(mindEdition));
+	    creature_plan_actions::CastSkipsFighters(mindEdition), creature_mind::StaysToCastOnItself(mindEdition),
+	    creature_spell_casting::FizzlesBeforeItPays(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	// In Creature Isle, in a cut scene only the creatures that a script controls are heard

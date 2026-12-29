@@ -684,6 +684,24 @@ void CreatureMindSystem::FrustrateAfterCast(entt::entity creature, [[maybe_unuse
 	}
 }
 
+bool CreatureMindSystem::PayInFight(entt::entity creature, MagicType type)
+{
+	auto* fighting = Entities().TryGet<CreatureFighting>(creature);
+	if (fighting == nullptr)
+	{
+		return true;
+	}
+	const float cost =
+	    creature_spell_casting::StaminaCost(magic::GetMagicEffectInfo(Locator::infoConstants::value(), type).costToCreate);
+	const auto left = creature_spell_casting::PayStamina(fighting->fighter.stamina, cost);
+	if (!left.has_value())
+	{
+		return false;
+	}
+	fighting->fighter.stamina = *left;
+	return true;
+}
+
 bool CreatureMindSystem::TryMiracle(entt::entity creature, MagicType type, entt::entity target)
 {
 	auto& registry = Entities();
@@ -693,19 +711,10 @@ bool CreatureMindSystem::TryMiracle(entt::entity creature, MagicType type, entt:
 	}
 	auto& magic = Locator::magicSystem::value();
 	magic.ReleaseCreatureCast(creature);
-	// In a fight every miracle costs stamina, and it can't cast one it hasn't the stamina for
-	if (auto* fighting = registry.TryGet<CreatureFighting>(creature))
-	{
-		const float cost =
-		    creature_spell_casting::StaminaCost(magic::GetMagicEffectInfo(Locator::infoConstants::value(), type).costToCreate);
-		const auto left = creature_spell_casting::PayStamina(fighting->fighter.stamina, cost);
-		if (!left.has_value())
-		{
-			return false;
-		}
-		fighting->fighter.stamina = *left;
-	}
-	if (!StartTry(creature, type, target))
+	// In the base game, a creature in a fight pays before it knows if the try fizzles. In Creature Isle, it pays after.
+	const bool started = _fizzlesBeforeItPays ? StartTry(creature, type, target) && PayInFight(creature, type)
+	                                          : PayInFight(creature, type) && StartTry(creature, type, target);
+	if (!started)
 	{
 		return false;
 	}
