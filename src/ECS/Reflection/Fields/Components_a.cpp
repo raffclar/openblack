@@ -130,6 +130,7 @@ void openblack::ecs::reflection::RegisterFields_Components_a(entt::meta_ctx& con
 	    "pitch");
 	Reflect<components::BallistaPart>(context)
 	    .Field<&components::BallistaPart::ballista>("ballista")
+	    .Field<&components::BallistaPart::role>("role")
 	    .Field<&components::BallistaPart::lightFrom>("lightFrom");
 	Reflect<components::PlinthStone>(context)
 	    .Field<&components::PlinthStone::plinth>("plinth")

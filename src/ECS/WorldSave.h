@@ -103,7 +103,7 @@ enum class LoadKind : uint8_t
 
 /// The blocks of the whole world, from the services of the game. A saved game writes the values that its load gives
 /// back (see SavedGameForm), so that a save at once after the load has the same bytes. A world state writes the world
-/// exactly.
+/// exactly. Neither keeps the things of the drawn registry (see WithoutDrawnThings).
 [[nodiscard]] std::vector<PendingChunk> SaveWorld(const entt::meta_ctx& reflection, SaveSummary& summary,
                                                   LoadKind kind = LoadKind::SavedGame);
 
@@ -159,6 +159,11 @@ void ForgetUnsavedState(entt::registry& registry);
 /// file, which keep neither.
 void ForgetUnsavedCreatureState(entt::registry& registry, entt::entity creature);
 
+/// Forgets the things of the drawn registry that the things of the land keep: the stones on a plinth, and the pivot and
+/// the arm of a ballista. The entities of these things are of the run of the game that made the file. In another run, the
+/// same number can be another thing. The place of each clip stays, so that the next frame shows the things as they were.
+void ForgetDrawnThings(entt::registry& registry);
+
 /// The values of the components that ForgetUnsavedState starts again. The entities stay.
 /// - The creature wants again the actions that the area that holds it refused.
 /// - A footpath that the game still looks for starts its search again from its two ends.
@@ -189,6 +194,32 @@ private:
 
 	Registry& _registry;
 	std::unique_ptr<Kept> _kept;
+};
+
+/// While it exists, the things of the land keep no things of the drawn registry (see ForgetDrawnThings). When it goes,
+/// they keep the same things again. Each file is written in this form, so that a file made at once after its load has
+/// the same bytes.
+class WithoutDrawnThings
+{
+public:
+	explicit WithoutDrawnThings(entt::registry& registry);
+	~WithoutDrawnThings();
+	WithoutDrawnThings(const WithoutDrawnThings&) = delete;
+	WithoutDrawnThings& operator=(const WithoutDrawnThings&) = delete;
+	WithoutDrawnThings(WithoutDrawnThings&&) = delete;
+	WithoutDrawnThings& operator=(WithoutDrawnThings&&) = delete;
+
+private:
+	struct Kept
+	{
+		entt::entity owner {entt::null};
+		std::vector<entt::entity> stones;
+		entt::entity pivot {entt::null};
+		entt::entity arm {entt::null};
+	};
+
+	entt::registry& _registry;
+	std::vector<Kept> _kept;
 };
 
 /// Removes the sky's clouds that a save from an older version keeps as things of the land. The clouds are now things of
