@@ -48,6 +48,9 @@ enum class L3DResult : uint8_t
 	ErrBadFootprintMeshOffset,
 	ErrBadFootprintTextureOffset,
 	ErrBadFootprintPixelOffset,
+	ErrBadLightmapSize,
+	ErrBadNameSize,
+	ErrBadExtraMetricsCount,
 };
 
 std::string_view ResultToStr(L3DResult result);
