@@ -15,6 +15,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -708,13 +709,21 @@ std::chrono::duration<float, std::milli> Game::GetDeltaTime() const
 	return Locator::landSystem::value().GetTurnDeltaTime();
 }
 
-void Game::StartEdition(const Arguments& args)
+void Game::StartEdition(const Arguments& args) const
 {
 	const auto start = edition::StartOf(args.edition, args.creatureIslePath, args.gamePath, developer_tools::k_Built);
 	if (start.choice.refusal.has_value())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The game does not start Creature Isle: {}. The base game starts.",
 		                    edition::RefusalText(*start.choice.refusal));
+		// The log is a file that the player does not see. Tell the player before the base game starts.
+		const auto message = edition::RefusalMessage(*start.choice.refusal, start.refusedFolder);
+		std::cerr << message << '\n';
+		// A run that no person watches must not wait at a message box
+		if (!_automatedRun && !args.background)
+		{
+			ShowFatalMessage("Creature Isle cannot start", message);
+		}
 	}
 	const auto edition = start.choice.edition;
 	InitializeEdition(edition, start.folder, start.speciesFolder);
