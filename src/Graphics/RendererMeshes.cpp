@@ -746,7 +746,11 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				setUniform(MeshUniform::Snow, &u_snow);
 				if (snowed)
 				{
-					setSampler(MeshUniform::SnowDepth, 11, *depth);
+					// Only some shaders read the depth of the snow. The others know it from the instance.
+					if (has(MeshUniform::SnowDepth))
+					{
+						setSampler(MeshUniform::SnowDepth, 11, *depth);
+					}
 					setSampler(MeshUniform::SnowTexture, 12, *_snowTexture);
 					setSampler(MeshUniform::SnowAlpha, 13, *_snowAlphaTexture);
 				}
