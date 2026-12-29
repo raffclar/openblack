@@ -32,6 +32,7 @@
 #include "Creature/CreatureFight.h"
 #include "Creature/CreatureLayers.h"
 #include "Debug/TestbedDispenserGrid.h"
+#include "Debug/TestbedGameStageInterface.h"
 #include "Debug/TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -1238,4 +1239,17 @@ TEST(TestbedScenarios, OnlyANativeCallTakesAText)
 	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Text, .text = "scripts/land2.txt"}}}},
 	};
 	EXPECT_FALSE(Problems(script).empty());
+}
+
+// The end box of Creature Isle has fewer tabs, so a scene names the tab and not its place from the left
+TEST(TestbedScenarios, TheStatisticsScenesNameTheTabOfTheStatistics)
+{
+	for (const auto* id : {"game_end.statistics_4_gods", "game_end.statistics_32_gods"})
+	{
+		const auto* scenario = Find(id);
+		ASSERT_NE(scenario, nullptr) << id;
+		EXPECT_TRUE(std::ranges::any_of(scenario->commands, [](const Command& command) {
+			return command.kind == Command::Kind::EndBox && command.value == k_EndBoxStatistics;
+		})) << id;
+	}
 }

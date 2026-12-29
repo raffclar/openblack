@@ -162,15 +162,9 @@ void EndGameBox::SelectTab(end_game_box::Tab tab)
 	}
 }
 
-bool EndGameBox::OpenTab(size_t place)
-{
-	const auto tabs = end_game_box::TabsOf(_hasConditionsTab);
-	return place < tabs.size() && OpenTab(tabs[place]);
-}
-
 bool EndGameBox::OpenTab(end_game_box::Tab tab)
 {
-	if (!_open || tab == end_game_box::Tab::GameOver)
+	if (!_open || tab == end_game_box::Tab::GameOver || !end_game_box::PlaceOf(tab, _hasConditionsTab).has_value())
 	{
 		return false;
 	}

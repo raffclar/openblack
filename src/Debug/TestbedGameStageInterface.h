@@ -28,6 +28,10 @@ class TextDatabase;
 namespace openblack::testbed_scenarios
 {
 
+/// The value of the EndBox command that opens the box of the winning conditions. Only the base game has its tab.
+inline constexpr size_t k_EndBoxConditions = 1;
+/// The value of the EndBox command that opens the box of the statistics, in both games
+inline constexpr size_t k_EndBoxStatistics = 2;
 /// The value of the EndBox command that opens the box that tells that a player left the network game
 inline constexpr size_t k_EndBoxPlayerLeft = 1000;
 /// The value of the EndBox command that opens the box that tells that the connection to the network game is lost

@@ -106,3 +106,31 @@ TEST(DestructionGhosts, ThePatternMovesByTheShareOfTheTimeLeft)
 	EXPECT_FLOAT_EQ(end.y, 0.0f);
 	EXPECT_EQ(destruction_ghost::k_OwnMaterialsAlphaRef, 10);
 }
+
+// A model with no bones draws with the matrix of its place only
+TEST(DestructionGhosts, AGhostWithNoBonesDrawsAtItsPlace)
+{
+	glm::mat4 model(1.0f);
+	model[3] = glm::vec4(2220.0f, 0.0f, 2380.0f, 1.0f);
+	const auto matrices = destruction_ghost::DrawMatrices(model, {});
+	ASSERT_EQ(matrices.size(), 1u);
+	EXPECT_EQ(matrices.front(), model);
+}
+
+// A model with bones, such as a villager, draws with a matrix for each bone: the bone at rest, at the place of the thing
+TEST(DestructionGhosts, AGhostWithBonesHasAMatrixForEachBoneAtRest)
+{
+	glm::mat4 model(1.0f);
+	model[0][0] = 2.0f;
+	model[1][1] = 2.0f;
+	model[2][2] = 2.0f;
+	model[3] = glm::vec4(10.0f, 20.0f, 30.0f, 1.0f);
+	std::array<glm::mat4, 3> bones {glm::mat4(1.0f), glm::mat4(1.0f), glm::mat4(1.0f)};
+	bones[1][3] = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f);
+	bones[2][3] = glm::vec4(0.5f, 1.5f, 0.0f, 1.0f);
+	const auto matrices = destruction_ghost::DrawMatrices(model, bones);
+	ASSERT_EQ(matrices.size(), bones.size());
+	EXPECT_EQ(glm::vec3(matrices[0][3]), glm::vec3(10.0f, 20.0f, 30.0f));
+	EXPECT_EQ(glm::vec3(matrices[1][3]), glm::vec3(10.0f, 22.0f, 30.0f));
+	EXPECT_EQ(glm::vec3(matrices[2][3]), glm::vec3(11.0f, 23.0f, 30.0f));
+}

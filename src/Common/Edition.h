@@ -128,6 +128,9 @@ struct Choice
 [[nodiscard]] Choice Choose(const Facts& facts) noexcept;
 /// The reason for a person, for the log
 [[nodiscard]] std::string_view RefusalText(Refusal refusal) noexcept;
+/// The message for the person who asked for Creature Isle: the reason, the folder that the program looked in when the
+/// folder is the problem, and that the base game starts
+[[nodiscard]] std::string RefusalMessage(Refusal refusal, const std::optional<std::filesystem::path>& folder);
 
 /// The folder of Creature Isle. The folder that the player gives wins. Else it is the sub-folder of the base game,
 /// where the original installer puts it, in any letter case. Nothing when neither is given.
@@ -140,6 +143,8 @@ struct Start
 	Choice choice;
 	/// The folder of Creature Isle, for Creature Isle only. The game reads a file from this folder first.
 	std::optional<std::filesystem::path> folder;
+	/// For a refusal only, the folder that the program looked in, when there was one
+	std::optional<std::filesystem::path> refusedFolder;
 	/// For the base game only, the folder of Creature Isle when it is on the disk. The base game reads only the data and
 	/// the art of the Chicken and the Crocodile from it, so that it can load a creature that Creature Isle saved.
 	std::optional<std::filesystem::path> speciesFolder;

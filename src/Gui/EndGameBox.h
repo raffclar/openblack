@@ -84,9 +84,10 @@ public:
 	void Open(Contents contents);
 	/// Starts to fade out
 	void Close();
-	/// Opens the box of a tab of the open box, as a click on the tab does: 1 for Multiplayer, 2 for Statistics. False
-	/// when the box is not open or the tab has no box.
-	bool OpenTab(size_t place);
+	/// Opens the box of a tab of the open box, as a click on the tab does. False when the box is not open, when the end
+	/// box does not have the tab, or when the tab has no box of its own. In Creature Isle, the end box has no tab for the
+	/// winning conditions.
+	bool OpenTab(end_game_box::Tab tab);
 	/// Scrolls the window of gods of the box of a tab that has more than 4 gods, as notches of the mouse wheel over its
 	/// god columns do: on with a positive count. False when no box of a tab shows or its view does not scroll.
 	bool ScrollGodWindow(int notches);
@@ -124,7 +125,6 @@ public:
 	static constexpr DialogRect k_TitleRect {.min = {40, 250}, .max = {760, 350}};
 
 private:
-	bool OpenTab(end_game_box::Tab tab);
 	void SelectTab(end_game_box::Tab tab);
 	void OpenStatistics();
 	void OpenConditions();

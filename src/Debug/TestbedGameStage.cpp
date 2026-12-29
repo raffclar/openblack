@@ -27,6 +27,7 @@
 #include "ECS/Systems/LoadingScreenSystemInterface.h"
 #include "ECS/Systems/TattooMenuSystemInterface.h"
 #include "Game.h"
+#include "Gui/EndGameBoxRules.h"
 #include "Gui/GameInterface.h"
 #include "Gui/OnlineMapTexts.h"
 #include "Gui/TextDatabase.h"
@@ -290,8 +291,11 @@ std::string TestbedGameStage::OpenEndBox(size_t value)
 		const bool moved = Locator::gameInterface::value().GetEndGameBox().ScrollGodWindow(notches);
 		return fmt::format("the window of gods {} {} notches on", moved ? "scrolls" : "does not scroll", notches);
 	}
-	const bool opened = Locator::gameInterface::value().GetEndGameBox().OpenTab(value);
-	return fmt::format("tab {} {}", value, opened ? "opens its box" : "does not open");
+	const bool statistics = value == k_EndBoxStatistics;
+	const bool opened = Locator::gameInterface::value().GetEndGameBox().OpenTab(statistics ? end_game_box::Tab::Statistics
+	                                                                                       : end_game_box::Tab::Conditions);
+	return fmt::format("the tab of the {} {}", statistics ? "statistics" : "winning conditions",
+	                   opened ? "opens its box" : "does not open");
 }
 
 std::string TestbedGameStage::ShowCustomMusicControls(size_t value)
