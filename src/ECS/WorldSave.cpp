@@ -23,6 +23,7 @@
 #include <optional>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,12 +32,16 @@
 #include <LHVM.h>
 #include <LHVMFile.h>
 #include <fmt/format.h>
+#include <glm/gtx/vec_swizzle.hpp>
 #include <spdlog/spdlog.h>
 
 #include "3D/CameraEdits.h"
+#include "3D/LandIslandInterface.h"
 #include "3D/TempleInteriorInterface.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
+#include "Camera/SavedCamera.h"
+#include "Camera/ZoomToPlaces.h"
 #include "Common/GameRandom.h"
 #include "Common/RandomNumberManager.h"
 #include "Creature/CaveCreatureShown.h"
@@ -61,6 +66,7 @@
 #include "ECS/Components/WalkPath.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/Map.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/RegistryContext.h"
@@ -117,6 +123,7 @@
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
+#include "Input/LocalPlayer.h"
 #include "Locator.h"
 #include "Particles/LightSheet.h"
 #include "Sound/GameMusic.h"
@@ -236,10 +243,51 @@ gamesave::Chunk CameraChunk()
 	const auto& camera = Locator::camera::value();
 	const auto saved =
 	    world_save::CameraToSave(Locator::temple::has_value() ? Locator::temple::value().GetOutsideCamera() : std::nullopt,
-	                             {.origin = camera.GetOrigin(), .focus = camera.GetFocus()});
+	                             {.origin = camera.GetOrigin(), .focus = camera.GetFocus()}, camera.GetLastCorrectPose());
 	reflection::Save(out, saved.origin);
 	reflection::Save(out, saved.focus);
 	return {.tag = gamesave::k_CameraTag, .bytes = std::move(out.Bytes())};
+}
+
+/// The place of the player to look at when a save has no usable camera, on the land: the temple, else the creature, else
+/// the middle of the island
+glm::vec3 PlaceOfPlayer()
+{
+	const auto onLand = [](glm::vec2 place) {
+		const float height = Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(place) : 0.0f;
+		return glm::vec3(place.x, height, place.y);
+	};
+	const auto usable = [](const components::Transform* transform) {
+		return transform != nullptr && camera_saved::IsUsable(transform->position);
+	};
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto player = input::LocalPlayer(Locator::handSystem::has_value() ? &Locator::handSystem::value() : nullptr);
+	const auto temple = own_temple::Of(registry, player);
+	const auto* place = temple != entt::null ? registry.TryGet<const components::Transform>(temple) : nullptr;
+	if (!usable(place))
+	{
+		registry.Each<const components::Creature, const components::Transform>(
+		    [&place, &usable, player](const components::Creature& creature, const components::Transform& transform) {
+			    if (creature.owner == player && usable(&transform))
+			    {
+				    place = &transform;
+			    }
+		    });
+	}
+	if (usable(place))
+	{
+		return onLand(glm::xz(place->position));
+	}
+	try
+	{
+		const auto blocks = Locator::terrainSystem::value().GetIndexExtent();
+		return onLand(zoom_to::IslandCentre(blocks.minimum, blocks.maximum));
+	}
+	catch (const std::runtime_error&)
+	{
+		// No land is loaded
+		return glm::vec3(0.0f);
+	}
 }
 
 bool LoadCamera(std::span<const uint8_t> bytes)
@@ -256,6 +304,7 @@ bool LoadCamera(std::span<const uint8_t> bytes)
 		return false;
 	}
 	Locator::camera::value().SetOrigin(origin).SetFocus(focus);
+	world_save::RepairCamera();
 	return true;
 }
 
@@ -945,9 +994,31 @@ std::optional<world_save::ClockState> world_save::ReadClock(std::span<const uint
 	return state;
 }
 
-OutsideCamera world_save::CameraToSave(const std::optional<OutsideCamera>& outside, const OutsideCamera& current)
+OutsideCamera world_save::CameraToSave(const std::optional<OutsideCamera>& outside, const OutsideCamera& current,
+                                       const camera_drawn::Pose& lastCorrect)
 {
-	return outside.value_or(current);
+	const auto camera = outside.value_or(current);
+	if (camera_saved::IsUsable(camera))
+	{
+		return camera;
+	}
+	SPDLOG_LOGGER_WARN(Log(), "The camera has a point that is not made of numbers. The save keeps the last correct point.");
+	return camera_saved::ToSave(camera, lastCorrect);
+}
+
+void world_save::RepairCamera()
+{
+	auto& camera = Locator::camera::value();
+	if (camera_saved::IsUsable(OutsideCamera {.origin = camera.GetOrigin(), .focus = camera.GetFocus()}))
+	{
+		return;
+	}
+	const auto place = camera_saved::Over(PlaceOfPlayer());
+	camera.SetOrigin(place.origin).SetFocus(place.focus);
+	SPDLOG_LOGGER_WARN(Log(),
+	                   "The camera of the save has a point that is not made of numbers. The camera now looks from ({}, {}, {}) "
+	                   "at ({}, {}, {})",
+	                   place.origin.x, place.origin.y, place.origin.z, place.focus.x, place.focus.y, place.focus.z);
 }
 
 void world_save::ForgetUnsavedState(entt::registry& registry)
