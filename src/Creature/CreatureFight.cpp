@@ -42,9 +42,6 @@ constexpr float k_TendencyKeep = 0.98f;
 constexpr float k_TendencyNudge = 0.02f;
 /// A winner more evil than this has a poo on the loser
 constexpr float k_AlignmentPooBelow = -0.5f;
-/// Knocked out, it lies this long and this much longer for each of its size
-constexpr float k_FaintBaseSeconds = 8.0f;
-constexpr float k_FaintSecondsPerSize = 4.0f;
 /// The special move plays at this speed
 constexpr float k_SpecialSpeed = 1.5f;
 
@@ -605,9 +602,14 @@ bool creature_fight::AgreesToFight(float height, float askerHeight, bool dead, b
 	return creature_friendship::NearInHeightToFight(height / askerHeight) && !dead && scripted == askerScripted;
 }
 
-uint16_t creature_fight::FaintWaitTurns(float size, uint32_t turnMilliseconds)
+uint16_t creature_fight::FaintWaitTurns(float size, uint32_t turnMilliseconds, const FaintLength& length)
 {
-	return creature_fizz::TurnsOf((size * k_FaintSecondsPerSize) + k_FaintBaseSeconds, turnMilliseconds);
+	return creature_fizz::TurnsOf((size * length.secondsPerSize) + length.baseSeconds, turnMilliseconds);
+}
+
+bool creature_fight::GoesHomeAfterFaint(bool hasPlayer, bool tyke)
+{
+	return hasPlayer || tyke;
 }
 
 int32_t creature_fight::TurnsCounted(float seconds, float turnSeconds)
