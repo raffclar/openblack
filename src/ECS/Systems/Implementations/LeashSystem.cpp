@@ -134,6 +134,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TykeDesire.h"
 #include "ECS/WorldObjects.h"
 #include "Graphics/Texture2D.h"
 #include "Hand/HandTricons.h"
@@ -2348,7 +2349,7 @@ void LeashSystem::FollowMaster(entt::entity tyke)
 		return;
 	}
 	auto& leashes = registry.Get<CreatureLeash>(tyke);
-	auto* needs = registry.TryGet<CreatureNeeds>(tyke);
+	const auto* needs = registry.TryGet<const CreatureNeeds>(tyke);
 	const auto body = needs != nullptr ? creature_tyke::Body {.life = needs->needs.life,
 	                                                          .energy = needs->needs.energy,
 	                                                          .exhaustion = needs->needs.exhaustion}
@@ -2360,12 +2361,8 @@ void LeashSystem::FollowMaster(entt::entity tyke)
 		{
 			if (Locator::creatureMindSystem::has_value())
 			{
-				Locator::creatureMindSystem::value().MakeDesireDominant(tyke, *desire, creature_tyke::k_BodyDesireSeconds,
-				                                                        true);
-			}
-			if (*desire == Desire::Hunger)
-			{
-				needs->needs.energy = creature_tyke::KeptEnergy(needs->needs.energy);
+				ecs::tyke_desire::MakeDominant(registry, Locator::creatureMindSystem::value(), tyke, *desire,
+				                               creature_tyke::k_BodyDesireSeconds);
 			}
 		}
 		// A forced move to a point stops as a failure, for example the walk to the master after a teleport stone

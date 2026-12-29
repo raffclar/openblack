@@ -46,7 +46,7 @@ constexpr float k_DesireLowest = 0.2f;
 [[nodiscard]] std::optional<creature_desires::Desire> BodyDesire(const Body& body);
 /// The desire stays dominant for 5 seconds. The game gives it again each turn while the problem stays.
 constexpr float k_BodyDesireSeconds = 5.0f;
-/// The game puts the energy back between 0 and 1 when it makes the tyke hungry
+/// The game puts the energy back between 0 and 1 when it makes a desire of the tyke dominant
 [[nodiscard]] float KeptEnergy(float energy);
 
 /// What decides whether the tyke follows its master in this turn

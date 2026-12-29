@@ -45,6 +45,7 @@
 #include "ECS/Components/Indestructible.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
@@ -3725,6 +3726,96 @@ TEST_F(CreatureFightSystemTest, AKnockOutWithNoRestEndsOnTheTurnAfterTheWaitForT
 	EXPECT_TRUE(animation.body.endWanted);
 	EXPECT_EQ(registry.Get<const CreatureNeeds>(_first).rest, CreatureNeeds::Rest::Awake);
 	EXPECT_TRUE(registry.Get<const CreatureNeeds>(_first).fainted);
+}
+
+namespace
+{
+/// The creature lies in a faint, the time to lie is over, and its home is far away
+void LieInAFaint(Registry& registry, entt::entity creature, PlayerNames owner)
+{
+	registry.Get<Creature>(creature).owner = owner;
+	registry.Get<CreatureAnimation>(creature).body = {.kind = creature_layers::BodyAction::Kind::Sequence,
+	                                                  .phase = creature_layers::BodyAction::Phase::Loop,
+	                                                  .animations = {105, 105, 107},
+	                                                  .holdLoop = true};
+	registry.AssignOrReplace<CreatureKnockedOut>(creature, CreatureKnockedOut {.stage = CreatureKnockedOut::Stage::Lying,
+	                                                                           .seconds = 100.0f,
+	                                                                           .layStill = true,
+	                                                                           .fainting = false,
+	                                                                           .rest = true,
+	                                                                           .home = glm::vec3(40.0f, 0.0f, 40.0f)});
+}
+/// More turns than the way home and the wait after it need
+constexpr int k_TurnsToGoHome = 100;
+} // namespace
+
+// In the base game, only a creature with a player goes home. Each other creature stays where it lies (a kept bug).
+TEST_F(CreatureFightSystemTest, AFaintLeavesACreatureWithNoPlayerWhereItLies)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Remove<CreatureFighting>(_first);
+	registry.Remove<CreatureFighting>(_second);
+	const auto place = registry.Get<const Transform>(_first).position;
+	LieInAFaint(registry, _first, PlayerNames::NEUTRAL);
+	_fights.FightTurn(_first);
+	EXPECT_EQ(registry.Get<const CreatureKnockedOut>(_first).stage, CreatureKnockedOut::Stage::Waiting);
+	for (int turn = 0; turn < k_TurnsToGoHome; ++turn)
+	{
+		_fights.FightTurn(_first);
+	}
+	EXPECT_EQ(registry.Get<const Transform>(_first).position, place);
+	// The body still lies, so the rest cannot start its pose
+	EXPECT_TRUE(creature_layers::IsLooping(registry.Get<const CreatureAnimation>(_first).body));
+	ASSERT_TRUE(registry.AllOf<CreatureKnockedOut>(_first));
+	EXPECT_FALSE(registry.Get<const CreatureKnockedOut>(_first).restPosed);
+
+	LieInAFaint(registry, _second, PlayerNames::PLAYER_TWO);
+	_fights.FightTurn(_second);
+	EXPECT_EQ(registry.Get<const CreatureKnockedOut>(_second).stage, CreatureKnockedOut::Stage::FadingOut);
+}
+
+// The time that the body lies follows the rules of the game that the program plays
+TEST_F(CreatureFightSystemTest, AFaintLiesForTheTimeOfItsGame)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Remove<CreatureFighting>(_first);
+	registry.Remove<CreatureFighting>(_second);
+	ecs::systems::CreatureFightSystem isle(fight::HitCountOf(edition::Edition::CreatureIsle),
+	                                       fight::FightRulesOf(edition::Edition::CreatureIsle));
+	const auto turnsToLie = [&](ecs::systems::CreatureFightSystem& fights) {
+		LieInAFaint(registry, _first, PlayerNames::PLAYER_ONE);
+		registry.Get<CreatureKnockedOut>(_first).seconds = 0.0f;
+		int turns = 0;
+		while (registry.Get<const CreatureKnockedOut>(_first).stage == CreatureKnockedOut::Stage::Lying && turns < 1000)
+		{
+			fights.FightTurn(_first);
+			++turns;
+		}
+		return turns;
+	};
+	const auto size = registry.Get<const Creature>(_first).size;
+	EXPECT_EQ(turnsToLie(_fights), fight::FaintWaitTurns(size, 100));
+	EXPECT_EQ(turnsToLie(isle), 40);
+}
+
+// In Creature Isle, a tyke with no player goes home too. The move lets its body stand, so the rest can start.
+TEST_F(CreatureFightSystemTest, AFaintTakesATykeWithNoPlayerHome)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Remove<CreatureFighting>(_first);
+	registry.Remove<CreatureFighting>(_second);
+	registry.Assign<Tyke>(_first);
+	LieInAFaint(registry, _first, PlayerNames::NEUTRAL);
+	_fights.FightTurn(_first);
+	EXPECT_EQ(registry.Get<const CreatureKnockedOut>(_first).stage, CreatureKnockedOut::Stage::FadingOut);
+	for (int turn = 0; turn < k_TurnsToGoHome; ++turn)
+	{
+		_fights.FightTurn(_first);
+	}
+	EXPECT_EQ(registry.Get<const Transform>(_first).position.x, 40.0f);
+	EXPECT_EQ(registry.Get<const Transform>(_first).position.z, 40.0f);
+	ASSERT_TRUE(registry.AllOf<CreatureKnockedOut>(_first));
+	EXPECT_TRUE(registry.Get<const CreatureKnockedOut>(_first).restPosed);
 }
 
 TEST_F(CreatureFightSystemTest, TheMoveHomeAfterAFaintCutsTheFaintAndTheBodyStands)

@@ -384,6 +384,16 @@ enum class HitCount : uint8_t
 constexpr std::array<uint32_t, 3> k_AttackChances {16, 8, 1};
 /// In Creature Isle, the computer attacks a waiting opponent more frequently
 constexpr std::array<uint32_t, 3> k_IsleAttackChances {4, 2, 1};
+/// Knocked out, a creature lies this long, and this much longer for each of its size
+struct FaintLength
+{
+	float baseSeconds {8.0f};
+	float secondsPerSize {4.0f};
+
+	bool operator==(const FaintLength&) const = default;
+};
+/// In Creature Isle, each creature lies 4 seconds, and its size does not change this
+constexpr FaintLength k_IsleFaintLength {.baseSeconds = 4.0f, .secondsPerSize = 0.0f};
 /// The rules of a fight that are not the same in the two games
 struct FightRules
 {
@@ -402,6 +412,8 @@ struct FightRules
 	/// A creature that wins because its opponent has no life sets the stop of its fight. In Creature Isle, it does not set
 	/// the stop: its current animation goes to its usual next state.
 	bool winByLifeStops {true};
+	/// How long a creature lies after a faint, in a fight and out of it
+	FaintLength faintLength {};
 
 	bool operator==(const FightRules&) const = default;
 };
@@ -416,7 +428,8 @@ struct FightRules
 		        .strikesBackAtBlows = true,
 		        .keepsInArenaMore = true,
 		        .calledOffActionFinishes = true,
-		        .winByLifeStops = false};
+		        .winByLifeStops = false,
+		        .faintLength = k_IsleFaintLength};
 	}
 	return {};
 }
@@ -497,9 +510,12 @@ constexpr float k_ObeyPlanPriority = 1.0f;
 /// when both or neither of them are under a script's control. The height rule is the one of every request to fight
 /// (creature_friendship::NearInHeightToFight).
 [[nodiscard]] bool AgreesToFight(float height, float askerHeight, bool dead, bool scripted, bool askerScripted);
-/// Knocked out, a creature lies 8 seconds and 4 more for each of its size. The game counts this time in whole turns: the
-/// seconds times the turns in a second, with the fraction dropped. Each product and sum is a float.
-[[nodiscard]] uint16_t FaintWaitTurns(float size, uint32_t turnMilliseconds);
+/// The game counts the time that a creature lies after a faint in whole turns: the seconds times the turns in a second,
+/// with the fraction dropped. Each product and sum is a float.
+[[nodiscard]] uint16_t FaintWaitTurns(float size, uint32_t turnMilliseconds, const FaintLength& length = {});
+/// After a faint, a creature with a player goes home. In Creature Isle, a tyke goes home too, also when it has no player.
+/// Each other creature stays where it lies.
+[[nodiscard]] bool GoesHomeAfterFaint(bool hasPlayer, bool tyke);
 /// The whole turns that a wait counted, from the seconds that it added one turn at a time
 [[nodiscard]] int32_t TurnsCounted(float seconds, float turnSeconds);
 /// Taken home (fizzing out and back in, see creature_fizz), it waits this long before resting
