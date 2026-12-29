@@ -194,6 +194,9 @@ public:
 	void PlacePoints(glm::vec3 centre, std::span<const glm::vec3> worldPoints);
 	/// The creature's posed skeleton, whose parts are what other bodies hit
 	void SetSkeleton(std::vector<Ellipsoid> bones);
+	/// The sphere about the creature as it is posed now: other bodies touch the skeleton only from inside this sphere. The
+	/// points stay where they are.
+	void MoveSphere(glm::vec3 centre, float radius);
 
 	/// Optionally lays the body along the slope under its centre, then moves it up or down until its lowest point is on
 	/// the land; with noPullDown it is only ever raised. The points aren't moved with it until the next step.
