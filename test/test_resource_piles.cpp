@@ -170,6 +170,16 @@ TEST(ResourcePiles, OnlyPilesLeadingOnHoldNoMoreThanFull)
 	EXPECT_EQ(AmountTaken(1000, 300, 1000, true), 0u);
 }
 
+TEST(ResourcePiles, ACappedPileOverItsMaximumGoesBackToItsMaximumAndGivesTheRestBack)
+{
+	// The pile holds 1200 of 1000, and gets 300 more: it keeps 1000, and 500 stay for the next pile
+	const auto taken = AmountTaken(1200, 300, 1000, true);
+	EXPECT_EQ(1200u + taken, 1000u);
+	EXPECT_EQ(300u - taken, 500u);
+	// The last pile of a store has no maximum
+	EXPECT_EQ(AmountTaken(1200, 300, 1000, false), 300u);
+}
+
 TEST(ResourcePiles, AStoresAmountIsSharedOutAmongItsPilesInTurn)
 {
 	// Five wood piles drawn full at 5000, only the last holding more: Land 1's pit with 30000 wood
