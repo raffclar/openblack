@@ -343,6 +343,9 @@ public:
 	}
 	/// Whether the creature is still about taking a thing from the hand: turning to the player or reaching for it
 	[[nodiscard]] virtual bool IsTakingFromHand(entt::entity /*creature*/) const { return false; }
+	/// Whether the plan of the creature keeps it from a faint. In Creature Isle, the plan to take a thing from the hand
+	/// does this.
+	[[nodiscard]] virtual bool TakeStopsFaint(entt::entity /*creature*/) { return false; }
 	/// Whether the creature does something: it carries out a plan or has steps of its agenda left
 	[[nodiscard]] virtual bool IsActing(entt::entity /*creature*/) const { return false; }
 	/// Whether the creature lies dead, knocked out or doing one of the actions of lying dead for now or for good

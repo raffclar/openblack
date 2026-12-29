@@ -14,6 +14,7 @@
 #include <array>
 #include <optional>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 
 /// The rules of a creature's mind turn that come before it decides what to do, and the extras when a plan ends well
@@ -45,6 +46,37 @@ enum class HeldTurn : uint8_t
 /// After the hand let go of it, the first turn that finds a plan with steps to do starts the agenda of that plan again
 /// from its first step. The mark that the hand held it stays until then.
 [[nodiscard]] bool RestartsAfterHold(bool heldSinceRestart, bool planHasSteps);
+
+/// The rules that differ between the games, for the plan that starts again after a hold, and for a faint
+struct HoldAndFaintRule
+{
+	/// A forced plan that starts again after a hold stays forced. In the base game, it is no longer forced. In the two
+	/// games, it does not count at its end, also when its order said that it counts.
+	bool restartStaysForced {false};
+	/// A creature whose plan is to take a thing from the hand does not faint
+	bool takeStopsFaint {false};
+
+	bool operator==(const HoldAndFaintRule&) const = default;
+};
+[[nodiscard]] constexpr HoldAndFaintRule HoldAndFaintRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.restartStaysForced = true, .takeStopsFaint = true};
+	}
+	return {};
+}
+
+/// Whether the steps for a creature that has a problem occur: the copy timeout, and the faint from what its body lacks.
+/// They occur for the creature of a player that is not the computer. In Creature Isle, they also occur for each tyke.
+/// They do not occur while a script controls the creature.
+[[nodiscard]] constexpr bool SeesToProblems(bool ownedByPlayer, bool computerPlayer, bool tyke, bool scripted) noexcept
+{
+	return ((ownedByPlayer && !computerPlayer) || tyke) && !scripted;
+}
 
 /// A plan with steps to do that serves a desire other than the desire to follow the player counts as a plan of its own
 [[nodiscard]] bool OwnPlanRuns(bool planHasSteps, creature_desires::Desire desire);

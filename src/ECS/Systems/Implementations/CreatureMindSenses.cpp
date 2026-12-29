@@ -102,6 +102,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/CreatureCarried.h"
@@ -373,9 +374,23 @@ std::optional<glm::vec3> DependentLookPoint(const ecs::Registry& registry, entt:
 	return glm::vec3 {flat.x, ground + ecs::systems::object_measures::Height(registry, person), flat.y};
 }
 
+std::optional<glm::vec3> MasterLook(const ecs::Registry& registry, entt::entity creature)
+{
+	const auto* link = registry.AllOf<Tyke>(creature) ? registry.TryGet<const TykeMaster>(creature) : nullptr;
+	if (link == nullptr || !registry.Valid(link->master) || !registry.AllOf<Creature, Transform>(link->master))
+	{
+		return std::nullopt;
+	}
+	return HeadPoint(registry, link->master);
+}
+
 glm::vec3 FightLook(const ecs::Registry& registry, entt::entity entity, const Transform& transform,
                     const CreatureMindState& mind)
 {
+	if (const auto master = MasterLook(registry, entity); master.has_value())
+	{
+		return *master;
+	}
 	const auto* fighting = registry.TryGet<const CreatureFighting>(entity);
 	if (fighting == nullptr || !registry.Valid(fighting->opponent) || !IsLeadIn(fighting->stage))
 	{

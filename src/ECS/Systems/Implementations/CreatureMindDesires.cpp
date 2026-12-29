@@ -90,6 +90,7 @@
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/CreaturePartner.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingReaction.h"
@@ -597,8 +598,9 @@ void CreatureMindSystem::MindTurn(entt::entity entity)
 		}
 		// What it thinks its player wants fades, but not while the hand holds it
 		creature_perceived_desires::Fade(mind.perceivedDesires);
-		// An action can stop the sweep of its eyes until the creature stops what it does
-		if (mind.eyesSweep)
+		// An action can stop the sweep of its eyes until the creature stops what it does. In Creature Isle, a dumb creature
+		// looks at nothing for itself.
+		if (mind.eyesSweep && !registry.AllOf<DumbCreature>(entity))
 		{
 			SweepEyes(entity, creature, mind, animation, transform);
 		}
@@ -627,12 +629,16 @@ void CreatureMindSystem::MindTurn(entt::entity entity)
 	// The head takes its look for the turn here: after the emergencies, but before the creature decides and before the
 	// step of the turn runs
 	mind.turnLook = creature_mind::TurnLook(mind.idle);
-	// The look of the step also changes the eyes, but a script's focus takes the place of the look
-	if (!mind.scriptFocus.has_value())
+	// In Creature Isle, a tyke looks at its master in place of each other look
+	if (!MasterLook(registry, entity).has_value())
 	{
-		ApplyLookEyes(registry.TryGet<CreatureEyes>(entity), creature_mind::TurnLookEyes(mind.idle));
+		// The look of the step also changes the eyes, but a script's focus takes the place of the look
+		if (!mind.scriptFocus.has_value())
+		{
+			ApplyLookEyes(registry.TryGet<CreatureEyes>(entity), creature_mind::TurnLookEyes(mind.idle));
+		}
+		DrawDependentLook(entity, mind);
 	}
-	DrawDependentLook(entity, mind);
 	_thinking.push_back(entity);
 }
 
@@ -705,8 +711,9 @@ void CreatureMindSystem::DesiresTurn(entt::entity entity)
 	}
 	auto* eyes = registry.TryGet<CreatureEyes>(entity);
 	// A creature that fainted, and since then did not come back to life and did not have a turn with no plan, does not
-	// faint again. The advisor still tells of it.
-	if (needs != nullptr && needs->faint.has_value() && needs->fainted)
+	// faint again. In Creature Isle, a creature that takes a thing from the hand does not faint. The advisor still tells
+	// of it.
+	if (needs != nullptr && needs->faint.has_value() && (needs->fainted || TakeStopsFaint(entity)))
 	{
 		TellFainting(entity);
 		needs->faint.reset();

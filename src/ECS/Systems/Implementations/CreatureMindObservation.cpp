@@ -563,7 +563,8 @@ void CreatureMindSystem::ProcessMimicry(entt::entity creature, CreatureMindState
 		break;
 	case creature_watching::MimicStage::CopyDesire:
 	{
-		if (rule.desire >= creature_desires::k_DesireCount)
+		// In Creature Isle, a tyke does not take the desire of the player
+		if (rule.desire >= creature_desires::k_DesireCount || registry.AllOf<Tyke>(creature))
 		{
 			break;
 		}
