@@ -44,6 +44,8 @@ class Registry;
 namespace openblack::graphics
 {
 
+class L3DMesh;
+
 namespace land_shadow_bake
 {
 struct Caster;
@@ -137,6 +139,18 @@ private:
 		glm::vec3 position;
 		glm::mat3 rotation;
 		glm::vec3 scale;
+	};
+
+	/// The kept triangles of a solid thing's model, and the model and the shape that they come from
+	struct KeptShape
+	{
+		std::vector<ShapeTriangle> triangles;
+		std::weak_ptr<const L3DMesh> mesh;
+		uint32_t revision {0};
+		/// The model has another shape now, and the blocks under it are marked
+		bool old {false};
+
+		[[nodiscard]] bool IsOf(const std::shared_ptr<const L3DMesh>& other) const;
 	};
 
 	/// A caster, and what its shadow was last baked from, to tell when it changes
@@ -276,9 +290,14 @@ private:
 	void MarkCameOrWent(const Baked& caster, bool came);
 	/// Marks to bake the blocks that the land painted again for another cause and that keep an old shadow
 	void TakePaintedElsewhere();
-	/// The triangles of a model that cast its shadow, found once
+	/// The triangles of a tree's model that cast its shadow, found once
 	std::span<const LeafTriangle> LeavesOf(entt::id_type meshId);
+	/// The triangles of a solid thing's model that cast its shadow, found again when the model has another shape. Call it
+	/// only while no bake runs on the other threads, because a bake reads the kept triangles.
 	std::span<const ShapeTriangle> ShapeOf(entt::id_type meshId);
+	/// Marks the blocks under the models that took another shape in place, as the outside of a temple does. The game
+	/// paints nothing for that change, so these blocks keep the old shadow until a paint for another cause.
+	void FindOtherShapes();
 
 	std::unique_ptr<Texture2D> _texture;
 	glm::u16vec2 _texels {0, 0};
@@ -300,7 +319,9 @@ private:
 	std::optional<uint64_t> _castersVersion;
 	size_t _meshCount {0};
 	std::unordered_map<entt::id_type, std::vector<LeafTriangle>> _leaves;
-	std::unordered_map<entt::id_type, std::vector<ShapeTriangle>> _shapes;
+	std::unordered_map<entt::id_type, KeptShape> _shapes;
+	/// The models of the kept shapes that can take another shape in place
+	std::vector<entt::id_type> _changingShapes;
 	/// The blocks put into the texture since the last TakeNewlyBaked, and the blocks of the bake on the other threads in
 	/// order along x and then z
 	std::vector<glm::ivec2> _newlyBaked;

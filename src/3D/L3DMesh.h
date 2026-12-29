@@ -129,6 +129,8 @@ public:
 	bool LoadWithSkinsOf(const l3d::L3DFile& l3d, const L3DMesh& skinSource) noexcept;
 	/// A dynamic mesh takes its vertices afresh from a file of the same shape
 	void UpdateVertices(const l3d::L3DFile& l3d) noexcept;
+	/// How many times a dynamic mesh took other vertices. A copy of its triangles is old when this number is another one.
+	[[nodiscard]] uint32_t GetShapeRevision() const { return _shapeRevision; }
 	/// Each submesh gets three corners of its own for each face, for the snow of a tree or a fence
 	/// (L3DSubMesh::SplitFacesForSnow). Only the first call changes the mesh. Call it from the main thread before the frame
 	/// is drawn.
@@ -317,6 +319,7 @@ private:
 	std::string _debugName;
 	bool _dynamic;
 	bool _facesSplit {false};
+	uint32_t _shapeRevision {0};
 	UploadMode _upload;
 	FileSource _fileSource;
 	/// The source of the model, which only the main thread uses
