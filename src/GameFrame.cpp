@@ -1199,7 +1199,9 @@ void Game::RefreshHeldView()
 		Locator::objectDrawListSystem::value().Update(Locator::time::value().GetTurn(), simulation::LandDrawn());
 		ecs::villager_disciple::KeepDrawnGlows();
 	}
-	// The draw lists of the renderer follow. Each thing in a hand keeps its light, as in a draw before the first frame.
+	// The draw lists of the renderer follow. Nothing moved since the last stepped frame, thus the renderer keeps its lists
+	// if the frame does not ask for new ones. Each thing in a hand keeps its light, as in a draw before the first frame.
+	Locator::rendereringSystem::value().SetDirty();
 	Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths, config.drawStreams,
 	                                                ecs::systems::DrawUse::WarmUp);
 }
