@@ -160,8 +160,8 @@ struct ObjectOrder
 		PointAt,
 		/// Catching a thing flying at it
 		Catch,
-		/// Bringing food out of the sea: a handful of it appears at its feet, sized to the creature, and it picks it up.
-		/// Nothing is taken from the fish farm it stands by.
+		/// Only an agenda in an older saved game has this order. The creature brings food out of the sea and picks it up on
+		/// the same turn. A new agenda uses the step FishFromSea and then the order PickUpMade.
 		FishFromSea,
 		/// Throwing what it holds into a store at the store's own place, taking as long to fly there as it would take to
 		/// fall the distance along the ground
@@ -174,6 +174,8 @@ struct ObjectOrder
 		TakeFromHand,
 		/// Kicking the object, which flies off ahead of it
 		Kick,
+		/// The creature picks up the food that it made last, as from the sea. When that food is gone, the order fails.
+		PickUpMade,
 	};
 	/// The look of a handful from a thing: wheat, or fruit from a tree; or wood from a pile of wood, as an evergreen
 	/// branch, a hardwood branch or logs
@@ -616,6 +618,9 @@ struct Step
 		/// In Creature Isle, the creature shows whether it likes the face of a die (the step's object) after a throw. It
 		/// waits while its body plays an action. When the object is not a die, the rest of the agenda is given up.
 		RespondToDie,
+		/// Food comes out of the sea: a handful of the size of the creature appears at its feet. The fish farm loses
+		/// nothing. The step is done as it starts, and the creature picks the food up on a later turn.
+		FishFromSea,
 	};
 	Kind kind {Kind::Wait};
 	float seconds {0.0f};
@@ -1094,6 +1099,8 @@ struct Commands
 	std::optional<uint32_t> douse;
 	/// The creature's own fire stops
 	bool coolDown {false};
+	/// Food comes out of the sea at the feet of the creature
+	bool fishFromSea {false};
 	/// The creature heals itself (see Step::Kind::HealItself)
 	bool healItself {false};
 	/// A rock to break in two, by its entity's number

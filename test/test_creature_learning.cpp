@@ -1905,13 +1905,14 @@ TEST(CreaturePlanActions, FishingWalksToTheShoalBringsFoodOutOfTheSeaAndEatsIt)
 	situation.fishing->standAt = glm::vec2(10.0f, 20.0f);
 	const auto agenda = creature_plan_actions::Agenda(*fish, std::nullopt, {}, situation, random);
 	ASSERT_TRUE(agenda.has_value());
-	ASSERT_EQ(agenda->size(), 3u);
+	ASSERT_EQ(agenda->size(), 4u);
 	EXPECT_EQ(agenda->at(0).kind, creature_mind::Step::Kind::Move);
 	EXPECT_EQ(agenda->at(0).movement.point, glm::vec2(10.0f, 20.0f));
 	EXPECT_FLOAT_EQ(agenda->at(0).movement.maxDistance, 15.0f);
-	EXPECT_EQ(agenda->at(1).order.kind, creature_mind::ObjectOrder::Kind::FishFromSea);
-	EXPECT_EQ(agenda->at(2).order.kind, creature_mind::ObjectOrder::Kind::Eat);
-	EXPECT_EQ(agenda->at(2).effect, creature_mind::Effect::Eat);
+	EXPECT_EQ(agenda->at(1).kind, creature_mind::Step::Kind::FishFromSea);
+	EXPECT_EQ(agenda->at(2).order.kind, creature_mind::ObjectOrder::Kind::PickUpMade);
+	EXPECT_EQ(agenda->at(3).order.kind, creature_mind::ObjectOrder::Kind::Eat);
+	EXPECT_EQ(agenda->at(3).effect, creature_mind::Effect::Eat);
 }
 
 TEST(CreaturePlanActions, FishingForSomethingOtherThanEatingIsAllowedWithFoodInHand)
@@ -1955,20 +1956,21 @@ TEST(CreaturePlanActions, GivingFishToAStorePitFishesTurnsToThePitAndThrowsItIn)
 	constexpr uint32_t k_Pit = 7;
 	const auto agenda = creature_plan_actions::Agenda(*give, k_Pit, {}, situation, random);
 	ASSERT_TRUE(agenda.has_value());
-	ASSERT_EQ(agenda->size(), 5u);
+	ASSERT_EQ(agenda->size(), 6u);
 	EXPECT_EQ(agenda->at(0).movement.point, glm::vec2(10.0f, 20.0f));
 	// No step of its own empties the hand: the step that brings food out of the sea needs empty hands
-	EXPECT_EQ(agenda->at(1).order.kind, creature_mind::ObjectOrder::Kind::FishFromSea);
-	EXPECT_EQ(agenda->at(2).movement.kind, creature_mind::Movement::Kind::ToThrowPosition);
-	EXPECT_EQ(agenda->at(2).movement.object, std::optional<uint32_t>(k_Pit));
-	EXPECT_FLOAT_EQ(agenda->at(2).movement.maxDistance, 12.0f);
-	EXPECT_EQ(agenda->at(2).face, creature_face::Cue::Compassion);
-	EXPECT_EQ(agenda->at(3).movement.kind, creature_mind::Movement::Kind::TurnToFaceObject);
-	EXPECT_FLOAT_EQ(agenda->at(3).seconds, 0.1f);
+	EXPECT_EQ(agenda->at(1).kind, creature_mind::Step::Kind::FishFromSea);
+	EXPECT_EQ(agenda->at(2).order.kind, creature_mind::ObjectOrder::Kind::PickUpMade);
+	EXPECT_EQ(agenda->at(3).movement.kind, creature_mind::Movement::Kind::ToThrowPosition);
+	EXPECT_EQ(agenda->at(3).movement.object, std::optional<uint32_t>(k_Pit));
+	EXPECT_FLOAT_EQ(agenda->at(3).movement.maxDistance, 12.0f);
+	EXPECT_EQ(agenda->at(3).face, creature_face::Cue::Compassion);
+	EXPECT_EQ(agenda->at(4).movement.kind, creature_mind::Movement::Kind::TurnToFaceObject);
+	EXPECT_FLOAT_EQ(agenda->at(4).seconds, 0.1f);
 	// The steps before the throw count the action as done, not the turn
-	EXPECT_EQ(agenda->at(3).effect, creature_mind::Effect::None);
-	EXPECT_EQ(agenda->at(4).order.kind, creature_mind::ObjectOrder::Kind::ThrowInStore);
-	EXPECT_EQ(agenda->at(4).order.object, std::optional<uint32_t>(k_Pit));
+	EXPECT_EQ(agenda->at(4).effect, creature_mind::Effect::None);
+	EXPECT_EQ(agenda->at(5).order.kind, creature_mind::ObjectOrder::Kind::ThrowInStore);
+	EXPECT_EQ(agenda->at(5).order.object, std::optional<uint32_t>(k_Pit));
 	// With food already in its hand it goes straight to the pit
 	situation.fishing->holdingFood = true;
 	const auto holding = creature_plan_actions::Agenda(*give, k_Pit, {}, situation, random);
@@ -1990,13 +1992,14 @@ TEST(CreaturePlanActions, TakingFishHomePutsItDownWithinItsHeightOfHome)
 	situation.home = glm::vec2(100.0f, 200.0f);
 	const auto agenda = creature_plan_actions::Agenda(*take, std::nullopt, {}, situation, random);
 	ASSERT_TRUE(agenda.has_value());
-	ASSERT_EQ(agenda->size(), 4u);
-	EXPECT_EQ(agenda->at(1).order.kind, creature_mind::ObjectOrder::Kind::FishFromSea);
-	EXPECT_EQ(agenda->at(2).movement.point, glm::vec2(100.0f, 200.0f));
-	EXPECT_FLOAT_EQ(agenda->at(2).movement.maxDistance, 12.0f);
+	ASSERT_EQ(agenda->size(), 5u);
+	EXPECT_EQ(agenda->at(1).kind, creature_mind::Step::Kind::FishFromSea);
+	EXPECT_EQ(agenda->at(2).order.kind, creature_mind::ObjectOrder::Kind::PickUpMade);
+	EXPECT_EQ(agenda->at(3).movement.point, glm::vec2(100.0f, 200.0f));
+	EXPECT_FLOAT_EQ(agenda->at(3).movement.maxDistance, 12.0f);
 	// It lets go of the food with the put-down animation, as when it brings a thing home
-	EXPECT_EQ(agenda->at(3).order.kind, creature_mind::ObjectOrder::Kind::Discard);
-	EXPECT_EQ(agenda->at(3).order.animation, 97u);
+	EXPECT_EQ(agenda->at(4).order.kind, creature_mind::ObjectOrder::Kind::Discard);
+	EXPECT_EQ(agenda->at(4).order.animation, 97u);
 }
 
 // The model of what is learnt

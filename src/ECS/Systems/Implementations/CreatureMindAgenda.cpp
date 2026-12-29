@@ -1008,6 +1008,20 @@ void Order(ecs::Registry& registry, entt::entity creature, const creature_mind::
 			hands.Cancel(creature);
 		}
 		break;
+	case Kind::PickUpMade:
+	{
+		auto* mind = registry.TryGet<CreatureMindState>(creature);
+		const auto food = mind != nullptr ? std::exchange(mind->takenFood, entt::null) : entt::entity {entt::null};
+		if (registry.Valid(food))
+		{
+			hands.PickUp(creature, food);
+		}
+		else
+		{
+			hands.Cancel(creature);
+		}
+		break;
+	}
 	case Kind::FishFromSea:
 		if (const auto food = FoodFromTheSea(registry, creature); food.has_value())
 		{
@@ -1348,6 +1362,12 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			mind.idle.step = mind.idle.agenda.size();
 			mind.idle.stepStarted = false;
 			mind.idle.gaveUp = true;
+		}
+		// The creature keeps the food that comes out of the sea, and a later step picks it up
+		if (commands.fishFromSea)
+		{
+			mind.takenFood = FoodFromTheSea(registry, entity).value_or(entt::null);
+			mind.takenFrom = entt::null;
 		}
 		Order(registry, entity, commands, _handfulExtraFood);
 		// It asks the other creature to fight. If the other creature does not agree, the rest of the agenda is no use.
