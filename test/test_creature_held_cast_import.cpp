@@ -30,6 +30,7 @@
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/Implementations/EffectRequestSystem.h"
@@ -570,4 +571,29 @@ TEST_F(CreatureHeldCastImport, ACreatureCastsAtAPlaceAtAltitudeZero)
 	    .x = map_coords::ToFixed(place.x), .z = map_coords::ToFixed(place.z), .altitude = 0.0f};
 	EXPECT_EQ(SpellOf(spell).castPlace, expected);
 	EXPECT_EQ(SpellOf(spell).originalCastPlace, expected);
+}
+
+// In Creature Isle, a tyke has no player. Its miracle belongs to the player of its master, also after a load.
+TEST_F(CreatureHeldCastImport, TheMiracleOfATykeBelongsToThePlayerOfItsMaster)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto tyke = registry.Create();
+	registry.Assign<Creature>(tyke, Creature {.owner = PlayerNames::NEUTRAL});
+	const auto casterOf = [&]() {
+		const auto spell = _magic->ImportCreatureCast(tyke, Water());
+		EXPECT_TRUE(spell != entt::null);
+		return SpellOf(spell).caster;
+	};
+	// With no master, no player has the miracle
+	EXPECT_EQ(casterOf().player, PlayerNames::NEUTRAL);
+	registry.Assign<TykeMaster>(tyke, TykeMaster {.master = _creature});
+	EXPECT_EQ(casterOf().player, PlayerNames::PLAYER_ONE);
+	EXPECT_EQ(casterOf().entity, tyke);
+	// A tyke with a player of its own keeps that player
+	registry.Get<Creature>(tyke).owner = PlayerNames::PLAYER_TWO;
+	EXPECT_EQ(casterOf().player, PlayerNames::PLAYER_TWO);
+	// A master that is gone gives no player
+	registry.Get<Creature>(tyke).owner = PlayerNames::NEUTRAL;
+	registry.Get<TykeMaster>(tyke).master = entt::null;
+	EXPECT_EQ(casterOf().player, PlayerNames::NEUTRAL);
 }

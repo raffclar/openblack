@@ -12,9 +12,10 @@
 #include <optional>
 
 #include <glm/geometric.hpp>
-#include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/vec3.hpp>
+
+#include "Camera/LookAt.h"
 
 namespace openblack::audio
 {
@@ -30,7 +31,7 @@ struct Listener
 /// A listener at an eye looking at a point, upright, as the camera looks from its origin at its focus
 [[nodiscard]] inline Listener ListenerLookingAt(const glm::vec3& origin, const glm::vec3& focus)
 {
-	const auto rotation = glm::transpose(glm::mat3(glm::lookAt(origin, focus, glm::vec3(0.0f, 1.0f, 0.0f))));
+	const auto rotation = glm::transpose(glm::mat3(camera_look::LookAt(origin, focus)));
 	return {.origin = origin, .forward = rotation * glm::vec3(0.0f, 0.0f, 1.0f), .up = rotation * glm::vec3(0.0f, 1.0f, 0.0f)};
 }
 

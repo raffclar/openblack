@@ -67,7 +67,6 @@ constexpr std::string_view k_FieldMealAction = "EatFromContainer";
 constexpr std::string_view k_HealAction = "CastHealSpell";
 constexpr std::string_view k_FoodMiracleAction = "CastMagicFood";
 constexpr std::string_view k_GiveFoodAction = "GiveFoodToCreature";
-constexpr std::string_view k_EatAliveAction = "EatAlive";
 constexpr std::string_view k_SleepTogetherAction = "SleepWithFriend";
 constexpr std::string_view k_PraiseAction = "NoticeHelpfulAction";
 constexpr std::string_view k_ScoldAction = "ShowCreatureYouHateHim";
@@ -152,7 +151,8 @@ creature_watching::SightingsNeeded CreatureMindSystem::SightingsNeededOf(entt::e
 	            .tyke = registry.AllOf<Tyke>(creature),
 	            .needsAnotherMiracle =
 	                prerequisite.has_value() && prerequisite->kind == creature_watching::Prerequisite::Kind::Miracle,
-	        })};
+	        }),
+	        .showsLearntOnce = _sightings.showsLearntOnce};
 }
 
 std::optional<entt::entity> CreatureMindSystem::FirstTykeOf(entt::entity creature)
@@ -431,7 +431,7 @@ bool CreatureMindSystem::ScoldTyke(entt::entity tyke, CreatureMindState& mind, c
 	return true;
 }
 
-void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& mind)
+bool CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& mind)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto first = FirstTykeOf(master);
@@ -440,13 +440,13 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 	    registry.AllOf<ScriptControlled>(master) || registry.AllOf<CreatureFighting>(master) ||
 	    creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, master)))
 	{
-		return;
+		return false;
 	}
 	const auto tyke = *first;
 	const auto* tykeMind = registry.TryGet<const CreatureMindState>(tyke);
 	if (tykeMind == nullptr)
 	{
-		return;
+		return false;
 	}
 	if (!registry.AllOf<TykeCare>(master))
 	{
@@ -492,7 +492,7 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 		{
 			last.healed = turn;
 			force(Desire::Compassion, k_HealAction);
-			return;
+			return true;
 		}
 		break;
 	case Care::Feed:
@@ -502,34 +502,26 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 			last.fed = turn;
 			force(Desire::Compassion, k_FoodMiracleAction);
 			tykeWaits();
-			return;
+			return true;
 		}
-		// With no miracle, the master gives the thing that the tyke would eat alive
-		const auto meal = PlanFor(tyke, Desire::Hunger);
-		const auto food =
-		    meal.has_value() && meal->action < tables->actions.size() && tables->actions[meal->action].name == k_EatAliveAction
-		        ? ThingOf(meal->object)
-		        : std::nullopt;
-		if (food.has_value() && registry.Valid(*food))
+		// With no miracle, the master gives food when the tyke knows of something to eat. The master then looks for the
+		// food itself, so it can give another thing than that one, or fail to find a thing.
+		if (const auto food = SomethingToEat(tyke); food.has_value())
 		{
 			last.fed = turn;
-			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} gives the food {} to its tyke {}", entt::to_integral(master),
-			                   entt::to_integral(*food), entt::to_integral(tyke));
-			const bool handFull = Locator::creatureObjectActionSystem::has_value() &&
-			                      Locator::creatureObjectActionSystem::value().GetHeld(master).has_value();
-			static_cast<void>(
-			    ForcePlan(master, {.desire = Desire::Compassion,
-			                       .action = k_GiveFoodAction,
-			                       .object = tyke,
-			                       .agenda = creature_mind::GiveFriendToy(entt::to_integral(master), entt::to_integral(tyke),
-			                                                              entt::to_integral(*food), handFull,
-			                                                              [this](uint32_t range) { return Random(range); }),
-			                       .instrument = *food,
-			                       .activityObject = tyke,
-			                       .ordered = true,
-			                       .fightBodyEndsAgain = true}));
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} gives food to its tyke {}, which wants {}",
+			                   entt::to_integral(master), entt::to_integral(tyke), entt::to_integral(*food));
+			ComeAcross(master, registry.Get<CreatureMindState>(master), *food);
+			static_cast<void>(ForceActivity(master, {.desire = Desire::Compassion,
+			                                         .activityObject = tyke,
+			                                         .action = k_GiveFoodAction,
+			                                         .actionObject = tyke,
+			                                         .instrument = *food,
+			                                         .ordered = true,
+			                                         .comeAcross = true,
+			                                         .fightBodyEndsAgain = true}));
 			tykeWaits();
-			return;
+			return true;
 		}
 		break;
 	}
@@ -539,7 +531,7 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 		// Creature Isle.
 		tykeWaits();
 		force(Desire::Compassion, k_SleepTogetherAction);
-		return;
+		return true;
 	case Care::None:
 		break;
 	}
@@ -553,9 +545,10 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 	        .tykeDesire = tykeMind->planner.current->desire,
 	    }))
 	{
-		return;
+		return false;
 	}
 	force(Desire::Curiosity, k_PraiseAction);
+	return true;
 }
 
 void CreatureMindSystem::LearnFromMaster(entt::entity tyke, entt::entity master)

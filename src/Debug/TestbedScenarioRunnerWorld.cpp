@@ -837,6 +837,13 @@ void Runner::PlaceObjects(const Scenario& scenario, glm::vec2 middle)
 					    {
 						    data->notPlannedAgain = object.notPlannedAgain;
 					    }
+					    if (object.dispenserMiracle.has_value() && dispenser != entt::null)
+					    {
+						    auto& magic = Locator::magicSystem::value();
+						    const auto period = rows.at(static_cast<size_t>(type)).timeEachMobileObjectTakesToProduce;
+						    magic.SetDispenserMagic(dispenser, *object.dispenserMiracle, static_cast<uint32_t>(period));
+						    magic.SetDispenserActive(dispenser, true);
+					    }
 					    return dispenser;
 				    }
 				    const auto abode = ecs::archetypes::AbodeArchetype::Create(

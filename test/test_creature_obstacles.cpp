@@ -21,6 +21,7 @@
 #include <glm/gtx/euler_angles.hpp>
 #include <gtest/gtest.h>
 
+#include "Creature/CreatureCastMoves.h"
 #include "Creature/CreatureObstacles.h"
 #include "Creature/CreatureRoute.h"
 #include "Creature/IsleObstacles.h"
@@ -131,6 +132,25 @@ TEST(CreatureObstacles, EachKindHasItsOwnRule)
 	EXPECT_FALSE(MustAvoid(shield, scripted));
 	shield.owner = walker.owner;
 	EXPECT_FALSE(MustAvoid(shield, walker));
+}
+
+TEST(CreatureObstacles, ACreatureThatStandsKeepsAGiftAwayInTheBaseGameOnly)
+{
+	// Two creatures of size one. The route stops at the circle of the friend, which is too far for a gift at no distance.
+	constexpr float k_Radius = 4.644f;
+	constexpr float k_Height = openblack::creature_cast_moves::k_HeightOfSizeOne;
+	auto friendly = AThing(Avoidance::Creature, Shape::Creature, {0.0f, 0.0f, 0.0f});
+	friendly.width = k_Radius;
+	friendly.height = k_Height;
+	auto giver = AWalker();
+	giver.position = {30.0f, 0.0f};
+	giver.height = k_Height;
+	giver.radius = k_Radius;
+	const auto circles = CirclesOf(friendly, giver);
+	ASSERT_EQ(circles.size(), 1u);
+	const float route = openblack::creature_cast_moves::RoutePlanRadius(k_Radius, k_Height, false, k_Height, k_Radius);
+	EXPECT_FALSE(openblack::creature_cast_moves::Arrived(circles.front().radius, k_Radius, route, 0.0f));
+	EXPECT_TRUE(openblack::creature_cast_moves::Arrived(circles.front().radius, k_Radius, route, k_Height));
 }
 
 TEST(CreatureObstacles, LowThingsTakeMoreOfTheCreaturesRadius)

@@ -148,13 +148,14 @@ TEST(CreatureEatFromStores, InCreatureIsleAHandfulGetsExtraFood)
 }
 
 // A new handful uses the size that the body of the creature shows. A handful from a thing is 3.75 times that size,
-// and food from the sea is 1.5 times that size. In the pen of its temple a young creature shows a smaller size, so its
-// handful is smaller and holds less food.
+// and food from the sea is 1.5 times that size. In Creature Isle, food from nothing is 3.75 times that size. In the pen
+// of its temple a young creature shows a smaller size, so its handful is smaller and holds less food.
 TEST(CreatureEatFromStores, AHandfulGoesByTheSizeThatTheCreatureShows)
 {
 	ecs::components::Creature young {.size = 0.22f};
 	EXPECT_FLOAT_EQ(meals::HandfulScale(ecs::components::ShownSize(young), meals::HandfulFrom::Thing), 0.22f * 3.75f);
-	EXPECT_FLOAT_EQ(meals::HandfulScale(ecs::components::ShownSize(young), meals::HandfulFrom::Nothing), 0.22f * 1.5f);
+	EXPECT_FLOAT_EQ(meals::HandfulScale(ecs::components::ShownSize(young), meals::HandfulFrom::Sea), 0.22f * 1.5f);
+	EXPECT_FLOAT_EQ(meals::HandfulScale(ecs::components::ShownSize(young), meals::HandfulFrom::Nothing), 0.22f * 3.75f);
 	young.shownSize = 0.1f;
 	const float shown = ecs::components::ShownSize(young);
 	EXPECT_FLOAT_EQ(meals::HandfulScale(shown, meals::HandfulFrom::Thing), 0.375f);

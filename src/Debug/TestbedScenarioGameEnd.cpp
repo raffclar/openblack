@@ -285,7 +285,7 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	                {.offset = k_ThirdTemple, .owner = PlayerNames::PLAYER_THREE}},
 	    .landScript = k_ThreeComputerGods,
 	    .commands = {{.kind = Kind::DestroyTemple, .delaySeconds = 31.0f, .value = 0},
-	                 {.kind = Kind::EndBox, .delaySeconds = 25.0f, .value = 1}},
+	                 {.kind = Kind::EndBox, .delaySeconds = 25.0f, .value = k_EndBoxConditions}},
 	});
 	all.push_back({
 	    .id = "game_end.network_menu",
@@ -340,7 +340,7 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	                {.offset = k_FourthTemple, .owner = PlayerNames::PLAYER_FOUR}},
 	    .landScript = k_FourGods,
 	    .commands = {{.kind = Kind::EndBox, .delaySeconds = 2.0f, .value = 0},
-	                 {.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = 2}},
+	                 {.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = k_EndBoxStatistics}},
 	});
 	all.push_back({
 	    .id = "game_end.statistics_32_gods",
@@ -359,7 +359,7 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	    .environment = {.land = Land::GodsRingMap, .clockRuns = false, .dispenserGrid = false, .networkGame = true},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 5500.0f, -2600.0f}, .look = {0.0f, 0.0f, -200.0f}},
 	    .commands = {{.kind = Kind::EndBox, .delaySeconds = 2.0f, .value = 0},
-	                 {.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = 2},
+	                 {.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = k_EndBoxStatistics},
 	                 {.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = 3 + k_ScrollNotches}},
 	});
 	all.push_back({
@@ -379,7 +379,7 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	    .environment = {.land = Land::GodsRingMap, .clockRuns = false, .dispenserGrid = false, .networkGame = true},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 5500.0f, -2600.0f}, .look = {0.0f, 0.0f, -200.0f}},
 	    .commands = {{.kind = Kind::EndBox, .delaySeconds = 2.0f, .value = 0},
-	                 {.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = 1},
+	                 {.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = k_EndBoxConditions},
 	                 {.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = 3 + k_ScrollNotches}},
 	});
 	all.push_back({

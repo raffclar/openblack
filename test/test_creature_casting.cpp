@@ -352,7 +352,7 @@ TEST(CreatureCastAgenda, FoodCastAtACreatureFeedsItInCreatureIsle)
 	EXPECT_FALSE(FoodMiracleFeedsCreatures(edition::Edition::Base));
 	EXPECT_TRUE(FoodMiracleFeedsCreatures(edition::Edition::CreatureIsle));
 	const auto agenda = FeedCreatureByMiracle(14, 3, 7);
-	ASSERT_EQ(agenda.size(), 11u);
+	ASSERT_EQ(agenda.size(), 13u);
 	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 20.0f);
 	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::TurnToFaceObject);
 	EXPECT_EQ(agenda[2].kind, Step::Kind::RequestPartner);
@@ -360,18 +360,23 @@ TEST(CreatureCastAgenda, FoodCastAtACreatureFeedsItInCreatureIsle)
 	EXPECT_EQ(agenda[3].kind, Step::Kind::Gesture);
 	EXPECT_EQ(agenda[4].kind, Step::Kind::Cast);
 	ASSERT_NE(agenda[5].ordered, nullptr);
-	EXPECT_EQ(agenda[5].ordered->order.kind, ObjectOrder::Kind::FishFromSea);
+	// The other creature makes the food on one order and picks it up on the next order
+	EXPECT_EQ(agenda[5].ordered->kind, Step::Kind::FoodFromNothing);
 	EXPECT_EQ(agenda[6].kind, Step::Kind::WaitForFree);
 	ASSERT_NE(agenda[7].ordered, nullptr);
-	EXPECT_EQ(agenda[7].ordered->order.kind, ObjectOrder::Kind::Eat);
-	EXPECT_FALSE(agenda[7].ordered->order.swallows);
+	EXPECT_EQ(agenda[7].ordered->order.kind, ObjectOrder::Kind::PickUpMade);
 	EXPECT_EQ(agenda[8].kind, Step::Kind::WaitForFree);
-	EXPECT_EQ(agenda[9].kind, Step::Kind::Remobilise);
-	EXPECT_EQ(agenda[10].kind, Step::Kind::Wait);
-	EXPECT_FLOAT_EQ(agenda[10].seconds, 1.1f);
-	EXPECT_TRUE(agenda[10].gaze->camera);
+	ASSERT_NE(agenda[9].ordered, nullptr);
+	EXPECT_EQ(agenda[9].ordered->order.kind, ObjectOrder::Kind::Eat);
+	EXPECT_EQ(agenda[9].ordered->effect, creature_mind::Effect::Eat);
+	EXPECT_FALSE(agenda[9].ordered->order.swallows);
+	EXPECT_EQ(agenda[10].kind, Step::Kind::WaitForFree);
+	EXPECT_EQ(agenda[11].kind, Step::Kind::Remobilise);
+	EXPECT_EQ(agenda[12].kind, Step::Kind::Wait);
+	EXPECT_FLOAT_EQ(agenda[12].seconds, 1.1f);
+	EXPECT_TRUE(agenda[12].gaze->camera);
 	// No gesture, no gesture step
-	EXPECT_EQ(FeedCreatureByMiracle(14, 0, 7).size(), 10u);
+	EXPECT_EQ(FeedCreatureByMiracle(14, 0, 7).size(), 12u);
 }
 
 TEST(CreatureCastAgenda, AShieldIsCastFromWhereItStands)
@@ -1137,6 +1142,61 @@ TEST(CreatureCastAgenda, FarFromItsHomeTheCreatureCastsTheTeleportAtItself)
 	EXPECT_EQ(agenda->back().kind, Step::Kind::Cast);
 	EXPECT_EQ(agenda->back().cast.magicType, 12u);
 	EXPECT_EQ(agenda->back().cast.object, std::optional<uint32_t>(7u));
+}
+
+namespace
+{
+/// Whether a creature with the number 7 gets away from the target as it does a cast action
+bool GetsAway(std::string_view action, uint32_t target, edition::Edition edition)
+{
+	namespace plan_actions = openblack::creature_plan_actions;
+	const auto* executor = plan_actions::For(action);
+	if (executor == nullptr)
+	{
+		ADD_FAILURE() << "no action " << action;
+		return false;
+	}
+	const plan_actions::OneShot globe {.magicType = 28};
+	plan_actions::Situation situation {.instrument = 9,
+	                                   .heldOneShot = globe,
+	                                   .usedOneShot = globe,
+	                                   .self = 7,
+	                                   .staysToCastOnItself = StaysToCastOnItself(edition)};
+	// It casts the teleport only far from its home
+	situation.homeCellDistance = 200.0f;
+	const plan_actions::CastInfo cast {
+	    .magicType = 12, .height = 15.0f, .targetLiving = true, .clearArea = glm::vec2(1.0f), .amusingSpells = {{26, 0}}};
+	const auto agenda = plan_actions::Agenda(*executor, target, {}, situation, Always(1), cast);
+	if (!agenda.has_value())
+	{
+		ADD_FAILURE() << "no agenda for " << action;
+		return false;
+	}
+	EXPECT_TRUE(std::ranges::any_of(*agenda, [](const Step& step) { return step.kind == Step::Kind::Cast; })) << action;
+	return std::ranges::any_of(*agenda, [](const Step& step) {
+		return step.kind == Step::Kind::Move && step.movement.kind == Movement::Kind::GetAwayFromObject;
+	});
+}
+} // namespace
+
+// A creature of the base game walks away before it casts on itself. In Creature Isle it stays where it is.
+TEST(CreatureCastAgenda, OnlyInCreatureIsleTheCreatureStaysToCastOnItself)
+{
+	using edition::Edition;
+	for (const std::string_view action :
+	     {"CastLightningBolt", "CastHealSpell", "ExploreAndCastTeleport", "CastMakeCreatureBig", "CastFireball",
+	      "CastExplosion", "CastImpressiveSpell", "CastAmusingSpellOnCreature", "CastOneOffSpellInHandAggressive",
+	      "CastOneOffSpellInHandPlayful", "PickUpAndCastOneOffSpellAggressi", "PickUpAndCastOneOffSpellCompassi",
+	      "PickUpAndCastOneOffSpellPlayful"})
+	{
+		EXPECT_TRUE(GetsAway(action, 7, Edition::Base)) << action;
+		EXPECT_TRUE(GetsAway(action, 8, Edition::Base)) << action;
+		EXPECT_FALSE(GetsAway(action, 7, Edition::CreatureIsle)) << action;
+		EXPECT_TRUE(GetsAway(action, 8, Edition::CreatureIsle)) << action;
+	}
+	// A kind cast of the globe in the hand never gets away
+	EXPECT_FALSE(GetsAway("CastOneOffSpellInHandCompassiona", 8, Edition::Base));
+	EXPECT_FALSE(GetsAway("CastOneOffSpellInHandCompassiona", 8, Edition::CreatureIsle));
 }
 
 TEST(CreatureCastMoves, AGoNearStopsWhenTheCreatureGoesOnToADifferentStepOrAgenda)

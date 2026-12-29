@@ -29,6 +29,7 @@
 #include "ECS/Components/FlockSpell.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/CreatureCastPlayer.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
@@ -222,7 +223,8 @@ bool MagicSystem::StartCreatureCast(entt::entity creature, MagicType type, std::
 	{
 		return false;
 	}
-	const SpellCaster caster {.kind = SpellCaster::Kind::Creature, .player = body.owner, .entity = creature};
+	const SpellCaster caster {
+	    .kind = SpellCaster::Kind::Creature, .player = ecs::PlayerOfCreatureCast(registry, creature), .entity = creature};
 	// Its effect flows from between its hands towards what it is cast at. It casts food, wood and water from a point
 	// above what it is cast at, which stays there. Above a place, this point has the least height.
 	const float aboveHeight = target.has_value() ? object_measures::Height(registry, *target) : 0.0f;
@@ -312,14 +314,15 @@ void MagicSystem::ReleaseCreatureCast(entt::entity creature)
 
 entt::entity MagicSystem::ImportCreatureCast(entt::entity creature, const magic::ImportedCast& cast)
 {
-	const auto* body = Entities().TryGet<const Creature>(creature);
-	if (body == nullptr || !Locator::infoConstants::has_value() || static_cast<size_t>(cast.type) >= magic::k_MagicTypeCount ||
-	    cast.type == MagicType::None)
+	const auto& registry = Entities();
+	if (!registry.AllOf<Creature>(creature) || !Locator::infoConstants::has_value() ||
+	    static_cast<size_t>(cast.type) >= magic::k_MagicTypeCount || cast.type == MagicType::None)
 	{
 		return entt::null;
 	}
 	ReleaseCreatureCast(creature);
-	const SpellCaster caster {.kind = SpellCaster::Kind::Creature, .player = body->owner, .entity = creature};
+	const SpellCaster caster {
+	    .kind = SpellCaster::Kind::Creature, .player = ecs::PlayerOfCreatureCast(registry, creature), .entity = creature};
 	const auto spell = MakeImportedCast(caster, cast);
 	if (spell == entt::null)
 	{

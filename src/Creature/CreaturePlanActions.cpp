@@ -292,18 +292,24 @@ constexpr std::array k_Executors {
               .build = Build::PlayThrowingGameWithFriend},
     Executor {
         .action = "GiveFriendToy", .target = Target::CreatureFreeForJoint, .use = Target::Toy, .build = Build::GiveFriendToy},
+    // No desire has the next two actions, so no creature plans them. A script can force them, and in Creature Isle a master
+    // gives food to its tyke.
+    Executor {.action = "GiveToCreature", .target = Target::Creature, .build = Build::GiveFriendToy},
+    Executor {.action = "GiveFoodToCreature", .target = Target::Creature, .build = Build::GiveFoodToCreature},
     Executor {.action = "ShowFriendCitadel", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendCitadel},
     // To teach a friend, it shows the friend a miracle, its home, or a thing. Showing a thing never makes an agenda.
-    Executor {
-        .action = "ShowFriendSpellFireball", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendAttackMiracle},
+    Executor {.action = "ShowFriendSpellFireball",
+              .target = Target::CreatureFreeForJoint,
+              .build = Build::ShowFriendAttackMiracle},
     Executor {.action = "ShowFriendSpellLightningBolt",
               .target = Target::CreatureFreeForJoint,
               .build = Build::ShowFriendAttackMiracle},
     Executor {.action = "ShowFriendSpellLightningStorm",
               .target = Target::CreatureFreeForJoint,
               .build = Build::ShowFriendAttackMiracle},
-    Executor {
-        .action = "ShowFriendSpellMagicFood", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendMakingMiracle},
+    Executor {.action = "ShowFriendSpellMagicFood",
+              .target = Target::CreatureFreeForJoint,
+              .build = Build::ShowFriendMakingMiracle},
     Executor {.action = "ShowFriendSpellMagicWood",
               .target = Target::CreatureFreeForJoint,
               .build = Build::ShowFriendMakingMiracle},
@@ -979,11 +985,13 @@ std::optional<std::vector<creature_mind::Step>> FriendsAgenda(const Executor& ex
 		return creature_mind::PlayThrowingGameWithFriend(friends, *situation.instrument, situation.standing,
 		                                                 situation.friendly->position, situation.handFull);
 	case Build::GiveFriendToy:
+	case Build::GiveFoodToCreature:
 		if (!situation.instrument.has_value())
 		{
 			return std::nullopt;
 		}
-		return creature_mind::GiveFriendToy(situation.self, friendly, *situation.instrument, situation.handFull, random);
+		return creature_mind::GiveFriendToy(situation.self, friendly, *situation.instrument, situation.handFull,
+		                                    situation.giveNearDistance, random);
 	case Build::ShowFriendCitadel:
 		if (!situation.templeHeart.has_value() || !situation.head.has_value())
 		{
@@ -1241,6 +1249,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	{
 		return std::nullopt;
 	}
+	// In Creature Isle, a creature that casts on itself stays where it is. In the base game, it walks away first.
+	const bool getAway = !situation.staysToCastOnItself || object != situation.self;
 	switch (executor.build)
 	{
 	case Build::Eat:
@@ -1533,6 +1543,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::EatFromFieldWithFriend:
 	case Build::PlayThrowingGameWithFriend:
 	case Build::GiveFriendToy:
+	case Build::GiveFoodToCreature:
 	case Build::ShowFriendCitadel:
 	case Build::ShowFriendHome:
 	case Build::ConfuseFriend:
@@ -1603,20 +1614,20 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::GoToTeleport(*object, objectPoint);
 	case Build::CastLightning:
 		return creature_mind::CastAt(creature_mind::CastStyle::Lightning, cast->magicType, cast->gesture, *object, cast->height,
-		                             random);
+		                             random, getAway);
 	case Build::CastHelpful:
 	case Build::CastTeleportFromAfar:
 		return creature_mind::CastAt(creature_mind::CastStyle::Helpful, cast->magicType, cast->gesture, *object, cast->height,
-		                             random);
+		                             random, getAway);
 	case Build::CastPlayful:
 		return creature_mind::CastAt(creature_mind::CastStyle::Playful, cast->magicType, cast->gesture, *object, cast->height,
-		                             random);
+		                             random, getAway);
 	case Build::CastAggressive:
 		return creature_mind::CastAt(creature_mind::CastStyle::Aggressive, cast->magicType, cast->gesture, *object,
-		                             cast->height, random);
+		                             cast->height, random, getAway);
 	case Build::CastExplosion:
 		return creature_mind::CastAt(creature_mind::CastStyle::Explosion, cast->magicType, cast->gesture, *object, cast->height,
-		                             random);
+		                             random, getAway);
 	case Build::CastFireball:
 		// With no clear area near it, the creature can't cast a fireball
 		if (!cast->clearArea.has_value())
@@ -1624,7 +1635,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 			return std::nullopt;
 		}
 		return creature_mind::CastFireballAt(cast->magicType, cast->gesture, *object, cast->targetLiving, *cast->clearArea,
-		                                     cast->height, random);
+		                                     cast->height, random, getAway);
 	case Build::CastWater:
 		return creature_mind::PutOutFireWithWater(*object, cast->height);
 	case Build::CastFood:
@@ -1649,9 +1660,9 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::CastWaterOnItself(cast->magicType, situation.self, *cast->clearArea, cast->height);
 	case Build::CastToImpress:
 		return creature_mind::CastToImpress(cast->magicType != 0 ? std::optional(cast->magicType) : std::nullopt, *object,
-		                                    cast->height, random);
+		                                    cast->height, random, getAway);
 	case Build::CastAmusing:
-		return creature_mind::CastAmusingAt(cast->amusingSpells, *object, cast->height, random);
+		return creature_mind::CastAmusingAt(cast->amusingSpells, *object, cast->height, random, getAway);
 	case Build::WaterTreeForTown:
 		// Without a tree to use, the creature cannot water a tree for the town
 		if (!situation.instrument.has_value())
@@ -1701,7 +1712,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::CastOneShotAt({.magicType = situation.heldOneShot->magicType,
 		                                     .target = *object,
 		                                     .height = situation.height,
-		                                     .getAway = executor.oneShot != OneShotKind::Compassionate,
+		                                     .getAway = getAway && executor.oneShot != OneShotKind::Compassionate,
 		                                     // The game pulls the face of compassion for each kind of globe in the hand
 		                                     .face = creature_face::Cue::Compassion});
 	case Build::PickUpAndCastOneShot:
@@ -1715,7 +1726,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		                                     .height = situation.height,
 		                                     .pickUp = situation.handFull ? std::nullopt : situation.instrument,
 		                                     .used = situation.instrument,
-		                                     .getAway = true,
+		                                     .getAway = getAway,
 		                                     .face = executor.oneShot == OneShotKind::Aggressive ? creature_face::Cue::Anger
 		                                             : executor.oneShot == OneShotKind::Compassionate
 		                                                 ? creature_face::Cue::Compassion
@@ -1916,5 +1927,14 @@ bool creature_plan_actions::CanPooBy(bool alive, bool fieldOrFishFarm, float hei
 bool creature_plan_actions::FailsWithNoSteps(const Executor* executor, const Situation& situation,
                                              bool heldFoodFailsEatFromPile)
 {
-	return heldFoodFailsEatFromPile && executor != nullptr && executor->build == Build::EatFromPile && situation.holdingEatable;
+	if (executor == nullptr)
+	{
+		return false;
+	}
+	// A gift makes no steps when there is nothing to give or no creature to give it to, and the plan then fails
+	if (GivesThing(executor->build))
+	{
+		return true;
+	}
+	return heldFoodFailsEatFromPile && executor->build == Build::EatFromPile && situation.holdingEatable;
 }

@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -173,6 +174,22 @@ TEST(Edition, EachRefusalHasAReasonForTheLog)
 	}
 }
 
+// The message for the player tells the reason and that the base game starts. It names the folder only when the folder is
+// the problem.
+TEST(Edition, TheMessageOfARefusalTellsTheReasonAndTheFolder)
+{
+	const std::filesystem::path folder = "games/isle";
+	for (const auto refusal : {Refusal::PlayerBuild, Refusal::FolderMissing, Refusal::FolderWrong})
+	{
+		const auto message = RefusalMessage(refusal, folder);
+		EXPECT_NE(message.find(RefusalText(refusal)), std::string::npos);
+		EXPECT_NE(message.find("The base game starts."), std::string::npos);
+		EXPECT_EQ(message.find("games/isle") != std::string::npos, refusal != Refusal::PlayerBuild);
+	}
+	EXPECT_NE(RefusalMessage(Refusal::FolderMissing, std::nullopt).find("--creature-isle-path"), std::string::npos);
+	EXPECT_EQ(RefusalMessage(Refusal::FolderMissing, std::nullopt).find("looked in"), std::string::npos);
+}
+
 namespace
 {
 // The folders of a made-up install under the temporary folder: a base game with Creature Isle in its sub-folder, and a
@@ -235,6 +252,7 @@ TEST_F(EditionFolders, CreatureIsleStartsFromAFolderWithItsStory)
 	EXPECT_EQ(start.choice, (Choice {.edition = Edition::CreatureIsle, .refusal = std::nullopt}));
 	ASSERT_TRUE(start.folder.has_value());
 	EXPECT_TRUE(std::filesystem::equivalent(*start.folder, _isle));
+	EXPECT_FALSE(start.refusedFolder.has_value());
 }
 
 TEST_F(EditionFolders, AFolderWithNoStoryOrNoFolderStartsTheBaseGame)
@@ -245,6 +263,9 @@ TEST_F(EditionFolders, AFolderWithNoStoryOrNoFolderStartsTheBaseGame)
 	const auto missing = StartOf(Edition::CreatureIsle, _root / "not-there", _base, true);
 	EXPECT_EQ(missing.choice.refusal, Refusal::FolderMissing);
 	EXPECT_EQ(missing.choice.edition, Edition::Base);
+	// The message for the player names the folder that the program looked in
+	EXPECT_EQ(missing.refusedFolder, _root / "not-there");
+	EXPECT_EQ(wrong.refusedFolder, _noStory);
 	const auto player = StartOf(Edition::CreatureIsle, std::nullopt, _base, false);
 	EXPECT_EQ(player.choice.refusal, Refusal::PlayerBuild);
 	EXPECT_FALSE(player.folder.has_value());
@@ -336,6 +357,18 @@ TEST_F(EditionFolders, TheBaseGameListsOnlyItsOwnFolder)
 	files.Iterate("Data", false, [&listed](const std::filesystem::path& f) { listed.push_back(f.filename().string()); });
 	std::ranges::sort(listed);
 	EXPECT_EQ(listed, (std::vector<std::string> {"Mixed.txt", "Only.txt"}));
+}
+
+// A script can give an empty file name, which gives the path of a folder. The read then fails as for a file that is not
+// there, so the caller can continue.
+TEST_F(EditionFolders, AFolderDoesNotOpenAsAFile)
+{
+	openblack::filesystem::DefaultFileSystem files;
+	files.SetGamePath(_base);
+	EXPECT_THROW(static_cast<void>(files.ReadAll(std::filesystem::path("Data") / "")), std::runtime_error);
+	EXPECT_THROW(static_cast<void>(files.ReadAll("Data")), std::runtime_error);
+	EXPECT_THROW(static_cast<void>(files.ReadAll("Data/NotThere.txt")), std::runtime_error);
+	EXPECT_FALSE(files.ReadAll("Data/Only.txt").empty());
 }
 
 TEST_F(EditionFolders, TheBaseGameReadsOnlyItsOwnFolder)

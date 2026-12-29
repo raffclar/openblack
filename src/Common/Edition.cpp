@@ -168,6 +168,18 @@ std::string_view RefusalText(Refusal refusal) noexcept
 	return "";
 }
 
+std::string RefusalMessage(Refusal refusal, const std::optional<std::filesystem::path>& folder)
+{
+	// Each sentence is on a line of its own, because a message box can be as wide as its longest line
+	auto message = "Creature Isle cannot start: " + std::string(RefusalText(refusal)) + ".";
+	if (refusal != Refusal::PlayerBuild && folder.has_value())
+	{
+		// The generic form of a path has no backslashes and no quotation marks
+		message += "\nThe program looked in: " + folder->generic_string() + ".";
+	}
+	return message + "\nThe base game starts.";
+}
+
 std::optional<std::filesystem::path> IsleFolderOf(const std::optional<std::filesystem::path>& given,
                                                   const std::filesystem::path& gamePath)
 {
@@ -202,7 +214,10 @@ Start StartOf(Edition asked, const std::optional<std::filesystem::path>& given, 
 	}
 	const auto choice = Choose(facts);
 	const auto isle = choice.edition == Edition::CreatureIsle;
-	return {.choice = choice, .folder = isle ? folder : std::nullopt, .speciesFolder = !isle && found ? folder : std::nullopt};
+	return {.choice = choice,
+	        .folder = isle ? folder : std::nullopt,
+	        .refusedFolder = choice.refusal.has_value() ? folder : std::nullopt,
+	        .speciesFolder = !isle && found ? folder : std::nullopt};
 }
 
 } // namespace openblack::edition

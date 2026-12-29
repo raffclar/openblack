@@ -51,6 +51,12 @@ struct FriendRule
 	/// In Creature Isle, two friends that sleep together sleep until each has rested. In the base game, they lie down for
 	/// a fixed time.
 	bool sleepUntilRested {false};
+	/// In Creature Isle, a creature that gives a thing to another creature stops at its own height from it. In the base
+	/// game, it goes right up to it.
+	bool givesFromItsHeight {false};
+	/// In Creature Isle, a creature that gives food to another creature gives the best thing to eat that it knows of. In
+	/// the base game, it gives the thing of its plan.
+	bool looksForFoodToGive {false};
 };
 /// The rule of a game
 [[nodiscard]] FriendRule FriendRuleOf(edition::Edition game);

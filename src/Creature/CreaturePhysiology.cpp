@@ -300,9 +300,9 @@ bool creature_physiology::SleepTurn(Needs& needs, const Species& species, float 
 	return (needs.exhaustion <= 0.0f && !night) || (needs.exhaustion < k_NearlyRested && longEnough);
 }
 
-std::optional<Faint> creature_physiology::ShouldFaint(const Needs& needs, uint32_t phase, bool ownedByPlayer)
+std::optional<Faint> creature_physiology::ShouldFaint(const Needs& needs, uint32_t phase, bool seesToProblems)
 {
-	if (phase < k_FaintingPhase || !ownedByPlayer)
+	if (phase < k_FaintingPhase || !seesToProblems)
 	{
 		return std::nullopt;
 	}
@@ -319,11 +319,6 @@ std::optional<Faint> creature_physiology::ShouldFaint(const Needs& needs, uint32
 		return Faint::Exhausted;
 	}
 	return std::nullopt;
-}
-
-bool creature_physiology::CanFaintFromNeeds(bool ownedByPlayer, bool computerPlayer, bool scriptControlled)
-{
-	return ownedByPlayer && !computerPlayer && !scriptControlled;
 }
 
 void creature_physiology::WakeFromFaint(Needs& needs)

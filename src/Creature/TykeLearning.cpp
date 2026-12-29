@@ -35,6 +35,11 @@ constexpr std::array k_DesiresNotTaken {
 constexpr std::array k_DesiresNotScolded {
     Desire::Hunger, Desire::IdleWithPlayer, Desire::AttractAttention, Desire::ManifestState, Desire::TellPlayer,
 };
+/// The master praises the tyke only for a plan of one of these desires
+constexpr std::array k_DesiresPraised {
+    Desire::Compassion, Desire::Anger, Desire::Play,      Desire::Hunger, Desire::Fear,
+    Desire::Curiosity,  Desire::Poo,   Desire::Tiredness, Desire::Water,  Desire::RestoreHealth,
+};
 } // namespace
 
 bool creature_tyke::Watches(uint16_t looking, uint16_t direction, bool sameCell)
@@ -104,7 +109,7 @@ bool creature_tyke::PraisesTyke(const Praise& praise)
 	return praise.tykeCopies && !praise.masterCopiesPlayer && !praise.masterPlanForced &&
 	       praise.masterAction != k_NoticeAction && praise.masterAction != k_ScoldAction &&
 	       praise.masterDesire != Desire::Compassion && praise.masterDesire != Desire::Anger &&
-	       praise.tykeDesire >= Desire::Compassion && praise.tykeDesire <= Desire::Tiredness;
+	       std::ranges::find(k_DesiresPraised, praise.tykeDesire) != k_DesiresPraised.end();
 }
 
 bool creature_tyke::ScoldsTyke(const Scold& scold)

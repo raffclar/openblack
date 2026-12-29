@@ -108,6 +108,7 @@
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/DistanceFromHome.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
@@ -1556,9 +1557,10 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		return;
 	}
 	mind.plannedTurn = mind.turn;
-	if (!only.has_value())
+	// In Creature Isle, a dumb creature decides nothing for itself. It does only what it is told to do.
+	if (!only.has_value() && registry.AllOf<DumbCreature>(creature))
 	{
-		CareForTyke(creature, mind);
+		return;
 	}
 	const auto decisionState = [&registry, &mind, creature]() {
 		const auto* reaction = registry.TryGet<const LivingReaction>(creature);
@@ -1596,6 +1598,12 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		{
 			return;
 		}
+	}
+	// In Creature Isle, a master sees to its tyke before the forced plan and the reaction stop its decision. When it does
+	// this, it decides nothing more in this turn.
+	if (!only.has_value() && CareForTyke(creature, mind))
+	{
+		return;
 	}
 	// A forced plan or a reaction keeps it from deciding. The thing that waits for the end of its work also waits.
 	if (!only.has_value() && creature_turn_order::SkipsDecision(decisionState()))

@@ -26,6 +26,7 @@
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "Input/GameActionMapInterface.h"
 #include "Locator.h"
+#include "LookAt.h"
 #include "ReflectionXZCamera.h"
 #include "Windowing/WindowingInterface.h"
 
@@ -76,10 +77,10 @@ glm::mat4 Camera::GetViewMatrix(Interpolation interpolation) const
 	if (interpolation == Interpolation::Drawn)
 	{
 		const auto drawn = GetDrawnView();
-		return glm::lookAt(drawn.eye, drawn.focus, glm::vec3(0.0f, 1.0f, 0.0f));
+		return camera_look::LookAt(drawn.eye, drawn.focus);
 	}
 	const auto pose = DrawnPose(interpolation);
-	return glm::lookAt(pose.eye, pose.focus, glm::vec3(0.0f, 1.0f, 0.0f));
+	return camera_look::LookAt(pose.eye, pose.focus);
 }
 
 camera_drawn::Pose Camera::DrawnPose(Interpolation interpolation) const

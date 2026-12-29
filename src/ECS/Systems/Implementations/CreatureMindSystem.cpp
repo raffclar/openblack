@@ -100,6 +100,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/CreatureBodyTurnRule.h"
@@ -441,9 +442,11 @@ void CreatureMindSystem::TurnBeforeDecision(entt::entity creature, const Creatur
 	{
 		mind.ownPlanSinceStop = true;
 	}
-	// The copy timeout applies only to the creature of a player that is not the computer, and not under a script
+	// The copy timeout applies to the creature of a player that is not the computer, and in Creature Isle also to a tyke.
+	// It does not apply under a script.
 	const bool computer = Locator::playerSystem::has_value() && Locator::playerSystem::value().IsComputerPlayer(body.owner);
-	if (body.owner == PlayerNames::NEUTRAL || computer || scripted)
+	const bool tyke = Locator::entitiesRegistry::value().AllOf<Tyke>(creature);
+	if (!creature_turn_order::SeesToProblems(body.owner != PlayerNames::NEUTRAL, computer, tyke, scripted))
 	{
 		return;
 	}
@@ -466,6 +469,7 @@ void CreatureMindSystem::TurnBeforeDecision(entt::entity creature, const Creatur
 void CreatureMindSystem::StartPlanAgain(entt::entity creature, CreatureMindState& mind)
 {
 	const auto plan = *mind.planner.current;
+	const bool forced = mind.planForced;
 	// The context of the plan stays as it was for the player's feedback
 	const bool contextRunning =
 	    mind.learnt.has_value() && !mind.learnt->contexts.empty() && mind.learnt->contexts.back().running;
@@ -500,6 +504,8 @@ void CreatureMindSystem::StartPlanAgain(entt::entity creature, CreatureMindState
 	mind.planSerial = mind.idle.serial;
 	mind.agendaSeen = mind.idle.serial;
 	mind.desireSeenTo = false;
+	// The stop cleared the mark of a forced plan. In Creature Isle, the plan that starts again gets the mark back.
+	mind.planForced = forced && _holdAndFaint.restartStaysForced;
 	if (contextRunning)
 	{
 		mind.learnt->contexts.back().running = true;
@@ -1175,6 +1181,19 @@ bool CreatureMindSystem::IsTakingFromHand(entt::entity creature) const
 		                           return step.kind == creature_mind::Step::Kind::Object &&
 		                                  step.order.kind == creature_mind::ObjectOrder::Kind::TakeFromHand;
 	                           });
+}
+
+bool CreatureMindSystem::TakeStopsFaint(entt::entity creature)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* mind = registry.Valid(creature) ? registry.TryGet<const CreatureMindState>(creature) : nullptr;
+	const auto* tables = _holdAndFaint.takeStopsFaint ? GetTables() : nullptr;
+	if (mind == nullptr || tables == nullptr)
+	{
+		return false;
+	}
+	const auto action = creature_planner::ActionInView(mind->planner);
+	return action < tables->actions.size() && tables->actions[action].name == k_TakeFromHandAction;
 }
 
 void CreatureMindSystem::UseGift(entt::entity creature, entt::entity object)

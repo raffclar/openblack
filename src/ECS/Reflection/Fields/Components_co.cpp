@@ -44,6 +44,10 @@ void openblack::ecs::reflection::RegisterFields_Components_co(entt::meta_ctx& co
 	    .Field<&components::PlannedAbode::info>("info")
 	    .Field<&components::PlannedAbode::yAngle>("yAngle")
 	    .Field<&components::PlannedAbode::wasBuilt>("wasBuilt");
+	Reflect<components::PlannedDispenser>(context)
+	    .Field<&components::PlannedDispenser::magicType>("magicType")
+	    .Field<&components::PlannedDispenser::period>("period")
+	    .Field<&components::PlannedDispenser::active>("active");
 	Reflect<components::BuildingSite>(context)
 	    .Field<&components::BuildingSite::town>("town")
 	    .Field<&components::BuildingSite::number>("number")

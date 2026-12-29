@@ -133,7 +133,8 @@ entt::entity AbodeArchetype::CreatePlan(uint32_t townId, const glm::vec3& positi
 }
 
 entt::entity AbodeArchetype::Create(uint32_t townId, const glm::vec3& position, AbodeInfo type, float yAngleRadians,
-                                    float scale, uint32_t foodAmount, uint32_t woodAmount, float built)
+                                    float scale, uint32_t foodAmount, uint32_t woodAmount, float built,
+                                    std::optional<MeshId> ownModel)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 
@@ -182,7 +183,8 @@ entt::entity AbodeArchetype::Create(uint32_t townId, const glm::vec3& position, 
 		auto& abodes = registry.Get<Town>(town->second).abodes;
 		abodes.insert(abodes.begin(), entity);
 	}
-	auto resourceId = resources::HashIdentifier(info.meshId);
+	const auto model = ownModel.value_or(info.meshId);
+	auto resourceId = resources::HashIdentifier(model);
 	const auto& mesh = registry.Assign<Mesh>(entity, resourceId, static_cast<int8_t>(0), static_cast<int8_t>(0));
 	// The town makes its ground again with the new building, before the building puts up anything round itself
 	if (const auto town = registry.Context().towns.find(townId);
@@ -220,7 +222,7 @@ entt::entity AbodeArchetype::Create(uint32_t townId, const glm::vec3& position, 
 	}
 
 	// Create Fixed component with a 2d bounding circle
-	const auto [point, radius] = GetFixedObstacleBoundingCircle(info.meshId, transform);
+	const auto [point, radius] = GetFixedObstacleBoundingCircle(model, transform);
 	registry.Assign<Fixed>(entity, point, radius);
 
 	// Every building of a town looks for water nearby when it is built, for its people's flocks to drink at

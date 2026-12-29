@@ -11,6 +11,7 @@
 
 #include "CameraBookmarkSystem.h"
 
+#include <optional>
 #include <vector>
 
 #include <glm/gtx/vec_swizzle.hpp>
@@ -24,6 +25,7 @@
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/DoubleClickFlight.h"
 #include "Camera/FightCameraModel.h"
+#include "Camera/SavedCamera.h"
 #include "ECS/Archetypes/CameraBookmarkArchetype.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
@@ -95,6 +97,20 @@ std::optional<glm::vec3> TownPlace(entt::entity town)
 		place->y = Locator::terrainSystem::value().GetHeightAt(glm::xz(*place));
 	}
 	return place;
+}
+
+/// The view, or no view when it has a point that is not made of numbers
+[[nodiscard]] std::optional<CameraBookmarkView> UsableView(const std::optional<CameraBookmarkView>& view)
+{
+	const bool usable = view.has_value() && camera_saved::IsUsable(view->point) && camera_saved::IsUsable(view->cameraOffset);
+	return usable ? view : std::nullopt;
+}
+
+/// The bookmark, or an empty bookmark of the same slot when it has a point that is not made of numbers
+[[nodiscard]] CameraBookmark UsableBookmark(const CameraBookmark& bookmark)
+{
+	const bool usable = camera_saved::IsUsable(bookmark.point) && camera_saved::IsUsable(bookmark.cameraOffset);
+	return usable ? bookmark : CameraBookmark {.number = bookmark.number};
 }
 
 } // namespace
@@ -181,20 +197,23 @@ void CameraBookmarkSystem::ShowMarker(size_t slot)
 
 void CameraBookmarkSystem::SaveState(reflection::BinaryWriter& out) const
 {
-	const auto backPoint = _back.has_value() ? std::optional(_back->point) : std::nullopt;
-	const auto backOffset = _back.has_value() ? std::optional(_back->cameraOffset) : std::nullopt;
+	const auto back = UsableView(_back);
+	const auto townKey = UsableView(_townKey);
+	const auto backPoint = back.has_value() ? std::optional(back->point) : std::nullopt;
+	const auto backOffset = back.has_value() ? std::optional(back->cameraOffset) : std::nullopt;
 	reflection::Save(out, backPoint);
 	reflection::Save(out, backOffset);
 	reflection::Save(out, _current);
 	reflection::Save(out, _followed);
 	reflection::Save(out, _enabled);
-	const auto townPoint = _townKey.has_value() ? std::optional(_townKey->point) : std::nullopt;
-	const auto townOffset = _townKey.has_value() ? std::optional(_townKey->cameraOffset) : std::nullopt;
+	const auto townPoint = townKey.has_value() ? std::optional(townKey->point) : std::nullopt;
+	const auto townOffset = townKey.has_value() ? std::optional(townKey->cameraOffset) : std::nullopt;
 	reflection::Save(out, townPoint);
 	reflection::Save(out, townOffset);
 	// The saved game keeps the bookmark of each number key, as the game keeps it with the camera
-	for (const auto& bookmark : _slots)
+	for (const auto& slot : _slots)
 	{
+		const auto bookmark = UsableBookmark(slot);
 		reflection::Save(out, bookmark.set);
 		reflection::Save(out, bookmark.point);
 		reflection::Save(out, bookmark.thing);
@@ -234,6 +253,7 @@ bool CameraBookmarkSystem::LoadState(reflection::BinaryReader& in)
 			reflection::Load(in, bookmark.point);
 			reflection::Load(in, bookmark.thing);
 			reflection::Load(in, bookmark.cameraOffset);
+			bookmark = UsableBookmark(bookmark);
 		}
 	}
 	if (in.Failed())
@@ -241,10 +261,10 @@ bool CameraBookmarkSystem::LoadState(reflection::BinaryReader& in)
 		return false;
 	}
 	_back = backPoint.has_value() && backOffset.has_value()
-	            ? std::optional(View {.point = *backPoint, .cameraOffset = *backOffset})
+	            ? UsableView(View {.point = *backPoint, .cameraOffset = *backOffset})
 	            : std::nullopt;
 	_townKey = townPoint.has_value() && townOffset.has_value()
-	               ? std::optional(View {.point = *townPoint, .cameraOffset = *townOffset})
+	               ? UsableView(View {.point = *townPoint, .cameraOffset = *townOffset})
 	               : std::nullopt;
 	_current = current;
 	_followed = followed;

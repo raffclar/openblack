@@ -7,10 +7,16 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include "Creature/CreatureMindModel.h"
 #include "Creature/CreatureWatching.h"
+#include "Creature/TykeFollow.h"
 #include "Creature/TykeLearning.h"
 
 using namespace openblack;
@@ -19,9 +25,10 @@ using creature_desires::Desire;
 
 TEST(TykeLearning, OnlyCreatureIsleHasItsOwnRuleForTheSightings)
 {
-	EXPECT_EQ(SightingRuleOf(edition::Edition::Base), (SightingRule {.wholeSightings = false, .lastSightingCanCopy = true}));
+	EXPECT_EQ(SightingRuleOf(edition::Edition::Base),
+	          (SightingRule {.wholeSightings = false, .lastSightingCanCopy = true, .showsLearntOnce = false}));
 	EXPECT_EQ(SightingRuleOf(edition::Edition::CreatureIsle),
-	          (SightingRule {.wholeSightings = true, .lastSightingCanCopy = false}));
+	          (SightingRule {.wholeSightings = true, .lastSightingCanCopy = false, .showsLearntOnce = true}));
 }
 
 TEST(TykeLearning, TheLastSightingDoesNotCopyInCreatureIsle)
@@ -98,6 +105,18 @@ TEST(TykeLearning, TheMasterSeesToOneProblemAtATime)
 	EXPECT_TRUE(CareIsDue(306, 5));
 }
 
+TEST(TykeLearning, ATykeThatIsHungryEnoughForFoodIsNotWellEnoughToBeAFriend)
+{
+	// A gift starts with the request to be friends, and a tyke with a problem of the body refuses it. So the master
+	// that gives food by hand does not feed its tyke.
+	for (const float energy : {0.0f, 0.1f, 0.2f, 0.3f, 0.39f})
+	{
+		const Body hungry {.energy = energy};
+		EXPECT_EQ(CareFor({.body = hungry, .feedDue = true}), Care::Feed) << energy;
+		EXPECT_TRUE(HasBodyProblem(hungry)) << energy;
+	}
+}
+
 TEST(TykeLearning, TheMasterPraisesATykeThatCopiesIt)
 {
 	const Praise good {
@@ -117,6 +136,10 @@ TEST(TykeLearning, TheMasterPraisesATykeThatCopiesIt)
 	EXPECT_FALSE(with([](Praise& p) { p.tykeDesire = Desire::Impress; }));
 	EXPECT_TRUE(with([](Praise& p) { p.tykeDesire = Desire::Tiredness; }));
 	EXPECT_FALSE(with([](Praise& p) { p.tykeDesire = Desire::IdleWithPlayer; }));
+	EXPECT_FALSE(with([](Praise& p) { p.tykeDesire = Desire::BringStuffHome; }));
+	EXPECT_TRUE(with([](Praise& p) { p.tykeDesire = Desire::Water; }));
+	EXPECT_TRUE(with([](Praise& p) { p.tykeDesire = Desire::RestoreHealth; }));
+	EXPECT_FALSE(with([](Praise& p) { p.tykeDesire = Desire::BeFriends; }));
 }
 
 TEST(TykeLearning, TheMasterScoldsATykeThatUsesAnotherSortOfThing)
@@ -157,4 +180,30 @@ TEST(TykeLearning, TheTykeTakesTheLessonsOfItsMasterIntoItsTreesForWholeThings)
 	creature_mind_model::TakeLessonsOf(tyke, master, allowed);
 	EXPECT_EQ(tyke.episodes.at(whole).at(hunger).size(), 2);
 	EXPECT_TRUE(tyke.episodes.at(actOn).at(hunger).empty());
+}
+
+TEST(TykeLearning, TheTykeHearsTheNewestLessonFirstAndItsTreeComesOnlyFromTheThingsToActOn)
+{
+	const auto fresh = creature_mind_model::Fresh(creature_desires::Desires {}, {}, {});
+	auto master = fresh;
+	auto tyke = fresh;
+	const auto hunger = static_cast<size_t>(Desire::Hunger);
+	const auto whole = static_cast<size_t>(creature_mind_model::TreeKind::Activity);
+	const auto actOn = static_cast<size_t>(creature_mind_model::TreeKind::ActOn);
+	const auto lesson = [](float feedback) {
+		creature_tree::Episode episode;
+		episode.feedback = feedback;
+		return episode;
+	};
+	master.episodes.at(whole).at(hunger) = {lesson(-0.75f), lesson(-0.5f)};
+	master.episodes.at(actOn).at(hunger) = {lesson(0.25f), lesson(0.5f)};
+	const std::array<std::vector<creature_tree::Attribute>, creature_mind_model::k_DesireCount> allowed {};
+	creature_mind_model::TakeLessonsOf(tyke, master, allowed);
+	std::vector<float> heard;
+	std::ranges::transform(tyke.episodes.at(whole).at(hunger), std::back_inserter(heard), &creature_tree::Episode::feedback);
+	EXPECT_EQ(heard, (std::vector {-0.5f, -0.75f, 0.5f, 0.25f}));
+	// The two bad lessons about whole things are not in the tree
+	const auto stepOf = [](const creature_tree::Tree& tree) { return tree.nodes.at(0).bucket; };
+	EXPECT_EQ(stepOf(tyke.trees.at(whole).at(hunger)), creature_tree::BucketOf(0.375f));
+	EXPECT_NE(stepOf(tyke.trees.at(whole).at(hunger)), stepOf(creature_tree::Build(tyke.episodes.at(whole).at(hunger), {})));
 }

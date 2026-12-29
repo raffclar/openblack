@@ -769,9 +769,9 @@ TEST(CreatureIdleMind, TheStepsThatAreDoneOnTheirFirstTurnStartWhileTheBodyIsBus
 {
 	using Step = creature_mind::Step;
 	constexpr uint32_t k_Thing = 9;
-	for (const auto kind :
-	     {Step::Kind::Douse, Step::Kind::CoolDown, Step::Kind::Shatter, Step::Kind::Repair, Step::Kind::Observe,
-	      Step::Kind::Face, Step::Kind::Heal, Step::Kind::HealItself, Step::Kind::ActOnItself})
+	for (const auto kind : {Step::Kind::Douse, Step::Kind::CoolDown, Step::Kind::Shatter, Step::Kind::Repair,
+	                        Step::Kind::Observe, Step::Kind::Face, Step::Kind::Heal, Step::Kind::HealItself,
+	                        Step::Kind::ActOnItself, Step::Kind::FishFromSea, Step::Kind::FoodFromNothing})
 	{
 		creature_mind::IdleMind mind;
 		creature_mind::Plan(mind, creature_mind::Activity::Told,
@@ -788,6 +788,32 @@ TEST(CreatureIdleMind, TheStepsThatAreDoneOnTheirFirstTurnStartWhileTheBodyIsBus
 	static_cast<void>(creature_mind::Think(mind, senses, Always(1)));
 	EXPECT_FALSE(mind.stepStarted);
 	EXPECT_EQ(mind.step, 0u);
+}
+
+// The food comes out of the sea on one turn. The creature starts to pick it up on the next turn, not on the same turn.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureIdleMind, TheCreaturePicksUpItsFishOnTheTurnAfterTheFishComes)
+{
+	using creature_mind::ObjectOrder;
+	using Step = creature_mind::Step;
+	creature_mind::IdleMind mind;
+	creature_mind::Plan(mind, creature_mind::Activity::Told,
+	                    {Step {.kind = Step::Kind::FishFromSea},
+	                     Step {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::PickUpMade}},
+	                     Step {.kind = Step::Kind::Wait, .seconds = 1.0f}});
+	creature_mind::Senses senses {.seconds = k_Turn};
+	auto commands = creature_mind::Think(mind, senses, Always(1));
+	EXPECT_TRUE(commands.fishFromSea);
+	EXPECT_FALSE(commands.object.has_value());
+	EXPECT_EQ(mind.step, 1u);
+	commands = creature_mind::Think(mind, senses, Always(1));
+	EXPECT_FALSE(commands.fishFromSea);
+	ASSERT_TRUE(commands.object.has_value());
+	EXPECT_EQ(commands.object->kind, ObjectOrder::Kind::PickUpMade);
+	// When the food is gone, the hands fail and the creature gives the rest of the agenda up
+	senses.hands = creature_mind::HandsState::Failed;
+	static_cast<void>(creature_mind::Think(mind, senses, Always(1)));
+	EXPECT_TRUE(mind.gaveUp);
 }
 
 // A step pulls its face again on the forty-second turn after the turn that pulled it, as the fight steps do too
@@ -937,10 +963,13 @@ TEST(CreatureIdleMind, StepsThatNeedEmptyHands)
 	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::Wait}), HandsNeed::Any);
 	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::Overlay}), HandsNeed::Any);
 	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::WatchHand}), HandsNeed::Any);
+	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::FoodFromNothing}), HandsNeed::Any);
 	const auto object = [](ObjectOrder::Kind kind) { return Step {.kind = Step::Kind::Object, .order = {.kind = kind}}; };
 	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::PickUp)), HandsNeed::FreeOrTarget);
 	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::Catch)), HandsNeed::Free);
 	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::FishFromSea)), HandsNeed::Free);
+	EXPECT_EQ(HandsNeededFor({.kind = Step::Kind::FishFromSea}), HandsNeed::Free);
+	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::PickUpMade)), HandsNeed::Free);
 	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::TakeFromPile)), HandsNeed::Free);
 	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::TakeFromHand)), HandsNeed::Free);
 	EXPECT_EQ(HandsNeededFor(object(ObjectOrder::Kind::Destroy)), HandsNeed::Any);

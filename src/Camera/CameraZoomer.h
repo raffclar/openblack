@@ -36,6 +36,8 @@ public:
 	[[nodiscard]] float Speed() const { return _speed; }
 	/// Where it is going, or where it is when still
 	[[nodiscard]] float Destination() const { return _destination; }
+	/// Whether each value is a number that has an end
+	[[nodiscard]] bool IsUsable() const;
 
 private:
 	/// Moves its time on. It gives false when the time is up: then it is at its destination, at the speed asked.

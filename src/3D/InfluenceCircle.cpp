@@ -105,7 +105,8 @@ glm::vec3 CrossingPoint(const glm::vec3& centre, float radius, glm::vec3 inside,
 		const float dx = outside.x - inside.x;
 		const float dz = outside.z - inside.z;
 		const auto middle = (inside + outside) * 0.5f;
-		if ((dx * dx) + (dz * dz) <= 1.0f)
+		// A point that is not made of numbers has no crossing, so the search ends at once for it too
+		if (!((dx * dx) + (dz * dz) > 1.0f))
 		{
 			return middle;
 		}

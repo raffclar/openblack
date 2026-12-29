@@ -45,7 +45,16 @@ uint32_t creature_meals::HandfulWithExtraFood(uint32_t amount, uint32_t extra, u
 
 float creature_meals::HandfulScale(float size, HandfulFrom from)
 {
-	return size * (from == HandfulFrom::Thing ? k_ThingHandfulScalePerSize : k_NothingHandfulScalePerSize);
+	switch (from)
+	{
+	case HandfulFrom::Thing:
+		return size * k_ThingHandfulScalePerSize;
+	case HandfulFrom::Sea:
+		return size * k_SeaHandfulScalePerSize;
+	case HandfulFrom::Nothing:
+		return size * k_NothingHandfulScalePerSize;
+	}
+	return size;
 }
 
 float creature_meals::HungerAfterMeal(float hunger, float energy)

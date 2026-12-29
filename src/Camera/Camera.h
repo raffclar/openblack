@@ -181,6 +181,8 @@ public:
 	/// Keeps the view after the step of the camera in this frame. The rays of the camera to the land on the next frame
 	/// start from this view. A command that puts the camera after the step does not change this view.
 	void KeepDrawnView();
+	/// The last eye and focus of the camera of the world that were numbers
+	[[nodiscard]] const camera_drawn::Pose& GetLastCorrectPose() const { return _lastCorrectPose; }
 
 	[[nodiscard]] glm::mat4 GetRotationMatrix(Interpolation interpolation = Interpolation::Current) const;
 	[[nodiscard]] Projection GetCameraProjection() const;

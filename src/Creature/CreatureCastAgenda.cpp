@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include "Creature/CreatureFriendAgendas.h"
 #include "Creature/CreatureFriendship.h"
@@ -154,7 +155,7 @@ Style StyleOf(CastStyle style, float height)
 } // namespace
 
 std::vector<Step> creature_mind::CastAt(CastStyle style, uint32_t magicType, uint32_t gesture, uint32_t object, float height,
-                                        const Random& random)
+                                        const Random& random, bool getAway)
 {
 	const auto how = StyleOf(style, height);
 	std::vector<Step> agenda;
@@ -163,13 +164,16 @@ std::vector<Step> creature_mind::CastAt(CastStyle style, uint32_t magicType, uin
 		agenda.push_back({.kind = Step::Kind::Action, .animation = how.emote, .face = how.emoteFace});
 	}
 	agenda.push_back(GoNear(object, how.goNear, how.feeling));
-	agenda.push_back(GetAway(object, how.backOff));
+	if (getAway)
+	{
+		agenda.push_back(GetAway(object, how.backOff));
+	}
 	TurnGestureAndCast(agenda, magicType, gesture, object, how.facing);
 	return agenda;
 }
 
 std::vector<Step> creature_mind::CastAmusingAt(std::span<const AmusingSpell> spells, uint32_t object, float height,
-                                               const Random& random)
+                                               const Random& random, bool getAway)
 {
 	// With no spell to cast, it only shows that it feels playful
 	if (spells.empty())
@@ -179,7 +183,7 @@ std::vector<Step> creature_mind::CastAmusingAt(std::span<const AmusingSpell> spe
 	}
 	// It picks the spell before it decides to show how it feels
 	const auto& spell = spells[random(static_cast<uint32_t>(spells.size()))];
-	return CastAt(CastStyle::Amusing, spell.magicType, spell.gesture, object, height, random);
+	return CastAt(CastStyle::Amusing, spell.magicType, spell.gesture, object, height, random, getAway);
 }
 
 bool creature_mind::SeemsFriendly(std::optional<creature_desires::Desire> mine, std::optional<creature_desires::Desire> theirs)
@@ -189,7 +193,7 @@ bool creature_mind::SeemsFriendly(std::optional<creature_desires::Desire> mine, 
 }
 
 std::vector<Step> creature_mind::CastFireballAt(uint32_t magicType, uint32_t gesture, uint32_t object, bool objectLiving,
-                                                glm::vec2 clearArea, float height, const Random& random)
+                                                glm::vec2 clearArea, float height, const Random& random, bool getAway)
 {
 	std::vector<Step> agenda;
 	agenda.push_back({.kind = Step::Kind::Move,
@@ -199,7 +203,7 @@ std::vector<Step> creature_mind::CastFireballAt(uint32_t magicType, uint32_t ges
 	{
 		agenda.push_back({.kind = Step::Kind::Action, .animation = animations::k_Angry, .face = creature_face::Cue::Amazed});
 	}
-	if (objectLiving)
+	if (objectLiving && getAway)
 	{
 		agenda.push_back(GetAway(object, 2.0f * height));
 	}
@@ -230,15 +234,16 @@ std::vector<Step> creature_mind::FeedCreatureByMiracle(uint32_t magicType, uint3
 	                                   .gaze = Gaze {.object = other},
 	                                   .request = creature_friendship::RequestKind::TakeFood});
 	const Step wait {.kind = Step::Kind::WaitForFree, .turns = k_WaitForFreeTurns, .object = other};
-	const auto order = [other](const ObjectOrder& ordered, Effect effect) {
-		return Step {.kind = Step::Kind::Order,
-		             .object = other,
-		             .ordered =
-		                 std::make_shared<const Step>(Step {.kind = Step::Kind::Object, .effect = effect, .order = ordered})};
+	const auto order = [other](Step ordered) {
+		return Step {.kind = Step::Kind::Order, .object = other, .ordered = std::make_shared<const Step>(std::move(ordered))};
 	};
-	agenda.push_back(order({.kind = ObjectOrder::Kind::FishFromSea}, Effect::None));
+	// The other creature makes the food, picks it up and eats it. Each of these is an order of its own.
+	agenda.push_back(order({.kind = Step::Kind::FoodFromNothing}));
 	agenda.push_back(wait);
-	agenda.push_back(order({.kind = ObjectOrder::Kind::Eat, .swallows = false}, Effect::Eat));
+	agenda.push_back(order({.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::PickUpMade}}));
+	agenda.push_back(wait);
+	agenda.push_back(order(
+	    {.kind = Step::Kind::Object, .effect = Effect::Eat, .order = {.kind = ObjectOrder::Kind::Eat, .swallows = false}}));
 	agenda.push_back(wait);
 	agenda.push_back({.kind = Step::Kind::Remobilise, .object = other});
 	agenda.push_back({.kind = Step::Kind::Wait,
@@ -288,11 +293,14 @@ std::vector<Step> creature_mind::CastForestAt(uint32_t magicType, uint32_t objec
 }
 
 std::vector<Step> creature_mind::CastToImpress(std::optional<uint32_t> magicType, uint32_t object, float height,
-                                               const Random& random)
+                                               const Random& random, bool getAway)
 {
 	std::vector<Step> agenda;
 	agenda.push_back(GoNear(object, k_ImpressCastHeights * height, creature_face::Cue::None));
-	agenda.push_back(GetAway(object, 2.0f * height));
+	if (getAway)
+	{
+		agenda.push_back(GetAway(object, 2.0f * height));
+	}
 	// Pointed at first, the thing amazes it. Pointed at last, after the miracle, it smiles.
 	const bool pointedFirst = random(k_ImpressPointLots) == 0;
 	if (pointedFirst)

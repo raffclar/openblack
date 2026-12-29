@@ -60,13 +60,16 @@ enum class HandfulFrom
 {
 	/// A thing: a field, a tree, a pile or the food pile of a storage pit
 	Thing,
-	/// Nothing: the sea, or food that the creature makes from nothing
+	/// The sea
+	Sea,
+	/// Nothing: in Creature Isle, the food of a creature that gets the food miracle of another creature
 	Nothing,
 };
-/// The scale of a handful from a thing is 3.75 times the size of the creature. The scale of food from nothing is 1.5
-/// times the size of the creature.
+/// The scale of a handful from a thing is 3.75 times the size of the creature. The scale of food from the sea is 1.5
+/// times the size of the creature. In Creature Isle, the scale of food from nothing is 3.75 times that size.
 constexpr float k_ThingHandfulScalePerSize = 3.75f;
-constexpr float k_NothingHandfulScalePerSize = 1.5f;
+constexpr float k_SeaHandfulScalePerSize = 1.5f;
+constexpr float k_NothingHandfulScalePerSize = 3.75f;
 /// The scale of a new handful. Give the size that the body of the creature shows, as for the amount of the handful. Thus a
 /// creature in the pen of its temple makes a handful for its smaller size.
 [[nodiscard]] float HandfulScale(float size, HandfulFrom from);

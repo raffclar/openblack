@@ -177,7 +177,8 @@ struct CreatureMindState
 	/// The sorts of object (by the object type of their info) that it brought up after it ate one. It does not eat
 	/// these again.
 	std::set<uint32_t> refusedFoodSorts;
-	/// The food it took from a pile and is picking up, and the pile, which gives the food up once it has picked it up
+	/// The food that it took from a pile and picks up, and the pile. The pile gives the food up after the pick-up. For food
+	/// that the creature made, as from the sea, there is no pile, and the food stays here until the pick-up starts.
 	entt::entity takenFood {entt::null};
 	entt::entity takenFrom {entt::null};
 	/// The agenda carrying out the plan, and the last agenda remembered for feedback, by the idle mind's count of them

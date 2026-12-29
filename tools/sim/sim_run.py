@@ -1110,9 +1110,21 @@ def parse(argv):
     return parser.parse_args(argv)
 
 
+def used_folder(out):
+    """Why no run may start in the folder, None when it may. A game keeps the creature of the player in the Profiles
+    folder of its working folder, and the next game there loads it. Its first turns then differ from a fresh run."""
+    if not os.path.isdir(os.path.join(out, "Profiles")):
+        return None
+    return f"sim_run: {out} holds the profile of an earlier run. Give a new --out folder for each run."
+
+
 def main(argv=None):
     options = parse(argv)
     options.out = os.path.abspath(options.out)
+    used = used_folder(options.out)
+    if used is not None:
+        print(used, file=sys.stderr)
+        return 2
     if options.limits:
         options.limits = os.path.abspath(options.limits)
     commands = {"run": command_run, "match": command_match, "repeat": command_repeat, "roundtrip": command_roundtrip}

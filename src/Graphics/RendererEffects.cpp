@@ -1250,8 +1250,11 @@ void Renderer::DrawDestructionGhosts(const DrawSceneDesc& desc) const
 		const auto depth = zsort::Depth(ecs::components::SortPoint(ghost), camera);
 		L3DMeshSubmitDesc submitDesc = {};
 		submitDesc.viewId = translucent;
-		submitDesc.modelMatrices = &ghost.model;
-		submitDesc.matrixCount = 1;
+		// Each vertex of a model with bones reads the matrix of its bone, so the draw gives a matrix for each bone
+		const auto matrices = ecs::destruction_ghost::DrawMatrices(
+		    ghost.model, mesh.IsBoned() ? std::span<const glm::mat4>(mesh.GetBoneMatrices()) : std::span<const glm::mat4>());
+		submitDesc.modelMatrices = matrices.data();
+		submitDesc.matrixCount = static_cast<uint8_t>(matrices.size());
 		submitDesc.sortDepth = depth;
 		// First the pattern, from both sides. Its texels at the reference or more add their colour and lay the depth. The
 		// reference rises as the ghost runs out, so less and less of the pattern shows.

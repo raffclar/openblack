@@ -647,6 +647,12 @@ void CreatureSpawner::DrawMind(entt::entity entity) noexcept
 		case creature_mind::Step::Kind::Douse:
 			ImGui::Text("Dousing a fire");
 			break;
+		case creature_mind::Step::Kind::FishFromSea:
+			ImGui::Text("Bringing food out of the sea");
+			break;
+		case creature_mind::Step::Kind::FoodFromNothing:
+			ImGui::Text("Making food from nothing");
+			break;
 		case creature_mind::Step::Kind::CoolDown:
 			ImGui::Text("Putting out its own fire");
 			break;

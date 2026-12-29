@@ -471,8 +471,8 @@ std::vector<Step> creature_mind::PutDownHeld()
 
 namespace
 {
-/// Bringing food out of the sea at a fish farm's shoal: walking there, emptying its hand if need be, and the food
-/// appearing at its feet to be picked up. Fishing pulls no face of its own.
+/// The creature brings food out of the sea at the shoal of a fish farm. It walks there and lets go of what it holds. Then
+/// the food appears at its feet, and it picks the food up from the next turn. Fishing pulls no face of its own.
 void Fish(std::vector<Step>& agenda, const creature_mind::FishingTrip& trip)
 {
 	Step walk {.kind = Step::Kind::Move};
@@ -480,7 +480,8 @@ void Fish(std::vector<Step>& agenda, const creature_mind::FishingTrip& trip)
 	    .kind = Movement::Kind::ToPoint, .point = trip.shoal, .maxDistance = trip.arriveWithin, .giveUpIfUnreachable = true};
 	walk.gaze = GoingLook();
 	agenda.push_back(walk);
-	agenda.push_back(Object({.kind = ObjectOrder::Kind::FishFromSea}));
+	agenda.push_back({.kind = Step::Kind::FishFromSea});
+	agenda.push_back(Object({.kind = ObjectOrder::Kind::PickUpMade}));
 }
 } // namespace
 
@@ -1087,6 +1088,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::Build:
 	case Step::Kind::CastPlan:
 	case Step::Kind::RespondToDie:
+	case Step::Kind::FishFromSea:
 		return HandsNeed::Free;
 	case Step::Kind::MakeDisciple:
 	case Step::Kind::UseUpHeld:
@@ -1098,6 +1100,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 			return HandsNeed::FreeOrTarget;
 		case ObjectOrder::Kind::Catch:
 		case ObjectOrder::Kind::FishFromSea:
+		case ObjectOrder::Kind::PickUpMade:
 		case ObjectOrder::Kind::TakeFromPile:
 		case ObjectOrder::Kind::TakeFromHand:
 			return HandsNeed::Free;
@@ -1169,6 +1172,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::StartPlan:
 	case Step::Kind::NavigationOff:
 	case Step::Kind::NavigationOn:
+	case Step::Kind::FoodFromNothing:
 		break;
 	}
 	return HandsNeed::Any;
@@ -1525,7 +1529,7 @@ SubState SubStateOfObject(const ObjectOrder& order)
 	case ObjectOrder::Kind::Catch:
 		return SubState::Catch;
 	case ObjectOrder::Kind::FishFromSea:
-		// The fish comes out of the sea, then the creature picks it up: the pick-up is the last part
+	case ObjectOrder::Kind::PickUpMade:
 		return SubState::PickupCreatedObject;
 	case ObjectOrder::Kind::ThrowInStore:
 		return SubState::ThrowInPile;
@@ -1613,6 +1617,10 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::PutOutFire;
 	case Step::Kind::CoolDown:
 		return SubState::StopBeingOnFire;
+	case Step::Kind::FishFromSea:
+		return SubState::CreateFishFromSea;
+	case Step::Kind::FoodFromNothing:
+		return SubState::CreatedHandObjectExNihilo;
 	case Step::Kind::Shatter:
 		return SubState::ShatterRock;
 	case Step::Kind::Repair:
@@ -1774,7 +1782,7 @@ namespace
 {
 /// Whether the step starts while the body is busy, because it does not examine the body. Each of these steps is done
 /// on its first turn: it uses up a thing, puts water on a thing, cools, shatters, mends, builds or heals, pulls a face,
-/// takes in a thing, acts on itself, counts the action as done, uses itself or changes its navigation.
+/// takes in a thing, acts on itself, counts the action as done, uses itself, changes its navigation or makes food.
 bool StartsWhileBodyIsBusy(const Step& step)
 {
 	switch (step.kind)
@@ -1798,6 +1806,8 @@ bool StartsWhileBodyIsBusy(const Step& step)
 	case Step::Kind::Heal:
 	case Step::Kind::HealItself:
 	case Step::Kind::ActOnItself:
+	case Step::Kind::FishFromSea:
+	case Step::Kind::FoodFromNothing:
 		return true;
 	default:
 		return false;
@@ -2113,6 +2123,14 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			break;
 		case Step::Kind::CoolDown:
 			commands.coolDown = true;
+			FinishStep(mind);
+			break;
+		case Step::Kind::FishFromSea:
+			commands.fishFromSea = true;
+			FinishStep(mind);
+			break;
+		case Step::Kind::FoodFromNothing:
+			commands.foodFromNothing = true;
 			FinishStep(mind);
 			break;
 		case Step::Kind::HealItself:
@@ -2532,7 +2550,8 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			mind.stepStarted = false;
 			mind.gaveUp = true;
 		}
-		else if (senses.handsTouched && step.order.kind == ObjectOrder::Kind::PickUp)
+		else if (senses.handsTouched &&
+		         (step.order.kind == ObjectOrder::Kind::PickUp || step.order.kind == ObjectOrder::Kind::PickUpMade))
 		{
 			// After the hold, on each turn that the body still plays the pick-up, the head looks at no point
 			commands.noLookPoint = true;
@@ -2634,6 +2653,8 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	case Step::Kind::ActOnItself:
 	case Step::Kind::CountActionDone:
 	case Step::Kind::UseItself:
+	case Step::Kind::FishFromSea:
+	case Step::Kind::FoodFromNothing:
 		// Done as it starts
 		FinishStep(mind);
 		break;

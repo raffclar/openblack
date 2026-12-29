@@ -78,16 +78,30 @@ inline constexpr uint32_t k_ExplosionEmoteLots = 3;
 /// The clear area for a fireball is this many times as wide as the radius of the creature
 inline constexpr float k_FireballClearRadii = 5.0f;
 
+/// Whether the creature leaves out the step that gets away from the target when the target of the cast is the creature
+/// itself. In the base game it does not, so it walks away from the place where it stands before it casts.
+[[nodiscard]] constexpr bool StaysToCastOnItself(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+
 /// Casting a miracle of a magic type, by its number, with a gesture to draw (0 for none), at an object by its entity's
-/// number, by a creature of a height
+/// number, by a creature of a height. It gets away from the object before it casts, when getAway is true.
 [[nodiscard]] std::vector<Step> CastAt(CastStyle style, uint32_t magicType, uint32_t gesture, uint32_t object, float height,
-                                       const Random& random);
+                                       const Random& random, bool getAway = true);
 
 /// Casting a fireball, by its magic type's number, with a gesture to draw (0 for none), at an object by its entity's
 /// number, by a creature of a height. The creature goes first to the middle of a clear area near it. It gets away from
-/// the object only when the object is living.
+/// the object only when the object is living and getAway is true.
 [[nodiscard]] std::vector<Step> CastFireballAt(uint32_t magicType, uint32_t gesture, uint32_t object, bool objectLiving,
-                                               glm::vec2 clearArea, float height, const Random& random);
+                                               glm::vec2 clearArea, float height, const Random& random, bool getAway = true);
 
 /// The start, loop and end of the pose in which the creature scatters a miracle from its hands. It casts food and water
 /// in this pose.
@@ -170,9 +184,10 @@ template <typename GroundAt>
 
 /// The creature casts a miracle to impress the people of a thing (a villager). It goes near to one and a half times its
 /// height and gets away to twice its height. One time in two it points at the thing first. Two times in three it
-/// beckons. It turns and casts the miracle, if it has one. If it did not point first, it points now.
+/// beckons. It turns and casts the miracle, if it has one. If it did not point first, it points now. When getAway is
+/// false, it does not get away.
 [[nodiscard]] std::vector<Step> CastToImpress(std::optional<uint32_t> magicType, uint32_t object, float height,
-                                              const Random& random);
+                                              const Random& random, bool getAway = true);
 
 /// The miracle that a creature casts to impress, by its place in k_ImpressiveMiracles. The creature must know the
 /// miracle. Of these, it picks the miracle that any creature cast to impress the longest time ago. For equal times, it
@@ -206,9 +221,10 @@ struct AmusingSpell
 };
 /// The creature casts a spell to amuse another creature. It picks one of the spells at random. Then one time in five it
 /// shows that it feels playful. It goes near to four times its height and gets away to twice its height. It turns,
-/// draws the gesture and casts. With no spell, it only shows that it feels playful.
+/// draws the gesture and casts. With no spell, it only shows that it feels playful. When getAway is false, it does not
+/// get away.
 [[nodiscard]] std::vector<Step> CastAmusingAt(std::span<const AmusingSpell> spells, uint32_t object, float height,
-                                              const Random& random);
+                                              const Random& random, bool getAway = true);
 /// Whether another creature seems friendly to the creature, by the desire that each creature wants most to do about the
 /// other. It does not seem friendly when the creature is angry with it or afraid of it, or when the other creature is
 /// angry with the creature. None is a creature that wants nothing of the other.

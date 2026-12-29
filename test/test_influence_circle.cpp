@@ -9,6 +9,7 @@
 
 #include <cmath>
 
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -117,6 +118,14 @@ TEST(InfluenceCircle, CrossingPointLiesOnTheEdge)
 	const auto point = influence::CrossingPoint({0.0f, 0.0f, 0.0f}, 100.0f, {50.0f, 0.0f, 0.0f}, {150.0f, 0.0f, 0.0f});
 	EXPECT_NEAR(point.x, 100.0f, 1.0f);
 	EXPECT_FLOAT_EQ(point.z, 0.0f);
+}
+
+// The search for the edge ends also when the hand has a place that is not made of numbers
+TEST(InfluenceCircle, CrossingPointEndsForAPlaceThatIsNotANumber)
+{
+	const glm::vec3 broken(std::numeric_limits<float>::quiet_NaN());
+	const auto point = influence::CrossingPoint({0.0f, 0.0f, 0.0f}, 100.0f, {50.0f, 0.0f, 0.0f}, broken);
+	EXPECT_TRUE(std::isnan(point.x));
 }
 
 TEST(InfluenceCircle, RippleWhereTheHandCrossed)

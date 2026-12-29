@@ -72,11 +72,12 @@ using namespace openblack::ecs::systems::fight_detail;
 namespace
 {
 /// Whether the creature fainted, and since then did not come back to life and did not have a turn with no plan. Such a
-/// creature does not faint again.
-bool StillFainted(const ecs::Registry& registry, entt::entity creature)
+/// creature does not faint again. In Creature Isle, a creature that takes a thing from the hand also does not faint.
+bool DoesNotFaint(const ecs::Registry& registry, entt::entity creature)
 {
 	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
-	return needs != nullptr && needs->fainted;
+	return (needs != nullptr && needs->fainted) ||
+	       (Locator::creatureMindSystem::has_value() && Locator::creatureMindSystem::value().TakeStopsFaint(creature));
 }
 
 /// Marks that the creature fainted. A script's order to die is not a faint, and does not mark it.
@@ -101,7 +102,7 @@ void CreatureFightSystem::KnockOut(entt::entity creature)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	if (!registry.Valid(creature) || !registry.AllOf<Creature, CreatureAnimation>(creature) ||
-	    registry.AllOf<CreatureKnockedOut>(creature) || StillFainted(registry, creature))
+	    registry.AllOf<CreatureKnockedOut>(creature) || DoesNotFaint(registry, creature))
 	{
 		return;
 	}
@@ -136,7 +137,7 @@ void CreatureFightSystem::ForceFaint(entt::entity creature)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	if (!registry.Valid(creature) || !registry.AllOf<Creature, CreatureAnimation>(creature) ||
-	    registry.AllOf<CreatureKnockedOut>(creature) || StillFainted(registry, creature))
+	    registry.AllOf<CreatureKnockedOut>(creature) || DoesNotFaint(registry, creature))
 	{
 		return;
 	}

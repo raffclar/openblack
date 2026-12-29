@@ -207,8 +207,9 @@ constexpr std::array k_Facts = {
     Facts(Table::SpotVisual, "spotVisual", OB_BASE_TABLE(spotVisual), 50, {}),
     Facts(Table::Effect, "effect", OB_BASE_TABLE(effect), 12, {}, {Model(offsetof(GEffectInfo, testMesh))}),
     Facts(Table::Field, "field", OB_BASE_TABLE(field), 2, {{.at = 240, .size = 4, .kind = ColumnKind::AtRestMultiplier}}),
-    Facts(Table::FieldType, "fieldType", OB_BASE_TABLE(fieldType), 7,
-          {{.at = 240, .size = 4, .kind = ColumnKind::AtRestMultiplier}, {.at = 324, .size = 4, .kind = ColumnKind::Unknown}}),
+    Facts(
+        Table::FieldType, "fieldType", OB_BASE_TABLE(fieldType), 7,
+        {{.at = 240, .size = 4, .kind = ColumnKind::AtRestMultiplier}, {.at = 324, .size = 4, .kind = ColumnKind::CropModel}}),
     Facts(Table::FishFarm, "fishFarm", OB_BASE_TABLE(fishFarm), 1,
           {{.at = 240, .size = 4, .kind = ColumnKind::AtRestMultiplier}}),
     Facts(Table::FootballPosition, "footballPosition", OB_BASE_TABLE(footballPosition), 10, {}),

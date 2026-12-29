@@ -339,15 +339,48 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .id = "friends.give_toy",
 	    .name = "Give a toy to a friend",
 	    .facet = Facet::Mind,
-	    .description = "A tiger and a lion of no player stand 30 apart. A toy ball lies at the feet of the tiger. A "
-	                   "script tells the lion to smile at the tiger, then tells the tiger to give the ball to the lion.",
-	    .expected = "The lion points at the tiger. The tiger picks up the ball, walks up to the lion and puts the ball "
-	                "down. The lion picks it up. When the lion is free, it strokes, shakes, smells or examines the ball.",
+	    .description =
+	        "A tiger and a lion of no player stand 30 apart. A toy ball lies at the feet of the tiger. A "
+	        "script tells the lion to smile at the tiger, then at once tells the tiger to give the ball to the lion.",
+	    .expected = "The lion points at the tiger. The tiger picks up the ball and walks up to the lion. In the base game, "
+	                "it then stands there with the ball, because it cannot come near enough. In Creature Isle, it puts the "
+	                "ball down. The lion picks it up. When the lion is free, it strokes, shakes, smells or examines it.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
 	    .creatures = {Asker(), Partner()},
 	    .objects = {{.type = MobileStaticInfo::ToyBall, .offset = {-k_Apart * 0.5f, -8.0f}}},
-	    .commands = {Smile(1, 0), Do("GiveFriendToy", 1, k_ActionDelay, 0)},
+	    .commands = {Smile(1, 0), Do("GiveFriendToy", 1, 1.0f, 0)},
+	});
+	all.push_back({
+	    .id = "friends.give_food",
+	    .name = "Give food to another creature",
+	    .facet = Facet::Mind,
+	    .description = "A tiger and a lion of no player stand 30 apart. A toy ball lies at the feet of the tiger, and a "
+	                   "sheep stands near it. A script tells the lion to smile at the tiger, then at once tells the "
+	                   "tiger to give food to the lion, with the ball as the thing to give.",
+	    .expected = "In the base game, the tiger takes the ball to the lion. It then stands there with the ball, because it "
+	                "cannot come near enough. In Creature Isle, it takes the sheep, because it looks for the best thing to "
+	                "eat itself. It stops at its own height from the lion and puts the sheep down.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
+	    .creatures = {Asker(), Partner()},
+	    .objects = {{.type = MobileStaticInfo::ToyBall, .offset = {-k_Apart * 0.5f, -8.0f}},
+	                {.type = AnimalInfo::Sheep, .offset = {-k_Apart * 0.5f, 14.0f}}},
+	    .commands = {Smile(1, 0), Do("GiveFoodToCreature", 1, 1.0f, 0)},
+	});
+	all.push_back({
+	    .id = "friends.give_food_none",
+	    .name = "Give food to another creature with no food near",
+	    .facet = Facet::Mind,
+	    .description = "The same two creatures and the toy ball, but no sheep. A script tells the lion to smile at the "
+	                   "tiger, then at once tells the tiger to give food to the lion, with the ball as the thing to give.",
+	    .expected = "In the base game, the tiger takes the ball to the lion and stands there with it. In Creature Isle, it "
+	                "finds nothing to eat, so its plan fails and it takes nothing.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
+	    .creatures = {Asker(), Partner()},
+	    .objects = {{.type = MobileStaticInfo::ToyBall, .offset = {-k_Apart * 0.5f, -8.0f}}},
+	    .commands = {Smile(1, 0), Do("GiveFoodToCreature", 1, 1.0f, 0)},
 	});
 	all.push_back({
 	    .id = "friends.citadel",
@@ -416,6 +449,23 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::KnowMiracle, .delaySeconds = 0.5f, .value = static_cast<size_t>(MagicType::Food)},
 	                 Smile(1, 0),
 	                 Do("ShowFriendSpellMagicFood", 1)},
+	});
+	all.push_back({
+	    .id = "friends.feed_by_miracle",
+	    .name = "Cast food at another creature",
+	    .facet = Facet::Mind,
+	    .description = "A tiger that knows the food miracle and a lion of no player stand 30 apart. A script tells the lion "
+	                   "to smile at the tiger, then tells the tiger to cast food at the lion.",
+	    .expected = "The tiger turns to the lion and holds its arms out for three seconds, and a pile of food falls at the "
+	                "feet of the lion. In the base game, no more occurs. In Creature Isle, the lion then makes a handful of "
+	                "wheat at its feet, where the pile can hide it. After more than half a second the lion bends, picks the "
+	                "wheat up and eats it. The wheat in its hand is large. Then the tiger looks at the player.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
+	    .creatures = {Asker(), Partner()},
+	    .commands = {{.kind = Kind::KnowMiracle, .delaySeconds = 0.5f, .value = static_cast<size_t>(MagicType::Food)},
+	                 Smile(1, 0),
+	                 Do("CastMagicFood", 1)},
 	});
 	all.push_back(TwoFriends("friends.confuse", "Confuse a friend", "ConfuseFriend",
 	                         "The two walk near each other and face each other. The tiger points at its home and grimaces. "

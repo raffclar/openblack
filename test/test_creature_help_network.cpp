@@ -27,6 +27,7 @@
 #include "Creature/CreatureHelp.h"
 #include "Creature/CreatureMindModel.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureHelp.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Transform.h"
@@ -212,4 +213,26 @@ TEST_F(CreatureHelpNetwork, TheTurnRefusesTheMarkOfAnotherPlayerAndOfAnActionTha
 	RunTurn(PlayerNames::PLAYER_TWO, {.creature = entt::null, .action = k_NewAction});
 	EXPECT_FALSE(Contexts().front().seen);
 	EXPECT_FALSE(Contexts().back().seen);
+}
+
+// In Creature Isle, the help about thirst counts as told, but it has no text and it does not mark the mind
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureHelpNetwork, AMessageThatSaysNothingDoesNotMarkTheMind)
+{
+	_hands->own = PlayerNames::PLAYER_TWO;
+	CreatureHelpSystem isle({}, creature_help::QuietRulesOf(edition::Edition::CreatureIsle));
+	const creature_help::Message thirst {.kind = creature_help::Kind::CurrentDesire,
+	                                     .parameter = static_cast<uint32_t>(creature_desires::Desire::Water)};
+	isle.Raise(_creature, thirst);
+	ASSERT_EQ(isle.GetTold().size(), 1u);
+	EXPECT_FALSE(isle.GetTold().front().text.has_value());
+	EXPECT_FALSE(Contexts().back().seen);
+	EXPECT_FALSE(Locator::entitiesRegistry::value().Get<CreatureMindState>(_creature).showingDesire);
+
+	// The base game tells it
+	Locator::entitiesRegistry::value().Remove<CreatureHelpMemory>(_creature);
+	_help.Raise(_creature, thirst);
+	ASSERT_EQ(_help.GetTold().size(), 1u);
+	EXPECT_TRUE(_help.GetTold().front().text.has_value());
+	EXPECT_TRUE(Contexts().back().seen);
 }

@@ -460,6 +460,8 @@ struct ObjectSetup
 	float neglect {0.0f};
 	/// The town does not plan the building again when it goes, as a building that a scaffold made
 	bool notPlannedAgain {false};
+	/// A miracle dispenser holds this miracle and is on, with the period of its building
+	std::optional<MagicType> dispenserMiracle;
 	/// The crop of a field is fully sown and ripe, with all the food of its type. If false, the field is not sown.
 	bool ripeCrop {false};
 	/// The crop of a field is fully sown, with no age and no food yet, so it starts to grow at once
@@ -1254,7 +1256,8 @@ struct Command
 		/// next frame that it may open in, also while a cut scene has the cinema bars in. Needs no creature.
 		JoinOnline,
 		/// The end box: the question to leave a network game opens (value 0), as Exit Online Game opens it, or the open
-		/// end box opens the box of one of its tabs (value 1 Multiplayer, 2 Statistics), as a click on the tab does.
+		/// end box opens the box of one of its tabs, as a click on the tab does. The value k_EndBoxConditions opens the box
+		/// of the winning conditions (Creature Isle does not have this tab), and k_EndBoxStatistics opens the statistics.
 		/// Value 3 opens the main menu as it shows in a network game. A value of 4 or more scrolls the window of gods of the
 		/// open box of a tab on, as the mouse wheel over its god columns does: one notch for each unit over 3. The value
 		/// k_EndBoxPlayerLeft opens the box that tells that the player Carol left the network game. The value

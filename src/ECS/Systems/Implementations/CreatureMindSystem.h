@@ -37,6 +37,7 @@
 #include "Creature/CreaturePlanner.h"
 #include "Creature/CreatureSelfFast.h"
 #include "Creature/CreatureSpellCasting.h"
+#include "Creature/CreatureTurnOrder.h"
 #include "Creature/CreatureWatching.h"
 #include "Creature/TykeLearning.h"
 #include "ECS/Components/Creature.h"
@@ -76,7 +77,9 @@ public:
 	                            bool heldFoodFailsEatFromPile = false, bool scriptedWalkIgnoresFailedStart = false,
 	                            bool heldActSetsFaintMark = false,
 	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt,
-	                            bool strokeMealForced = false, bool castSkipsFighters = false)
+	                            bool strokeMealForced = false, bool castSkipsFighters = false,
+	                            creature_turn_order::HoldAndFaintRule holdAndFaint = {}, bool staysToCastOnItself = false,
+	                            bool fizzlesBeforeItPays = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -94,6 +97,9 @@ public:
 	    , _fightSizeLimits(fightSizeLimits)
 	    , _strokeMealForced(strokeMealForced)
 	    , _castSkipsFighters(castSkipsFighters)
+	    , _holdAndFaint(holdAndFaint)
+	    , _staysToCastOnItself(staysToCastOnItself)
+	    , _fizzlesBeforeItPays(fizzlesBeforeItPays)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -177,6 +183,7 @@ public:
 	void ForceCatch(entt::entity creature, entt::entity object) override;
 	bool TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, PlayerNames giver) override;
 	[[nodiscard]] bool IsTakingFromHand(entt::entity creature) const override;
+	[[nodiscard]] bool TakeStopsFaint(entt::entity creature) override;
 	[[nodiscard]] bool IsActing(entt::entity creature) const override;
 	[[nodiscard]] bool IsLyingDead(entt::entity creature) override;
 	creature_mind::HandsCheck CheckHandsBeforeAction(entt::entity creature) override;
@@ -546,6 +553,9 @@ private:
 	void BelievedThingsToActOn(entt::entity creature, components::CreatureMindState& mind, creature_desires::Desire desire,
 	                           const std::function<bool(entt::entity)>& suitsAction, BelievedFacts& kept,
 	                           std::vector<creature_planner::ObjectCandidate>& found);
+	/// The best thing to eat that the creature knows of: of the things that it can eat alive, the most useful for its
+	/// hunger, the first of equals. None when it knows of no such thing.
+	[[nodiscard]] std::optional<entt::entity> SomethingToEat(entt::entity creature);
 	/// The whole thing that a thing shown to the creature is part of. The creature comes across the thing and the whole
 	/// thing. A creature is part of no whole thing.
 	[[nodiscard]] std::optional<entt::entity> WholeOfShownThing(entt::entity creature, components::CreatureMindState& mind,
@@ -691,6 +701,9 @@ private:
 	bool TryMiracleAt(entt::entity creature, MagicType type, glm::vec3 place);
 	/// The part of a try that is the same for a thing and for a place. Return true if the creature can continue.
 	bool StartTry(entt::entity creature, MagicType type, std::optional<entt::entity> target);
+	/// A creature in a fight pays the stamina for a miracle. Gives false when it has too little stamina, and then it pays
+	/// nothing. A creature that does not fight pays nothing.
+	bool PayInFight(entt::entity creature, MagicType type);
 	[[nodiscard]] bool WaitsForFightMiracle(entt::entity creature, MagicType type) override;
 	/// The creature could not cast the miracle: it is frustrated and wants food above all
 	void FrustrateAfterCast(entt::entity creature, MagicType type);
@@ -764,8 +777,9 @@ private:
 	/// In Creature Isle, a tyke completed an action. When its master would use another sort of thing, the master shows
 	/// that it is angry with the tyke, and the tyke learns from it. Whether the master did this (CreatureMindTyke.cpp).
 	bool ScoldTyke(entt::entity tyke, components::CreatureMindState& mind, const creature_planner::Plan& plan);
-	/// In Creature Isle, before a creature decides for itself, it sees to its tyke (CreatureMindTyke.cpp)
-	void CareForTyke(entt::entity master, components::CreatureMindState& mind);
+	/// In Creature Isle, before a creature decides for itself, it sees to its tyke. Whether it did something for the tyke
+	/// or praised it (CreatureMindTyke.cpp).
+	bool CareForTyke(entt::entity master, components::CreatureMindState& mind);
 	/// The plan that the creature would make for the desire now, which it does not do (CreatureMindTyke.cpp)
 	[[nodiscard]] std::optional<creature_planner::Plan> PlanFor(entt::entity creature, creature_desires::Desire desire);
 	/// When it starts to copy a deed on a thing, the creature learns that the thing and its whole thing are good for the
@@ -847,6 +861,12 @@ private:
 	bool _strokeMealForced;
 	/// A creature does not cast a creature miracle at a creature in a fight (see creature_plan_actions::CastSkipsFighters)
 	bool _castSkipsFighters;
+	/// The rules of the edition for the plan that starts again after a hold, and for a faint
+	creature_turn_order::HoldAndFaintRule _holdAndFaint;
+	/// The creature does not get away before it casts on itself (see creature_mind::StaysToCastOnItself)
+	bool _staysToCastOnItself;
+	/// In a fight, only a try that does not fizzle costs stamina (see creature_spell_casting::FizzlesBeforeItPays)
+	bool _fizzlesBeforeItPays;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

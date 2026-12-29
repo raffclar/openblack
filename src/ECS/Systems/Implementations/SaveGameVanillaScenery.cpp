@@ -56,6 +56,7 @@
 #include "ECS/VanillaCameraImport.h"
 #include "ECS/VanillaSceneryImport.h"
 #include "ECS/WorldObjects.h"
+#include "ECS/WorldSave.h"
 #include "LHScriptX/FeatureScriptCommands.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
@@ -560,6 +561,7 @@ void SaveGameSystem::ImportVanillaCamera(const gamesave::VanillaWorld& world, co
 		camera.SetInterpolatorDuration(std::chrono::microseconds::zero());
 		camera.SetInterpolatorTime(std::chrono::microseconds::zero());
 	}
+	ecs::world_save::RepairCamera();
 	camera.SetLensGlide(camera_import::LensOf(file->lens));
 	// The world camera of the file can let its eye go below the land
 	camera.SetEyeMayGoBelowLand(file->belowLand);

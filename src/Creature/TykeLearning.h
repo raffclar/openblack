@@ -31,6 +31,9 @@ struct SightingRule
 	/// At the last sighting needed, a creature that sees a deed with a miracle copies the deed one time in two. Without
 	/// this, it does not copy the deed.
 	bool lastSightingCanCopy {true};
+	/// The help and the meter show that the creature learnt the miracle only at the sighting that completes the count.
+	/// Without this, the help also tells it at each later sighting, and the meter shows it at the first of them.
+	bool showsLearntOnce {false};
 
 	bool operator==(const SightingRule&) const = default;
 };
@@ -40,9 +43,9 @@ struct SightingRule
 	switch (edition)
 	{
 	case edition::Edition::Base:
-		return {.wholeSightings = false, .lastSightingCanCopy = true};
+		return {.wholeSightings = false, .lastSightingCanCopy = true, .showsLearntOnce = false};
 	case edition::Edition::CreatureIsle:
-		return {.wholeSightings = true, .lastSightingCanCopy = false};
+		return {.wholeSightings = true, .lastSightingCanCopy = false, .showsLearntOnce = true};
 	}
 	return {};
 }

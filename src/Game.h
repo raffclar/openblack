@@ -616,8 +616,8 @@ private:
 	static Game* s_Instance;
 
 	/// Selects the game that this program plays, one time: the game that the player asks for, or the base game when the
-	/// game cannot start Creature Isle. The log and the error reports name the game.
-	static void StartEdition(const Arguments& args);
+	/// game cannot start Creature Isle. Then a message tells the player why. The log and the error reports name the game.
+	void StartEdition(const Arguments& args) const;
 	/// What the game shows as it starts, before it loads the rest. The loading screen system shows the screens with the
 	/// choices of the command line.
 	void PlayStartupScreens();
