@@ -133,6 +133,12 @@ std::unique_ptr<Stream> DefaultFileSystem::Open(const std::filesystem::path& pat
 	auto found = FindPath(path);
 	if (mode == Stream::Mode::Read)
 	{
+		// Linux opens a folder as a file, but the folder has no bytes to read. An empty file name of a script gives the
+		// path of a folder, so the open must fail here, as it does for a file that is not there.
+		if (std::filesystem::is_directory(found))
+		{
+			throw std::runtime_error("File " + path.string() + " is a folder");
+		}
 		NoteRead(found);
 	}
 	return std::unique_ptr<Stream>(new FileStream(found, mode));

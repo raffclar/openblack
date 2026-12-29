@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -336,6 +337,18 @@ TEST_F(EditionFolders, TheBaseGameListsOnlyItsOwnFolder)
 	files.Iterate("Data", false, [&listed](const std::filesystem::path& f) { listed.push_back(f.filename().string()); });
 	std::ranges::sort(listed);
 	EXPECT_EQ(listed, (std::vector<std::string> {"Mixed.txt", "Only.txt"}));
+}
+
+// A script can give an empty file name, which gives the path of a folder. The read then fails as for a file that is not
+// there, so the caller can continue.
+TEST_F(EditionFolders, AFolderDoesNotOpenAsAFile)
+{
+	openblack::filesystem::DefaultFileSystem files;
+	files.SetGamePath(_base);
+	EXPECT_THROW(static_cast<void>(files.ReadAll(std::filesystem::path("Data") / "")), std::runtime_error);
+	EXPECT_THROW(static_cast<void>(files.ReadAll("Data")), std::runtime_error);
+	EXPECT_THROW(static_cast<void>(files.ReadAll("Data/NotThere.txt")), std::runtime_error);
+	EXPECT_FALSE(files.ReadAll("Data/Only.txt").empty());
 }
 
 TEST_F(EditionFolders, TheBaseGameReadsOnlyItsOwnFolder)
