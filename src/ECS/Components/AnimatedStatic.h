@@ -50,7 +50,8 @@ struct AnimatedStaticPose
 	std::vector<entt::entity> stones;
 	/// In Creature Isle, the arm of the ballista plays the pull-back clip in place of the shoot clip
 	bool armPullsBack {false};
-	/// In Creature Isle, the pivot and the arm of the ballista, things of the drawn registry
+	/// In Creature Isle, the pivot and the arm of the ballista, things of the drawn registry. These and the stones are of
+	/// one run of the game on one computer, so a load of a world forgets them, and the next frame makes the things again.
 	entt::entity pivot {entt::null};
 	entt::entity arm {entt::null};
 };
@@ -68,7 +69,13 @@ struct AimedArm
 /// point where the pivot stands.
 struct BallistaPart
 {
+	enum class Role : uint8_t
+	{
+		Pivot,
+		Arm,
+	};
 	entt::entity ballista {entt::null};
+	Role role {Role::Pivot};
 	glm::vec3 lightFrom {0.0f};
 };
 

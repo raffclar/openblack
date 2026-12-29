@@ -101,15 +101,17 @@ const pack_numbers::PackNumbers& Numbers()
 }
 
 /// A part of a ballista in the drawn registry. Only the arm has a pose.
-entt::entity MakeBallistaPart(ecs::DrawnRegistry& drawn, entt::entity ballista, uint32_t packModel, bool posed)
+entt::entity MakeBallistaPart(ecs::DrawnRegistry& drawn, entt::entity ballista, BallistaPart::Role role)
 {
-	const auto model = pack_numbers::GameModel(Numbers(), packModel);
+	const bool isArm = role == BallistaPart::Role::Arm;
+	const auto model = pack_numbers::GameModel(Numbers(), isArm ? animated_static::k_BallistaArmPackModel
+	                                                            : animated_static::k_BallistaPivotPackModel);
 	const auto part = drawn.Create();
-	drawn.Assign<BallistaPart>(part, ballista, glm::vec3(0.0f));
+	drawn.Assign<BallistaPart>(part, ballista, role, glm::vec3(0.0f));
 	drawn.Assign<Mesh>(part, resources::HashIdentifier(static_cast<MeshId>(model)), static_cast<int8_t>(0),
 	                   static_cast<int8_t>(0));
 	drawn.Assign<Transform>(part, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
-	if (posed)
+	if (isArm)
 	{
 		drawn.Assign<AnimatedStaticPose>(part);
 	}
@@ -124,21 +126,18 @@ bool UpdateBallista(ecs::DrawnRegistry& drawn, entt::entity ballista, const Tran
                     AnimatedStaticPose& pose, bool drawnNow, uint32_t elapsed)
 {
 	bool changed = false;
-	const auto partOf = [&drawn, ballista](entt::entity part) {
+	// A part that went with the drawn registry is made again. An old number of the arm can be the number of the new pivot,
+	// so the role must be correct too.
+	const auto findOrMake = [&drawn, &changed, ballista](entt::entity& part, BallistaPart::Role role) {
 		const auto* of = drawn.Valid(part) ? drawn.TryGet<const BallistaPart>(part) : nullptr;
-		return of != nullptr && of->ballista == ballista;
+		if (of == nullptr || of->ballista != ballista || of->role != role)
+		{
+			part = MakeBallistaPart(drawn, ballista, role);
+			changed = true;
+		}
 	};
-	// A part that went with the drawn registry is made again
-	if (!partOf(pose.pivot))
-	{
-		pose.pivot = MakeBallistaPart(drawn, ballista, animated_static::k_BallistaPivotPackModel, false);
-		changed = true;
-	}
-	if (!partOf(pose.arm))
-	{
-		pose.arm = MakeBallistaPart(drawn, ballista, animated_static::k_BallistaArmPackModel, true);
-		changed = true;
-	}
+	findOrMake(pose.pivot, BallistaPart::Role::Pivot);
+	findOrMake(pose.arm, BallistaPart::Role::Arm);
 	const auto places = animated_static::BallistaPlacesOf(transform.position, transform.rotation);
 	const auto axes = animated_static::BallistaAxesOf(transform.rotation, aim.yaw, aim.pitch);
 	const auto place = [&drawn, &transform, &changed, &places](entt::entity part, const glm::vec3& at,
