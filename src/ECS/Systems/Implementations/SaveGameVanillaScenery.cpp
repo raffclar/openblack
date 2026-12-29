@@ -44,6 +44,7 @@
 #include "ECS/Components/LandForest.h"
 #include "ECS/Components/MagicForest.h"
 #include "ECS/Components/Mobile.h"
+#include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/StreetLantern.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Tree.h"
@@ -51,6 +52,7 @@
 #include "ECS/ListOrder.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/ForestSystemInterface.h"
+#include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VanillaCameraImport.h"
@@ -422,6 +424,45 @@ void SaveGameSystem::ImportVanillaFarms(const gamesave::VanillaWorld& world, Van
 	registry.SetDirty();
 	SPDLOG_LOGGER_INFO(ImportLog(), "Imported {} fields and {} fish farms of the game's file; {} villagers keep their work",
 	                   fields, imported.fishFarms.size(), works.size());
+}
+
+void SaveGameSystem::ImportVanillaGlobes(const gamesave::VanillaWorld& world, VanillaMade& made)
+{
+	if (!Locator::magicSystem::has_value())
+	{
+		return;
+	}
+	const auto imported = world_import::ReadGlobes(world);
+	for (const auto& why : imported.skipped)
+	{
+		SPDLOG_LOGGER_WARN(ImportLog(), "The import does not take {}", why);
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	std::vector<entt::entity> ofTheLand;
+	registry.Each<const OneOffSpellSeed>([&registry, &ofTheLand](entt::entity globe, const OneOffSpellSeed& seed) {
+		if (!registry.Valid(seed.dispenser))
+		{
+			ofTheLand.push_back(globe);
+		}
+	});
+	for (const auto globe : ofTheLand)
+	{
+		ecs::world_objects::Remove(globe);
+	}
+	size_t count = 0;
+	for (const auto& file : imported.globes)
+	{
+		const auto entity = Locator::magicSystem::value().CreateOneOffSeed(GroundPosition(file.position), file.seed,
+		                                                                   file.powerUp, file.multiplier);
+		if (entity != entt::null)
+		{
+			made.emplace(file.number, entity);
+			++count;
+		}
+	}
+	registry.SetDirty();
+	SPDLOG_LOGGER_INFO(ImportLog(), "Imported {} one-shot globes of the game's file; {} of the land go", count,
+	                   ofTheLand.size());
 }
 
 void SaveGameSystem::ImportVanillaStatics(const gamesave::VanillaWorld& world, VanillaMade& made)

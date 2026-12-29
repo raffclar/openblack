@@ -33,6 +33,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/FootballRules.h"
 #include "ECS/Registry.h"
+#include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 
@@ -195,4 +196,28 @@ TEST_F(FootballSystemTest, AScriptCanStopAMatchAfterAPlayerWent)
 	EXPECT_FALSE(registry.Get<const Footballer>(stays).inMatch);
 	EXPECT_EQ(_football.TeamSize(_pitch, true), 0u);
 	EXPECT_EQ(_football.TeamSize(_pitch, false), 0u);
+}
+
+// The original game takes a player that goes out of its team at once, before the next turn of the pitch
+TEST_F(FootballSystemTest, APlayerThatGoesLeavesItsTeamAtOnce)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& service = Locator::footballSystem::emplace<systems::FootballSystem>();
+	service.StartGame(true, false);
+	world_objects::Remove(registry.Get<const FootballPitch>(_pitch).home.at(1));
+	EXPECT_EQ(service.TeamSize(_pitch, true), 2u);
+	EXPECT_EQ(service.TeamSize(_pitch, false), 3u);
+	Locator::footballSystem::reset();
+}
+
+TEST_F(FootballSystemTest, ADeadBallIsFreeForADifferentPlayerWhenItsFetcherGoes)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& service = Locator::footballSystem::emplace<systems::FootballSystem>();
+	service.StartGame(true, false);
+	const auto fetcher = registry.Get<const FootballPitch>(_pitch).home.at(0);
+	registry.Get<FootballPitch>(_pitch).deadBallFetcher = fetcher;
+	world_objects::Remove(fetcher);
+	EXPECT_TRUE(registry.Get<const FootballPitch>(_pitch).deadBallFetcher == entt::null);
+	Locator::footballSystem::reset();
 }

@@ -28,6 +28,7 @@
 #include "ECS/VanillaFootpathImport.h"
 #include "ECS/WallHugRules.h"
 #include "Enums.h"
+#include "Magic/DispenserRules.h"
 #include "Magic/ResourcePiles.h"
 
 namespace openblack::gamesave
@@ -532,6 +533,26 @@ struct ImportedAbode
 	std::optional<ImportedWorkshop> workshop;
 };
 
+/// A miracle dispenser of a town
+struct ImportedDispenser
+{
+	uint32_t number {0};
+	AbodeInfo row {AbodeInfo::None};
+	/// The number of the object of its town in the file, 0 for no town
+	uint32_t town {0};
+	gamesave::MapCoords position {};
+	float heading {0.0f};
+	float scale {1.0f};
+	float life {1.0f};
+	/// How much of the building stands, from 0 to 1
+	float built {1.0f};
+	MagicType miracle {MagicType::None};
+	/// The turns that it counted and the turns between two globes
+	magic::DispenserTimer timer;
+	/// Its globe floats above it
+	bool hasGlobe {false};
+};
+
 /// The totem of a town centre
 struct ImportedTotem
 {
@@ -954,6 +975,7 @@ struct ImportedTowns
 	uint32_t turn {0};
 	std::vector<ImportedTown> towns;
 	std::vector<ImportedAbode> abodes;
+	std::vector<ImportedDispenser> dispensers;
 	/// The totems of the town centres
 	std::vector<ImportedTotem> totems;
 	/// The scaffolds, in the order of the file

@@ -123,7 +123,7 @@ struct RestoredCollection
 	std::vector<int> rules;
 	std::vector<RestoredEmitter> emitters;
 	std::vector<RestoredPathEmitter> pathEmitters;
-	/// The atoms, the oldest first
+	/// The atoms. The effect draws the last one first.
 	std::vector<RestoredAtom> atoms;
 };
 
@@ -144,7 +144,7 @@ struct RestoredEffect
 	/// The objects and points that the rules are to act on, the last given last
 	std::vector<entt::entity> targets;
 	std::vector<glm::vec3> targetPositions;
-	/// The first collections, the oldest first
+	/// The first collections. The effect draws the last one first.
 	std::vector<RestoredCollection> roots;
 };
 

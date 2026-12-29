@@ -179,9 +179,10 @@ public:
 			const auto bytes = _world.Bytes().subspan(field->at, field->size);
 			state.targetPositions.emplace_back(FloatAt(bytes, 0), FloatAt(bytes, 4), FloatAt(bytes, 8));
 		}
-		// The file keeps the newest first collection first
-		const auto roots = _world.Refs(*manager, "managerRoots");
-		for (const auto root : std::views::reverse(roots))
+		// The original saves each list from its first item, and its load puts each item before the others. So a load turns
+		// the list round: the game then draws the last item of the file first. An effect here draws its last item first,
+		// so it takes the first collections, the atoms and the collections of an atom in the order of the file.
+		for (const auto root : _world.Refs(*manager, "managerRoots"))
 		{
 			auto collection = Collection(root, 0);
 			if (!collection.has_value())
@@ -268,9 +269,7 @@ private:
 			        },
 			});
 		}
-		// The file keeps the newest atom first
-		const auto atoms = _world.Refs(*record, "collectionAtoms");
-		for (const auto atomNumber : std::views::reverse(atoms))
+		for (const auto atomNumber : _world.Refs(*record, "collectionAtoms"))
 		{
 			auto atom = Atom(atomNumber, depth);
 			if (!atom.has_value())
@@ -430,8 +429,7 @@ private:
 		{
 			return Fail(*render, "the import does not know this look of an atom");
 		}
-		const auto collections = _world.Refs(*record, "atomCollections");
-		for (const auto sub : std::views::reverse(collections))
+		for (const auto sub : _world.Refs(*record, "atomCollections"))
 		{
 			auto collection = Collection(sub, depth + 1);
 			if (!collection.has_value())

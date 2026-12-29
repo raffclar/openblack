@@ -26,11 +26,14 @@
 
 #include <LNDFile.h>
 #include <entt/meta/context.hpp>
+#include <glm/ext/matrix_transform.hpp>
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include "3D/AllMeshes.h"
 #include "3D/LandIslandInterface.h"
+#include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Mesh.h"
@@ -880,4 +883,46 @@ TEST_F(DynamicsSystemTest, NoObstacleIsAddedForAThingWithoutAShape)
 	EXPECT_EQ(_dynamics->AddObstacle(spiritual), nullptr);
 	EXPECT_EQ(_dynamics->AddObstacle(entt::null), nullptr);
 	EXPECT_EQ(Entries(), 0u);
+}
+
+TEST_F(DynamicsSystemTest, AThrownRockHitsTheUpperBodyOfACreatureThatIsInThePhysicsForSomeTurns)
+{
+	// Three bones stand 17, 21 and 29 metres over the feet. Only one bone has a part of the body, 4 metres high and wide.
+	// The sphere about the bones does not reach this part when its centre is at the feet.
+	auto& registry = Entities();
+	const glm::vec3 feet(1034.0f, FakeWorld::k_LandHeight, 1001.0f);
+	const auto creature = registry.Create();
+	registry.Assign<Transform>(creature, feet, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<Creature>(creature);
+	registry.Assign<Mesh>(creature, resources::HashIdentifier(MeshId::Dummy), int8_t {0}, int8_t {0});
+	const auto bone = [](float height, float size) {
+		return glm::scale(glm::translate(glm::mat4(1.0f), {0.0f, height, 0.0f}), glm::vec3(size));
+	};
+	registry.Assign<CreatureAnimation>(creature).boneMatrices = {bone(21.0f, 4.0f), bone(17.0f, 1.0f), bone(29.0f, 1.0f)};
+	_world->filed[creature] = FakeWorld::CellOf(feet);
+	// Another rock goes up and down beside the creature. It keeps the creature in the physics before the thrown rock comes.
+	const auto beside = Rock({1039.0f, 1009.0f});
+	ASSERT_TRUE(_dynamics->InitialisePhysics(beside, {.velocity = {0.0f, 20.0f, 0.0f}}).started);
+	const auto rock = Rock({1000.0f, 1001.0f});
+	registry.Get<Transform>(rock).position.y += 28.0f;
+	ASSERT_TRUE(_dynamics->InitialisePhysics(rock, {.velocity = {30.0f, 0.0f, 0.0f}}).started);
+
+	bool hit = false;
+	int turnsAwake = 0;
+	for (int turn = 0; turn < 30 && !hit; ++turn)
+	{
+		_dynamics->ProcessTurn();
+		const auto* entry = _dynamics->Find(creature);
+		turnsAwake += entry != nullptr ? 1 : 0;
+		hit = entry != nullptr && entry->hitBy != nullptr && entry->hitBy->entity == rock;
+	}
+	EXPECT_GT(turnsAwake, 3);
+	EXPECT_TRUE(hit) << "the rock went through the creature";
+	// The creature stays. The blow takes the speed of the rock, which would else be 30 metres farther by now.
+	for (int turn = 0; turn < 10; ++turn)
+	{
+		_dynamics->ProcessTurn();
+	}
+	EXPECT_LT(registry.Get<const Transform>(rock).position.x, feet.x + 10.0f);
+	EXPECT_EQ(registry.Get<const Transform>(creature).position, feet);
 }

@@ -128,6 +128,14 @@ TEST(InfluenceCircle, CrossingPointEndsForAPlaceThatIsNotANumber)
 	EXPECT_TRUE(std::isnan(point.x));
 }
 
+TEST(InfluenceCircle, CrossingPointEndsForAHandFarFromTheMap)
+{
+	// Far from the map, the floats cannot halve the gap below 1. The search still ends near the edge.
+	const auto point =
+	    influence::CrossingPoint({3.0e8f, 0.0f, 0.0f}, 100.0f, {3.0e8f, 0.0f, 0.0f}, {3.0e8f + 1000.0f, 0.0f, 0.0f});
+	EXPECT_NEAR(point.x, 3.0e8f + 100.0f, 64.0f);
+}
+
 TEST(InfluenceCircle, RippleWhereTheHandCrossed)
 {
 	std::vector<influence::Circle> circles;

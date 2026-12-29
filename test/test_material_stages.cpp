@@ -50,3 +50,20 @@ TEST(MaterialStages, ATextureRepeatsWhereTheMaterialTellsItOrTheModelRepeatsAll)
 	// A model set to repeat all its textures repeats them whatever the material tells
 	EXPECT_TRUE(TextureRepeats(0x00, true));
 }
+
+TEST(MaterialStages, OnlyAMaterialWithNoTextureGivesItsColourToTheLight)
+{
+	constexpr uint32_t k_ZebraColour = 0xFFDCD6B2;
+	EXPECT_EQ(ColourInLight(k_NoTexture, k_ZebraColour, {}), 0xDCD6B2u);
+	// Many materials with a texture have a black colour, which the game does not use
+	EXPECT_EQ(ColourInLight(5, 0xFF000000, {}), std::nullopt);
+	EXPECT_EQ(ColourInLight(0, k_ZebraColour, {}), std::nullopt);
+}
+
+TEST(MaterialStages, ADrawWithItsOwnLightRuleDoesNotUseTheColourOfTheMaterial)
+{
+	constexpr uint32_t k_Grey = 0xFF7F7F7F;
+	EXPECT_EQ(ColourInLight(k_NoTexture, k_Grey, {.followsLand = true}), std::nullopt);
+	EXPECT_EQ(ColourInLight(k_NoTexture, k_Grey, {.posedLight = true}), std::nullopt);
+	EXPECT_EQ(ColourInLight(k_NoTexture, k_Grey, {.made = true}), std::nullopt);
+}

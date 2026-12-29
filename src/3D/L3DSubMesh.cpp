@@ -278,7 +278,7 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 		const auto& mode = graphics::render_modes::Desc(static_cast<graphics::render_modes::Mode>(primitive.material.type));
 		const auto blend = BlendOf(mode);
 
-		// TODO(bwrsandman): Interpret cull mode, color byte ordering and render mode, then store in primitive
+		// TODO(bwrsandman): Interpret cull mode and render mode, then store in primitive
 		data.primitives.emplace_back(Primitive {
 		    primitive.material.skinID,
 		    startIndex,
@@ -293,6 +293,7 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 		    static_cast<uint32_t>(primitive.material.type),
 		    primitive.material.cullMode,
 		});
+		data.primitives.back().materialColour = primitive.material.color.raw & 0xFFFFFFu;
 		if (primitive.numGroups >= 2 && firstGroup + 1 < primitiveGroups.size())
 		{
 			data.primitives.back().secondGroupBone = primitiveGroups[firstGroup + 1].boneIndex;

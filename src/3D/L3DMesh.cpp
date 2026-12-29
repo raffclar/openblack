@@ -580,6 +580,7 @@ std::optional<L3DMesh::PickHit> L3DMesh::Pick(glm::vec3 origin, glm::vec3 direct
 void L3DMesh::UpdateVertices(const l3d::L3DFile& l3d) noexcept
 {
 	assert(_dynamic);
+	++_shapeRevision;
 	_boundingBox = {
 	    glm::vec3(std::numeric_limits<float>::max()),
 	    glm::vec3(std::numeric_limits<float>::lowest()),

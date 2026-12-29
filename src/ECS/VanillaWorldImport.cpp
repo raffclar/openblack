@@ -479,6 +479,34 @@ std::optional<ImportedAbode> ReadAbode(const VanillaWorld& world, const VanillaR
 	return abode;
 }
 
+std::optional<ImportedDispenser> ReadDispenser(const VanillaWorld& world, const VanillaRecord& record, std::string& why)
+{
+	const auto position = PositionOf(world, record);
+	const auto row = AbodeRowOf(world.Word(record, "info").value_or(0));
+	if (!position.has_value() || !row.has_value())
+	{
+		why = "the miracle dispenser has no place or no row of the table of buildings";
+		return std::nullopt;
+	}
+	const auto miracle = world.Word(record, "dispenserMiracle").value_or(0);
+	const auto* globe = world.Record(world.Ref(record, "dispenserGlobe").value_or(0));
+	return ImportedDispenser {
+	    .number = record.number,
+	    .row = *row,
+	    .town = world.Ref(record, "town").value_or(0),
+	    .position = *position,
+	    .heading = world.Float(record, "heading").value_or(0.0f),
+	    .scale = world.Float(record, "scale").value_or(1.0f),
+	    .life = world.Float(record, "life").value_or(1.0f),
+	    .built = world.Float(record, "built").value_or(1.0f),
+	    .miracle = miracle < magic::k_MagicTypeCount ? static_cast<MagicType>(miracle) : MagicType::None,
+	    .timer = {.tick = world.Word(record, "dispenserTurns").value_or(0),
+	              .period = world.Word(record, "dispenserPeriod").value_or(0),
+	              .active = world.Word(record, "dispenserActive").value_or(0) != 0},
+	    .hasGlobe = globe != nullptr && globe->Is(VanillaType::OneOffSpellSeed) && globe->destroyed == 0,
+	};
+}
+
 /// The building that a plan of the file offers, nothing for no plan or a plan with no row of the table of buildings
 std::optional<ImportedScaffoldOffer> OfferOf(const VanillaWorld& world, uint32_t number)
 {
@@ -2070,6 +2098,14 @@ ImportedTowns ReadTowns(const VanillaWorld& world)
 			if (auto abode = ReadAbode(world, record, why); abode.has_value())
 			{
 				imported.abodes.push_back(std::move(*abode));
+				continue;
+			}
+		}
+		else if (record.Is(VanillaType::SpellDispenser))
+		{
+			if (auto dispenser = ReadDispenser(world, record, why); dispenser.has_value())
+			{
+				imported.dispensers.push_back(*dispenser);
 				continue;
 			}
 		}

@@ -38,7 +38,8 @@ struct EDTCamera
 {
 	std::array<float, 3> position;
 	std::array<float, 3> focus;
-	/// Two more floats: 0 and -1 in every camera of the game's file, read by nothing
+	/// Two more floats that openblack does not use. The first is 0 in each camera of the files of the two games. The second
+	/// is -1 in about half of the cameras. In the others it is a whole number from 0 to 600.
 	std::array<float, 2> unknown;
 };
 

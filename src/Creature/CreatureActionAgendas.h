@@ -27,7 +27,8 @@
 namespace openblack::creature_mind
 {
 /// Hurling something at a thing: with its hand empty, a sixth of the time it shows its anger, amazed, then picks up what
-/// it is to throw; then it goes to where it can throw at the thing and throws at it, angry, watching it
+/// it is to throw; then it goes to where it can throw at the thing and throws at it, angry, watching it. The throw aims at
+/// the thing itself at the moment of the throw: at its middle, and in front of it when it walks.
 [[nodiscard]] std::vector<Step> HurlAt(uint32_t thrown, uint32_t target, glm::vec2 targetPoint, float height, bool handFull,
                                        const Random& random);
 constexpr uint32_t k_AngryBeforeHurlingLots = 6;

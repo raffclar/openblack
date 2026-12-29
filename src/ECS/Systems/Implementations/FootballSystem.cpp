@@ -706,8 +706,8 @@ void FootballSystem::ProcessPitch(entt::entity town, entt::entity pitch)
 	auto& registry = Entities();
 	auto ball = BallOf(pitch);
 	auto& football = registry.Get<FootballPitch>(pitch);
-	// A script or a fire can remove a villager of the match between two turns
-	ForgetGone(football);
+	// A player that goes leaves its team at once. This is only for a player that the world lost in a different way.
+	ForgetGonePlayers(football);
 	// A ball that went too far away or into the water goes, and a new ball waits on the centre spot
 	const bool water = Locator::fixedOutlineSystem::has_value() && Locator::fixedOutlineSystem::value().IsWater(CoordsOf(ball));
 	if (Metres(ball, pitch) > rules::k_BallLostDistance || water ||
@@ -882,6 +882,15 @@ void FootballSystem::ForgetGone(FootballPitch& football)
 		{
 			spectator = entt::null;
 		}
+	}
+	ForgetGonePlayers(football);
+}
+
+void FootballSystem::ForgetGonePlayers(FootballPitch& football)
+{
+	if (football.deadBallFetcher != entt::null && IsGone(football.deadBallFetcher))
+	{
+		football.deadBallFetcher = entt::null;
 	}
 	for (auto* list : {&football.home, &football.away, &football.ranks.at(0), &football.ranks.at(1)})
 	{

@@ -198,6 +198,9 @@ private:
 	/// that the file has at the same place with the same row stays, the other things of the land go, and the file makes
 	/// the rest.
 	void ImportVanillaStatics(const gamesave::VanillaWorld& world, VanillaMade& made);
+	/// Makes the one-shot globes that lie on the land in the world file. The globes of the land go. A globe that a
+	/// dispenser of the file keeps stays, thus the towns come first.
+	void ImportVanillaGlobes(const gamesave::VanillaWorld& world, VanillaMade& made);
 	/// Puts the clock of day and night and the count of things made of the world file into the world
 	void ImportVanillaGameValues(const gamesave::VanillaWorld& world);
 	/// Puts the camera of the world file into the world: the eye, the point that it looks at and the lens, with the glides

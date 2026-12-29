@@ -95,6 +95,7 @@
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
+#include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/GuidanceSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerFire.h"
@@ -1295,6 +1296,11 @@ void world_objects::Remove(entt::entity object)
 	{
 		Locator::spellIconSystem::value().IconRemoved(object);
 		return;
+	}
+	// A football player that goes leaves its team at once, and a different player can fetch the ball that it went for
+	if (registry.AllOf<Villager>(object) && Locator::footballSystem::has_value())
+	{
+		Locator::footballSystem::value().Leave(object);
 	}
 	if (const auto* villager = registry.TryGet<const Villager>(object))
 	{

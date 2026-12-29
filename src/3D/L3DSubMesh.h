@@ -66,6 +66,9 @@ class L3DSubMesh
 		/// The bone of the primitive's second group of vertices, or none. A light that shines in a colour of its own
 		/// is solid on the vertices of that group and clear on all others.
 		uint16_t secondGroupBone {k_NoBone};
+		/// The material's colour, 0xRRGGBB, which multiplies the light of a primitive with no texture
+		/// (material_stages::ColourInLight)
+		uint32_t materialColour {0xFFFFFF};
 	};
 
 public:

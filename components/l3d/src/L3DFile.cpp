@@ -307,6 +307,12 @@ std::string_view openblack::l3d::ResultToStr(L3DResult result)
 		return "Footprint texture data go beyond footprint data.";
 	case L3DResult::ErrBadFootprintPixelOffset:
 		return "Footprint pixel data go beyond footprint data.";
+	case L3DResult::ErrBadLightmapSize:
+		return "Lightmap data go beyond file.";
+	case L3DResult::ErrBadNameSize:
+		return "Name data go beyond file.";
+	case L3DResult::ErrBadExtraMetricsCount:
+		return "Extra metrics go beyond file.";
 	}
 	std::unreachable();
 }
@@ -447,6 +453,19 @@ bool openblack::l3d::DecodeSubmeshNames(std::span<const uint8_t> data, uint32_t 
 	return true;
 }
 
+namespace
+{
+/// Whether items of a size, from an offset, are all in the file. A count in a wrong file can be any number, so the reader
+/// asks this before it takes memory for the items.
+constexpr bool Fits(size_t fileSize, uint64_t offset, uint64_t count, uint64_t itemSize) noexcept
+{
+	return offset <= fileSize && count <= (fileSize - offset) / itemSize;
+}
+
+/// The part of a footprint's entry before its triangles: three numbers
+constexpr size_t k_FootprintEntryHeaderSize = 3 * sizeof(uint32_t);
+} // namespace
+
 L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 {
 	assert(!_isLoaded);
@@ -469,6 +488,20 @@ L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 	if (_header.magic != k_Magic)
 	{
 		return L3DResult::ErrBadHeader;
+	}
+
+	// No count of the header can be larger than the file holds
+	if (!Fits(fsize, 0, _header.submeshCount, sizeof(uint32_t)))
+	{
+		return L3DResult::ErrBadSubmeshOffset;
+	}
+	if (!Fits(fsize, 0, _header.skinCount, sizeof(uint32_t)))
+	{
+		return L3DResult::ErrBadSkinOffset;
+	}
+	if (!Fits(fsize, 0, _header.extraDataCount, sizeof(_extraPoints[0])))
+	{
+		return L3DResult::ErrBadPointsOffset;
 	}
 
 	// Read the offset info into a temporary buffers
@@ -555,12 +588,20 @@ L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 		stream.seekg(offset);
 		auto& header = _submeshHeaders.emplace_back();
 		stream.read(reinterpret_cast<char*>(&header), sizeof(header));
+		if (header.numPrimitives != 0 && !Fits(fsize, header.primitivesOffset, header.numPrimitives, sizeof(uint32_t)))
+		{
+			return L3DResult::ErrBadPrimitiveOffset;
+		}
+		if (!Fits(fsize, 0, header.numBones, sizeof(_bones[0])))
+		{
+			return L3DResult::ErrBadBoneOffset;
+		}
 		totalPrimitives += header.numPrimitives;
 		totalBones += header.numBones;
 	}
 
 	// Reserve space and read skins
-	_skins.reserve(skinOffsets.size());
+	_skins.reserve(std::min(skinOffsets.size(), fsize / sizeof(_skins[0])));
 	for (auto offset : skinOffsets)
 	{
 		// In 1.00, sometimes the offset is the size of the file.
@@ -629,7 +670,24 @@ L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 		}
 		stream.seekg(offset);
 		_primitiveHeaders.emplace_back();
+		const auto& primitive = _primitiveHeaders.back();
 		stream.read(reinterpret_cast<char*>(&_primitiveHeaders.back()), sizeof(_primitiveHeaders[0]));
+		if (!Fits(fsize, 0, primitive.numVertices, sizeof(_vertices[0])))
+		{
+			return L3DResult::ErrBadVertexOffset;
+		}
+		if (!Fits(fsize, 0, primitive.numTriangles, 3 * sizeof(_indices[0])))
+		{
+			return L3DResult::ErrBadTriangleOffset;
+		}
+		if (!Fits(fsize, 0, primitive.numGroups, sizeof(_vertexGroups[0])))
+		{
+			return L3DResult::ErrBadVertexGroupOffset;
+		}
+		if (!Fits(fsize, 0, primitive.numVertexBlends, sizeof(_blends[0])))
+		{
+			return L3DResult::ErrBadBlendOffset;
+		}
 		totalVertices += _primitiveHeaders.back().numVertices;
 		totalIndices += _primitiveHeaders.back().numTriangles * 3;
 		totalGroups += _primitiveHeaders.back().numGroups;
@@ -773,6 +831,15 @@ L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 		stream.seekg(additionalDataOffset, std::istream::beg);
 		L3DFootprintHeader header;
 		stream.read(reinterpret_cast<char*>(&header), sizeof(header));
+		if (!stream || header.size < sizeof(L3DFootprintHeader) || !Fits(fsize, additionalDataOffset, header.size, 1) ||
+		    !Fits(header.size, 0, header.count, k_FootprintEntryHeaderSize))
+		{
+			return L3DResult::ErrBadFootprintOffset;
+		}
+		if (header.count != 0 && uint64_t {header.width} * header.height > header.size / sizeof(uint16_t))
+		{
+			return L3DResult::ErrBadFootprintTextureOffset;
+		}
 		assert(header.unknown == 0); // Make sure that unknown is always 0
 		std::vector<uint8_t> footprintData;
 		footprintData.resize(header.size);
@@ -798,7 +865,7 @@ L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 			assert(entry.unknown4 == 0); // Make sure that unknown is always 0
 			assert(entry.unknown5 == 0); // Make sure that unknown is always 0
 
-			if (static_cast<int>(footprintData.size()) - offset < entry.triangleCount * sizeof(L3DFootprintTriangle))
+			if (!Fits(footprintData.size(), offset, entry.triangleCount, sizeof(L3DFootprintTriangle)))
 			{
 				return L3DResult::ErrBadFootprintMeshOffset;
 			}
@@ -847,6 +914,10 @@ L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 		uint32_t submeshCount = 0;
 		stream.read(reinterpret_cast<char*>(&vertexCount), sizeof(vertexCount));
 		stream.read(reinterpret_cast<char*>(&submeshCount), sizeof(submeshCount));
+		if (!Fits(fsize, blockOffset, uv2DataSize, 1))
+		{
+			return L3DResult::ErrBadLightmapSize;
+		}
 		_uv2Data.resize(uv2DataSize);
 		stream.read(reinterpret_cast<char*>(_uv2Data.data()), _uv2Data.size());
 
@@ -869,6 +940,10 @@ L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 		uint32_t namesOffset = 0;
 		stream.read(reinterpret_cast<char*>(&nameCount), sizeof(nameCount));
 		stream.read(reinterpret_cast<char*>(&namesOffset), sizeof(namesOffset));
+		if (!Fits(fsize, blockOffset, nameDataSize, 1))
+		{
+			return L3DResult::ErrBadNameSize;
+		}
 		_nameData.resize(nameDataSize);
 		stream.read(_nameData.data(), _nameData.size());
 
@@ -897,6 +972,10 @@ L3DResult L3DFile::ReadFile(std::istream& stream) noexcept
 			uint32_t blockOffset = 0;
 			stream.read(reinterpret_cast<char*>(&blockOffset), sizeof(blockOffset));
 			assert(blockOffset == offset + sizeof(extraMetricsSize) + sizeof(numMetrics) + sizeof(blockOffset));
+			if (!Fits(fsize, uint64_t {offset} + 3 * sizeof(uint32_t), numMetrics, sizeof(_extraMetrics[0])))
+			{
+				return L3DResult::ErrBadExtraMetricsCount;
+			}
 			_extraMetrics.resize(numMetrics);
 			assert(extraMetricsSize - 8 == sizeof(blockOffset) + sizeof(_extraMetrics[0]) * _extraMetrics.size());
 			stream.read(reinterpret_cast<char*>(_extraMetrics.data()), sizeof(_extraMetrics[0]) * _extraMetrics.size());

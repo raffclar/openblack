@@ -89,7 +89,11 @@ private:
 	components::FootballPitch* PitchData(entt::entity pitch);
 	/// A player walks to a random place near the centre spot, to wait for the kick-off
 	void SendToKickOff(entt::entity pitch, entt::entity villager);
+	/// Forgets each villager of the match that is not in the world: the referee, the crowd and the players
 	void ForgetGone(components::FootballPitch& football);
+	/// Forgets each player that is not in the world, also the player that fetches a dead ball. The referee and the crowd
+	/// stay until the end of the turn of the pitch, as in the original game.
+	void ForgetGonePlayers(components::FootballPitch& football);
 
 	/// A player's own place on the pitch
 	glm::vec3 PlaceOf(entt::entity pitch, entt::entity villager);

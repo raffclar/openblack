@@ -341,6 +341,34 @@ void AddCreatureHit(std::vector<Scenario>& all)
 	    .objects = objects,
 	    .throws = throws,
 	});
+
+	// The rocks are slow, so the creature is in the physics for some turns before a rock gets to it
+	std::vector<ObjectSetup> high;
+	std::vector<ThrowSetup> highThrows;
+	for (size_t i = 0; i < 4; ++i)
+	{
+		const glm::vec2 from = k_Field + glm::vec2 {-k_ThrowFrom, 0.0f};
+		high.push_back(
+		    {.type = MobileStaticInfo::RockChalk, .offset = from - glm::vec2 {10.0f, 12.0f * static_cast<float>(i)}});
+		highThrows.push_back({.object = i,
+		                      .from = from,
+		                      .height = 13.0f,
+		                      .velocity = {k_ThrowAlong, k_ThrowUp, 0.0f},
+		                      .delaySeconds = 2.0f + static_cast<float>(i) * 1.5f});
+	}
+	all.push_back({
+	    .id = "physics.creature_hit_high",
+	    .name = "A creature struck high on its body",
+	    .facet = Facet::Physics,
+	    .description = "Four rocks are thrown one after another at the upper body of a cow, about 13 metres over the land. The "
+	                   "cow does not think, so it does not step aside.",
+	    .expected = "Each rock strikes the cow and falls down before it. No rock comes out behind the cow.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {k_Field - glm::vec2 {40.0f}, k_Field + glm::vec2 {40.0f}}},
+	    .creatures = {{.species = CreatureType::Cow, .offset = k_Field, .pauseMind = true}},
+	    .objects = high,
+	    .throws = highThrows,
+	});
 }
 
 void AddCreatureCatch(std::vector<Scenario>& all)

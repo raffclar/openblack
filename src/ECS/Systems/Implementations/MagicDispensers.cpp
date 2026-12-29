@@ -231,6 +231,26 @@ void MagicSystem::SetDispenserTurns(entt::entity dispenser, uint32_t turns)
 	}
 }
 
+void MagicSystem::ImportDispenser(entt::entity dispenser, MagicType type, const magic::DispenserTimer& timer, bool hasGlobe)
+{
+	auto& registry = EntityRegistry();
+	if (!registry.Valid(dispenser) || !registry.AllOf<SpellDispenser>(dispenser))
+	{
+		return;
+	}
+	const auto position = DispenserOrbPosition(dispenser);
+	const auto orb = hasGlobe ? CreateOneOffSeedFor(position, type) : entt::null;
+	if (orb != entt::null)
+	{
+		registry.Get<OneOffSpellSeed>(orb).dispenser = dispenser;
+	}
+	auto& component = registry.Get<SpellDispenser>(dispenser);
+	component.magicType = type;
+	component.timer = timer;
+	component.orb = orb;
+	component.orbPosition = position;
+}
+
 entt::entity MagicSystem::CreateOneOffSeed(glm::vec3 position, SpellSeedType seed, int powerUp, float multiplier)
 {
 	return archetypes::OneOffSpellSeedArchetype::Create(position, seed, powerUp, multiplier);

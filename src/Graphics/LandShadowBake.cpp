@@ -354,6 +354,7 @@ void LandShadowBake::Reset()
 	_castersVersion.reset();
 	_leaves.clear();
 	_shapes.clear();
+	_changingShapes.clear();
 	_dirty.clear();
 	_stale.clear();
 	_paintedElsewhere.clear();
@@ -439,14 +440,42 @@ std::span<const LandShadowBake::LeafTriangle> LandShadowBake::LeavesOf(entt::id_
 	return leaves;
 }
 
+bool LandShadowBake::KeptShape::IsOf(const std::shared_ptr<const L3DMesh>& other) const
+{
+	return mesh.lock() == other && (other == nullptr || revision == other->GetShapeRevision());
+}
+
+void LandShadowBake::FindOtherShapes()
+{
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	for (const auto meshId : _changingShapes)
+	{
+		const auto found = _shapes.find(meshId);
+		if (found == _shapes.end() || found->second.old || !meshes.Contains(meshId) ||
+		    found->second.IsOf(meshes.Handle(meshId).handle()))
+		{
+			continue;
+		}
+		found->second.old = true;
+		for (auto& caster : _baked)
+		{
+			if (caster.from.mesh == meshId)
+			{
+				MarkBlocksOf(caster.cells, false);
+				caster.cast.reset();
+			}
+		}
+	}
+}
+
 std::span<const LandShadowBake::ShapeTriangle> LandShadowBake::ShapeOf(entt::id_type meshId)
 {
-	if (const auto found = _shapes.find(meshId); found != _shapes.end())
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	if (const auto found = _shapes.find(meshId); found != _shapes.end() && !found->second.old)
 	{
-		return found->second;
+		return found->second.triangles;
 	}
 	// A model not loaded yet casts nothing until it is
-	const auto& meshes = Locator::resources::value().GetMeshes();
 	if (!meshes.Contains(meshId))
 	{
 		return {};
@@ -454,10 +483,17 @@ std::span<const LandShadowBake::ShapeTriangle> LandShadowBake::ShapeOf(entt::id_
 	// The shapes of models that the cache does not hold now go first. A land makes models of its own, such as the meshes
 	// of its temples, and the next land makes others, so the old shapes would stay for the whole run.
 	std::erase_if(_shapes, [&meshes](const auto& kept) { return !meshes.Contains(kept.first); });
-	auto& shape = _shapes[meshId];
+	const auto mesh = meshes.Handle(meshId);
+	auto& kept = _shapes[meshId];
+	kept = {.triangles = {}, .mesh = mesh.handle(), .revision = mesh->GetShapeRevision()};
+	auto& shape = kept.triangles;
+	std::erase_if(_changingShapes, [this, meshId](auto id) { return id == meshId || !_shapes.contains(id); });
+	if (mesh->IsDynamic())
+	{
+		_changingShapes.push_back(meshId);
+	}
 	// Every triangle of every detail, not the physics' own parts nor the parts shown only in some states. The parts moved
 	// by bones are left out: their triangles aren't kept apart from the drawn model.
-	const auto mesh = meshes.Handle(meshId);
 	for (const auto& submesh : mesh->GetSubMeshes())
 	{
 		const auto flags = submesh->GetFlags();
@@ -591,6 +627,7 @@ void LandShadowBake::Update(bool rowsFromFarEnd, Casters casters)
 	}
 
 	ApplyFinishedBake();
+	FindOtherShapes();
 
 	// While the casters stay the same, only the watched things that changed can change what is baked. Each thing that
 	// got or lost a component that its shadow depends on, and each caster whose model became ready or went, changes only

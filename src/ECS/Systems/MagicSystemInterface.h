@@ -26,6 +26,7 @@
 #include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
 #include "Magic/CastInput.h"
+#include "Magic/DispenserRules.h"
 #include "Magic/HandMotion.h"
 #include "Magic/HeldCastRules.h"
 #include "Magic/PrayerRules.h"
@@ -356,6 +357,12 @@ public:
 	virtual void SetDispenserActive(entt::entity /*dispenser*/, bool /*active*/) {}
 	/// A script sets the turns from a dispenser's bubble being taken to the next; none leaves it as it was
 	virtual void SetDispenserTurns(entt::entity /*dispenser*/, uint32_t /*turns*/) {}
+	/// A dispenser takes the values of a saved game of the game: its miracle, its count of turns, and its globe when it
+	/// has one. No effect shows, because the globe is not new.
+	virtual void ImportDispenser(entt::entity /*dispenser*/, MagicType /*type*/, const magic::DispenserTimer& /*timer*/,
+	                             bool /*hasGlobe*/)
+	{
+	}
 	/// A one-shot bubble of a seed at a point, floating there
 	virtual entt::entity CreateOneOffSeed(glm::vec3 position, SpellSeedType seed, int powerUp, float multiplier) = 0;
 	/// A one-shot bubble of whatever seed casts a magic type, at the power-up level that casts it

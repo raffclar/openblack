@@ -89,6 +89,8 @@ constexpr float k_PuffGrowth = 10.0f;
 constexpr float k_PuffWrap = 14.0f;
 constexpr float k_FadeTime = 1000.0f;
 constexpr float k_HalfPi = 1.57079637f;
+/// The search for the crossing of the border halves the gap at most this many times. This is enough for all gaps of floats.
+constexpr int k_MostHalvings = 160;
 } // namespace
 
 bool Inside(const glm::vec3& centre, float radius, const glm::vec3& point)
@@ -100,18 +102,22 @@ bool Inside(const glm::vec3& centre, float radius, const glm::vec3& point)
 
 glm::vec3 CrossingPoint(const glm::vec3& centre, float radius, glm::vec3 inside, glm::vec3 outside)
 {
-	for (;;)
+	// Each step halves the gap. Far from the map, the floats cannot halve the gap below 1. Then the search ends where the
+	// middle does not move, or after the most halvings.
+	auto middle = (inside + outside) * 0.5f;
+	for (int halving = 0; halving < k_MostHalvings; ++halving)
 	{
 		const float dx = outside.x - inside.x;
 		const float dz = outside.z - inside.z;
-		const auto middle = (inside + outside) * 0.5f;
+		middle = (inside + outside) * 0.5f;
 		// A point that is not made of numbers has no crossing, so the search ends at once for it too
-		if (!((dx * dx) + (dz * dz) > 1.0f))
+		if (!((dx * dx) + (dz * dz) > 1.0f) || middle == inside || middle == outside)
 		{
 			return middle;
 		}
 		(Inside(centre, radius, middle) ? inside : outside) = middle;
 	}
+	return middle;
 }
 
 Ripple MakeRipple(const Circle& circle, const glm::vec3& previous, const glm::vec3& hand, const Ground& ground,

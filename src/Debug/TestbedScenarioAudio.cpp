@@ -1821,6 +1821,31 @@ void testbed_scenarios::AddAudio(std::vector<Scenario>& all)
 	    .repeatFrom = 3,
 	});
 
+	// A tiger kicks a hut of a town with people until the hut falls
+	constexpr glm::vec2 k_KickedHut {0.0f, -25.0f};
+	all.push_back({
+	    .id = "audio.town_creature_attack_cry",
+	    .name = "A town cries out when a creature kicks a hut",
+	    .facet = Facet::Audio,
+	    .description = "A grown tiger kicks a hut of a town with three people, until the hut falls after about 30 seconds. "
+	                   "The guidance waits end first. The sound list of the inspector gives each cry and its sample.",
+	    .expected = "When the kick harms the hut, the town sometimes cries out: a villager voice of the guidance bank, about "
+	                "an attack (samples 130 to 139) or about a monster (samples 200 to 208). The cries come at least four "
+	                "seconds apart. A cry about a monster is sometimes silent, as in the original game.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-15.0f, 15.0f}, k_KickedHut - glm::vec2(15.0f, 15.0f)}},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 10.0f})},
+	    .objects = {{.type = AbodeInfo::CelticHut, .offset = k_KickedHut},
+	                {.type = VillagerInfo::CelticFarmerMale, .offset = k_KickedHut + glm::vec2(-20.0f, 6.0f), .joinTown = true},
+	                {.type = VillagerInfo::CelticHousewifeFemale,
+	                 .offset = k_KickedHut + glm::vec2(-20.0f, -6.0f),
+	                 .joinTown = true},
+	                {.type = VillagerInfo::CelticFarmerMale, .offset = k_KickedHut + glm::vec2(20.0f, 8.0f), .joinTown = true}},
+	    .commands = {{.kind = Kind::EndGuidanceWaits, .delaySeconds = 0.5f},
+	                 {.kind = Kind::DoAction, .delaySeconds = 1.0f, .waitUntilFree = true, .object = 0, .action = "Kick"}},
+	    .repeatFrom = 1,
+	});
+
 	// A town that believes more in the neutral player sees the player's heal power-up again and again
 	std::vector<ObjectSetup> aweTown;
 	constexpr std::array k_AweVillagers {VillagerInfo::CelticFarmerMale, VillagerInfo::CelticForesterMale,

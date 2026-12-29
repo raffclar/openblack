@@ -191,7 +191,8 @@ uint32_t piles::AmountTaken(uint32_t holds, uint32_t given, uint32_t maximum, bo
 {
 	if (capped && holds + given > maximum)
 	{
-		return maximum > holds ? maximum - holds : 0;
+		// The unsigned numbers wrap: a pile over its maximum takes a negative amount, and this puts it at its maximum
+		return maximum - holds;
 	}
 	return given;
 }

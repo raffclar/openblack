@@ -375,19 +375,19 @@ inline void CheckCollection(const VanillaWorld& world, uint32_t number, const pa
 		// An emitter of the collection is one of its rules
 		EXPECT_NE(std::ranges::find(collection.rules, clock.rule), collection.rules.end());
 	}
-	// The import gives the atoms in the reverse order of the file
+	// The import gives the atoms in the order of the file
 	const auto atoms = world.Refs(*record, "collectionAtoms");
 	ASSERT_EQ(collection.atoms.size(), atoms.size());
 	for (size_t i = 0; i < atoms.size(); ++i)
 	{
-		const auto* atom = world.Record(atoms[atoms.size() - 1 - i]);
+		const auto* atom = world.Record(atoms[i]);
 		ASSERT_NE(atom, nullptr);
 		CheckAtom(world, *atom, collection.atoms[i], checked);
 	}
-	// The game puts each new atom before the others. A load reverses the atoms that the file holds. So the import first
-	// has the atoms of the last load, with the newest first. After them it has the atoms made since then, with the
-	// oldest first. Each of these is newer than all the atoms of the load. With no load, all atoms have the oldest first.
-	const auto& imported = collection.atoms;
+	// The game puts each new atom before the others. A load reverses the atoms that the file holds. So the file ends with
+	// the atoms of the last load, with the oldest first. Before them it has the atoms made since then, with the newest
+	// first. Each of these is newer than all the atoms of the load. The check reads the file from its end.
+	const auto imported = std::ranges::reverse_view(collection.atoms);
 	const auto madeAfterLoad =
 	    std::ranges::adjacent_find(imported, [](const auto& before, const auto& after) { return before.birth < after.birth; });
 	if (madeAfterLoad != imported.end())
@@ -478,7 +478,7 @@ inline void CheckAtom(const VanillaWorld& world, const VanillaRecord& record, co
 	ASSERT_EQ(atom.collections.size(), collections.size());
 	for (size_t i = 0; i < collections.size(); ++i)
 	{
-		CheckCollection(world, collections[collections.size() - 1 - i], atom.collections[i], checked);
+		CheckCollection(world, collections[i], atom.collections[i], checked);
 	}
 }
 
@@ -546,7 +546,7 @@ inline void CheckEffect(const VanillaWorld& world, uint32_t system, const partic
 	size_t atoms = 0;
 	for (size_t i = 0; i < roots.size(); ++i)
 	{
-		CheckCollection(world, roots[roots.size() - 1 - i], state.roots[i], checked);
+		CheckCollection(world, roots[i], state.roots[i], checked);
 		atoms += CountAtoms(state.roots[i]);
 	}
 	// The effect counts every atom of its tree

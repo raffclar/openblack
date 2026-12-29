@@ -175,9 +175,18 @@ void Walk(const Json& value, const std::string& path, uint32_t turn, std::vector
 	}
 	if (value.is_object())
 	{
+		// The wait step of an agenda is the only step that can have an infinite time
+		const auto kind = value.find("kind");
+		const bool waitStep = kind != value.end() && kind->is_number_integer() &&
+		                      kind->get<int64_t>() == static_cast<int64_t>(creature_mind::Step::Kind::Wait);
 		for (const auto& [key, item] : value.items())
 		{
-			Walk(item, fmt::format("{}.{}", path, key), turn, flags, lists);
+			const auto inner = fmt::format("{}.{}", path, key);
+			if (item.is_number_float() && sim_checks::IsEndlessWait(inner, waitStep, item.get<double>()))
+			{
+				continue;
+			}
+			Walk(item, inner, turn, flags, lists);
 		}
 	}
 }
