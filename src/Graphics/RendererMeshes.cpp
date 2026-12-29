@@ -924,9 +924,14 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			if (has(MeshUniform::LightRule))
 			{
 				// x: 1 for the light the game gives the models it lights as it poses them. y: 1 for the land's light of
-				// the place on the map, with no distance haze.
-				const glm::vec4 u_lightRule {desc.posedModelLight ? 1.0f : 0.0f,
-				                             graphics::object_land_light::UniformValue(desc.landLightRule), 0.0f, 0.0f};
+				// the place on the map, with no distance haze. z: the colour of a material with no texture, 0xRRGGBB. w: 1
+				// when that colour multiplies the light.
+				const auto materialColour = material_stages::ColourInLight(
+				    prim.skinID, prim.materialColour,
+				    {.followsLand = desc.morphWithTerrain, .posedLight = desc.posedModelLight, .made = subMesh.IsMade()});
+				const glm::vec4 u_lightRule {
+				    desc.posedModelLight ? 1.0f : 0.0f, graphics::object_land_light::UniformValue(desc.landLightRule),
+				    static_cast<float>(materialColour.value_or(0)), materialColour.has_value() ? 1.0f : 0.0f};
 				setUniform(MeshUniform::LightRule, &u_lightRule);
 			}
 			if (has(MeshUniform::ObjectLook))

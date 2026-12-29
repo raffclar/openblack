@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <optional>
 
 /// How each primitive of a model takes the environment map and a sliding texture, as its material's flags say. The
 /// game draws an environment-mapped model one primitive at a time, and each primitive's flags choose how the map, in
@@ -68,6 +69,32 @@ inline constexpr uint8_t k_KeepsTextureStill = 0x10;
 [[nodiscard]] constexpr bool TextureRepeats(uint8_t materialFlags, bool modelRepeats)
 {
 	return modelRepeats || (materialFlags & k_RepeatsTexture) != 0;
+}
+
+/// The number that a material with no texture gives in place of the number of a texture
+inline constexpr uint32_t k_NoTexture = 0xFFFFFFFF;
+
+/// How a draw lights the vertices of a primitive, for the colour of its material
+struct ColourUse
+{
+	/// The model goes with the land under each of its vertices
+	bool followsLand {false};
+	/// The model takes the light of the models that the game lights while it poses them
+	bool posedLight {false};
+	/// The primitive is of a shape that the game made while it ran, such as a piece of a broken building
+	bool made {false};
+};
+
+/// The colour of a material, 0xRRGGBB, that multiplies the light of a primitive, or none. Only a material with no
+/// texture gives its colour. The game does not use the colour for a model that goes with the land, for a model with the
+/// posed light, or for the pieces of a broken model. An unlit draw also does not use it: the shader does that part.
+[[nodiscard]] constexpr std::optional<uint32_t> ColourInLight(uint32_t texture, uint32_t colour, const ColourUse& use)
+{
+	if (texture != k_NoTexture || use.followsLand || use.posedLight || use.made)
+	{
+		return std::nullopt;
+	}
+	return colour & 0xFFFFFFu;
 }
 
 } // namespace openblack::graphics::material_stages
