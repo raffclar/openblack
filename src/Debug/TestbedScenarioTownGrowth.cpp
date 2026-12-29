@@ -1099,6 +1099,24 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	    .commands = {{.kind = Command::Kind::RemoveObject, .delaySeconds = 3.0f, .object = 0}},
 	    .townBeliefInPlayer = 1.0f,
 	});
+	// The same town, with a dispenser that holds a miracle and is on
+	auto miracleTown = dispenserTown;
+	miracleTown.front().dispenserMiracle = MagicType::Heal;
+	all.push_back({
+	    .id = "town.dispenser_with_miracle_planned_again",
+	    .name = "A town that rebuilds the dispenser of a miracle",
+	    .facet = Facet::Objects,
+	    .description = "The town of town.dispenser_planned_again, with a dispenser that holds the heal miracle and floats "
+	                   "its globe. Three seconds in, the dispenser goes from the world. Best watched at game speed 4.",
+	    .expected = "The dispenser goes and its globe stays. In the base game, the new dispenser holds no miracle and "
+	                "never makes a globe. In Creature Isle, the new dispenser holds the heal miracle: a new globe comes "
+	                "at the moment that its site appears, with nothing built.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {k_Pit, k_Hut, k_PlannedHuts[1]}, .distance = 0.6f},
+	    .objects = std::move(miracleTown),
+	    .commands = {{.kind = Command::Kind::RemoveObject, .delaySeconds = 3.0f, .object = 0}},
+	    .townBeliefInPlayer = 1.0f,
+	});
 	all.push_back({
 	    .id = "editor.delete_town_dispenser",
 	    .name = "The editor deletes the miracle dispenser of a town",

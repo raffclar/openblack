@@ -55,6 +55,7 @@
 #include "ECS/MapCells.h"
 #include "ECS/PlannedBuildingRules.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
 #include "ECS/Systems/Implementations/VillagerFootpath.h"
@@ -397,8 +398,18 @@ entt::entity Start(entt::entity town, entt::entity plan, float siteDesire)
 	const auto planned = registry.Get<const PlannedAbode>(plan);
 	const auto transform = registry.Get<const Transform>(plan);
 	std::erase(registry.Get<Town>(town).planned, plan);
+	const auto* kept = registry.TryGet<const PlannedDispenser>(plan);
+	const auto miracle = kept != nullptr ? std::make_optional(*kept) : std::nullopt;
 	const auto building =
 	    MakeBuilding(planned.townId, planned.info, transform.position, planned.yAngle, transform.scale.x, 0.0f);
+	// In Creature Isle, a new dispenser gets the miracle of the dispenser that went. When that dispenser was on, the new
+	// one makes its globe at once, also with nothing built.
+	if (building != entt::null && miracle.has_value() && Locator::magicSystem::has_value())
+	{
+		auto& magic = Locator::magicSystem::value();
+		magic.SetDispenserMagic(building, miracle->magicType, miracle->period);
+		magic.SetDispenserActive(building, miracle->active);
+	}
 	// The footpaths laid to the plan lead to the building that goes up in its place
 	if (building != entt::null)
 	{
@@ -410,7 +421,7 @@ entt::entity Start(entt::entity town, entt::entity plan, float siteDesire)
 		return entt::null;
 	}
 	// A finished building put up again from its plan counts as put up for mending until it is whole
-	if (planned.wasBuilt)
+	if (building_replan::PutUpForMending(planned.wasBuilt, miracle.has_value()))
 	{
 		if (auto* abode = registry.TryGet<Abode>(building))
 		{
@@ -642,6 +653,11 @@ void town_planning::PlanAgain(entt::entity building)
 		return;
 	}
 	registry.Get<PlannedAbode>(plan).wasBuilt = replan->wasBuilt;
+	const auto edition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	if (replan->dispenser.has_value() && building_replan::PlanKeepsMiracle(edition))
+	{
+		registry.Assign<PlannedDispenser>(plan, *replan->dispenser);
+	}
 	// The plan keeps the footpaths of the building, and gives them to the building that goes up in its place
 	villager_footpath::HandOverFootpaths(building, plan);
 }

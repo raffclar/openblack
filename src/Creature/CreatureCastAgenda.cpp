@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include "Creature/CreatureFriendAgendas.h"
 #include "Creature/CreatureFriendship.h"
@@ -233,15 +234,16 @@ std::vector<Step> creature_mind::FeedCreatureByMiracle(uint32_t magicType, uint3
 	                                   .gaze = Gaze {.object = other},
 	                                   .request = creature_friendship::RequestKind::TakeFood});
 	const Step wait {.kind = Step::Kind::WaitForFree, .turns = k_WaitForFreeTurns, .object = other};
-	const auto order = [other](const ObjectOrder& ordered, Effect effect) {
-		return Step {.kind = Step::Kind::Order,
-		             .object = other,
-		             .ordered =
-		                 std::make_shared<const Step>(Step {.kind = Step::Kind::Object, .effect = effect, .order = ordered})};
+	const auto order = [other](Step ordered) {
+		return Step {.kind = Step::Kind::Order, .object = other, .ordered = std::make_shared<const Step>(std::move(ordered))};
 	};
-	agenda.push_back(order({.kind = ObjectOrder::Kind::FishFromSea}, Effect::None));
+	// The other creature makes the food, picks it up and eats it. Each of these is an order of its own.
+	agenda.push_back(order({.kind = Step::Kind::FoodFromNothing}));
 	agenda.push_back(wait);
-	agenda.push_back(order({.kind = ObjectOrder::Kind::Eat, .swallows = false}, Effect::Eat));
+	agenda.push_back(order({.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::PickUpMade}}));
+	agenda.push_back(wait);
+	agenda.push_back(order(
+	    {.kind = Step::Kind::Object, .effect = Effect::Eat, .order = {.kind = ObjectOrder::Kind::Eat, .swallows = false}}));
 	agenda.push_back(wait);
 	agenda.push_back({.kind = Step::Kind::Remobilise, .object = other});
 	agenda.push_back({.kind = Step::Kind::Wait,

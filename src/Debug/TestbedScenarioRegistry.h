@@ -460,6 +460,8 @@ struct ObjectSetup
 	float neglect {0.0f};
 	/// The town does not plan the building again when it goes, as a building that a scaffold made
 	bool notPlannedAgain {false};
+	/// A miracle dispenser holds this miracle and is on, with the period of its building
+	std::optional<MagicType> dispenserMiracle;
 	/// The crop of a field is fully sown and ripe, with all the food of its type. If false, the field is not sown.
 	bool ripeCrop {false};
 	/// The crop of a field is fully sown, with no age and no food yet, so it starts to grow at once

@@ -759,10 +759,10 @@ void PutOnTheMap(entt::entity food)
 	}
 }
 
-/// The food a creature fishing brings out of the sea: a handful at its feet of a thousand for each unit of its size,
-/// drawn half as big again as the creature, belonging to the nearest town. Nothing comes out of a fish farm. The size is
-/// the size that the body of the creature shows.
-std::optional<entt::entity> FoodFromTheSea(ecs::Registry& registry, entt::entity creature)
+/// The food that a creature brings out of the sea, or that it makes from nothing in Creature Isle. It is a handful at the
+/// feet of the creature that belongs to the nearest town. It holds a thousand of food for each unit of the size that the
+/// body of the creature shows. A fish farm loses nothing.
+std::optional<entt::entity> MakeFood(ecs::Registry& registry, entt::entity creature, creature_meals::HandfulFrom from)
 {
 	const auto* transform = registry.TryGet<const Transform>(creature);
 	if (transform == nullptr)
@@ -780,7 +780,7 @@ std::optional<entt::entity> FoodFromTheSea(ecs::Registry& registry, entt::entity
 	}
 	if (auto* foodTransform = registry.TryGet<Transform>(food))
 	{
-		foodTransform->scale = glm::vec3(creature_meals::HandfulScale(size, creature_meals::HandfulFrom::Nothing));
+		foodTransform->scale = glm::vec3(creature_meals::HandfulScale(size, from));
 	}
 	PutOnTheMap(food);
 	return food;
@@ -1008,8 +1008,22 @@ void Order(ecs::Registry& registry, entt::entity creature, const creature_mind::
 			hands.Cancel(creature);
 		}
 		break;
+	case Kind::PickUpMade:
+	{
+		auto* mind = registry.TryGet<CreatureMindState>(creature);
+		const auto food = mind != nullptr ? std::exchange(mind->takenFood, entt::null) : entt::entity {entt::null};
+		if (registry.Valid(food))
+		{
+			hands.PickUp(creature, food);
+		}
+		else
+		{
+			hands.Cancel(creature);
+		}
+		break;
+	}
 	case Kind::FishFromSea:
-		if (const auto food = FoodFromTheSea(registry, creature); food.has_value())
+		if (const auto food = MakeFood(registry, creature, creature_meals::HandfulFrom::Sea); food.has_value())
 		{
 			hands.PickUp(creature, *food);
 		}
@@ -1348,6 +1362,14 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			mind.idle.step = mind.idle.agenda.size();
 			mind.idle.stepStarted = false;
 			mind.idle.gaveUp = true;
+		}
+		// The creature keeps the food that it makes, and a later step picks it up
+		if (commands.fishFromSea || commands.foodFromNothing)
+		{
+			using creature_meals::HandfulFrom;
+			mind.takenFood =
+			    MakeFood(registry, entity, commands.fishFromSea ? HandfulFrom::Sea : HandfulFrom::Nothing).value_or(entt::null);
+			mind.takenFrom = entt::null;
 		}
 		Order(registry, entity, commands, _handfulExtraFood);
 		// It asks the other creature to fight. If the other creature does not agree, the rest of the agenda is no use.
