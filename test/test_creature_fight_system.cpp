@@ -3774,6 +3774,30 @@ TEST_F(CreatureFightSystemTest, AFaintLeavesACreatureWithNoPlayerWhereItLies)
 	EXPECT_EQ(registry.Get<const CreatureKnockedOut>(_second).stage, CreatureKnockedOut::Stage::FadingOut);
 }
 
+// The time that the body lies follows the rules of the game that the program plays
+TEST_F(CreatureFightSystemTest, AFaintLiesForTheTimeOfItsGame)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Remove<CreatureFighting>(_first);
+	registry.Remove<CreatureFighting>(_second);
+	ecs::systems::CreatureFightSystem isle(fight::HitCountOf(edition::Edition::CreatureIsle),
+	                                       fight::FightRulesOf(edition::Edition::CreatureIsle));
+	const auto turnsToLie = [&](ecs::systems::CreatureFightSystem& fights) {
+		LieInAFaint(registry, _first, PlayerNames::PLAYER_ONE);
+		registry.Get<CreatureKnockedOut>(_first).seconds = 0.0f;
+		int turns = 0;
+		while (registry.Get<const CreatureKnockedOut>(_first).stage == CreatureKnockedOut::Stage::Lying && turns < 1000)
+		{
+			fights.FightTurn(_first);
+			++turns;
+		}
+		return turns;
+	};
+	const auto size = registry.Get<const Creature>(_first).size;
+	EXPECT_EQ(turnsToLie(_fights), fight::FaintWaitTurns(size, 100));
+	EXPECT_EQ(turnsToLie(isle), 40);
+}
+
 // In Creature Isle, a tyke with no player goes home too. The move lets its body stand, so the rest can start.
 TEST_F(CreatureFightSystemTest, AFaintTakesATykeWithNoPlayerHome)
 {

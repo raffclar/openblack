@@ -395,7 +395,7 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 	{
 	case CreatureKnockedOut::Stage::Lying:
 		if (!knockedOut.permanent && fight::TurnsCounted(knockedOut.seconds, k_TurnSeconds) >=
-		                                 fight::FaintWaitTurns(ShownSize(body), k_TurnMilliseconds))
+		                                 fight::FaintWaitTurns(ShownSize(body), k_TurnMilliseconds, _rules.faintLength))
 		{
 			if (fight::GoesHomeAfterFaint(body.owner != PlayerNames::NEUTRAL, registry.AllOf<Tyke>(entity)))
 			{

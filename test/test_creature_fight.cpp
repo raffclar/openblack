@@ -752,6 +752,20 @@ TEST(CreatureFight, ComputerChoosesByWhatTheOpponentDoes)
 	EXPECT_FALSE(ComputerEndsBlock(Always(0)));
 }
 
+// In the base game, a large creature lies longer after a faint. In Creature Isle, each creature lies 4 seconds.
+TEST(CreatureFight, TheSizeChangesTheTimeOfAFaintOnlyInTheBaseGame)
+{
+	const auto base = FightRulesOf(openblack::edition::Edition::Base).faintLength;
+	EXPECT_EQ(FaintWaitTurns(0.5f, 100, base), 100);
+	EXPECT_EQ(FaintWaitTurns(1.0f, 100, base), 120);
+	EXPECT_EQ(FaintWaitTurns(2.0f, 100, base), 160);
+	const auto isle = FightRulesOf(openblack::edition::Edition::CreatureIsle).faintLength;
+	for (const float size : {0.5f, 1.0f, 2.0f})
+	{
+		EXPECT_EQ(FaintWaitTurns(size, 100, isle), 40);
+	}
+}
+
 // In Creature Isle, the computer attacks a waiting opponent more frequently, and it can strike back at a blow
 TEST(CreatureFight, IsleComputerAttacksMoreFrequently)
 {
