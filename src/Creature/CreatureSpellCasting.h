@@ -68,6 +68,10 @@ enum class FightGestureRule : uint8_t
 /// and the sightings that the creature needs. In Creature Isle, the share of the sightings must be more than
 /// k_ShareToSucceed. The share counts all but one of the sightings needed, at least one, and more than all counts as all.
 [[nodiscard]] bool WaitsForFightMiracle(FightGestureRule rule, float seen, float needed);
+/// Whether a creature in a fight looks at its sightings of the miracle before it pays stamina for the miracle. In the
+/// base game it pays first, so a try that fizzles also costs stamina. In Creature Isle, only a try that does not fizzle
+/// costs stamina, and a creature with too little stamina can also fizzle.
+[[nodiscard]] bool FizzlesBeforeItPays(edition::Edition edition) noexcept;
 /// A miracle is cast this much bigger than what it is cast on
 inline constexpr float k_MagnitudeOverSize = 1.1f;
 /// A creature of size 1 is this tall

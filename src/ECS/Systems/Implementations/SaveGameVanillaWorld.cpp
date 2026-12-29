@@ -83,6 +83,7 @@
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipChants.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/CreatureCastPlayer.h"
 #include "ECS/Dances.h"
 #include "ECS/ListOrder.h"
 #include "ECS/PlayerTowns.h"
@@ -2441,9 +2442,9 @@ void SaveGameSystem::ImportVanillaOtherCasts(const gamesave::VanillaWorld& world
 				break;
 			}
 			caster.kind = from.kind == Kind::Creature ? SpellCaster::Kind::Creature : SpellCaster::Kind::Object;
-			if (const auto* body = registry.TryGet<const Creature>(caster.entity))
+			if (registry.AllOf<Creature>(caster.entity))
 			{
-				caster.player = body->owner;
+				caster.player = ecs::PlayerOfCreatureCast(registry, caster.entity);
 			}
 			fromAbove = from.kind == Kind::Creature && Locator::infoConstants::has_value() &&
 			            magic::IsCreatureCastFromAbove(Locator::infoConstants::value(), file->magicType);

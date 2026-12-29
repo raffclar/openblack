@@ -246,6 +246,7 @@ void CreatureMindSystem::Situate(entt::entity creature, creature_plan_actions::S
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	situation.self = entt::to_integral(creature);
+	situation.staysToCastOnItself = _staysToCastOnItself;
 	if (const auto* mind = registry.TryGet<const CreatureMindState>(creature); mind != nullptr)
 	{
 		situation.stage = mind->developmentPhase;

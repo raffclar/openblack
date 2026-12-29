@@ -667,7 +667,8 @@ void testbed_scenarios::AddCreatureCastingScenarios(std::vector<Scenario>& all)
 	                   "tells it to explore and cast the teleport miracle.",
 	    .expected = "One time in five it plays the action that shows that it feels nice. It walks a little to the east, "
 	                "turns, raises its arms into the casting pose and casts the teleport miracle at itself. A teleport "
-	                "stone with its vortex comes up near the tiger. The tiger tires a little.",
+	                "stone with its vortex comes up near the tiger. The tiger tires a little. In Creature Isle, it does "
+	                "not walk to the east first.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{-20.0f, -30.0f}, {60.0f, 30.0f}}},
 	    .creatures = {Caster({0.0f, 0.0f}, "explorer")},

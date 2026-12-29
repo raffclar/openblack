@@ -102,6 +102,18 @@ FightGestureRule openblack::creature_spell_casting::FightGestureRuleOf(edition::
 	return FightGestureRule::Known;
 }
 
+bool openblack::creature_spell_casting::FizzlesBeforeItPays(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+
 bool openblack::creature_spell_casting::WaitsForFightMiracle(FightGestureRule rule, float seen, float needed)
 {
 	switch (rule)

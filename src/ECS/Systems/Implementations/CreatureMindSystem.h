@@ -78,7 +78,8 @@ public:
 	                            bool heldActSetsFaintMark = false,
 	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt,
 	                            bool strokeMealForced = false, bool castSkipsFighters = false,
-	                            creature_turn_order::HoldAndFaintRule holdAndFaint = {})
+	                            creature_turn_order::HoldAndFaintRule holdAndFaint = {}, bool staysToCastOnItself = false,
+	                            bool fizzlesBeforeItPays = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -97,6 +98,8 @@ public:
 	    , _strokeMealForced(strokeMealForced)
 	    , _castSkipsFighters(castSkipsFighters)
 	    , _holdAndFaint(holdAndFaint)
+	    , _staysToCastOnItself(staysToCastOnItself)
+	    , _fizzlesBeforeItPays(fizzlesBeforeItPays)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -698,6 +701,9 @@ private:
 	bool TryMiracleAt(entt::entity creature, MagicType type, glm::vec3 place);
 	/// The part of a try that is the same for a thing and for a place. Return true if the creature can continue.
 	bool StartTry(entt::entity creature, MagicType type, std::optional<entt::entity> target);
+	/// A creature in a fight pays the stamina for a miracle. Gives false when it has too little stamina, and then it pays
+	/// nothing. A creature that does not fight pays nothing.
+	bool PayInFight(entt::entity creature, MagicType type);
 	[[nodiscard]] bool WaitsForFightMiracle(entt::entity creature, MagicType type) override;
 	/// The creature could not cast the miracle: it is frustrated and wants food above all
 	void FrustrateAfterCast(entt::entity creature, MagicType type);
@@ -857,6 +863,10 @@ private:
 	bool _castSkipsFighters;
 	/// The rules of the edition for the plan that starts again after a hold, and for a faint
 	creature_turn_order::HoldAndFaintRule _holdAndFaint;
+	/// The creature does not get away before it casts on itself (see creature_mind::StaysToCastOnItself)
+	bool _staysToCastOnItself;
+	/// In a fight, only a try that does not fizzle costs stamina (see creature_spell_casting::FizzlesBeforeItPays)
+	bool _fizzlesBeforeItPays;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

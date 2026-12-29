@@ -154,7 +154,7 @@ Style StyleOf(CastStyle style, float height)
 } // namespace
 
 std::vector<Step> creature_mind::CastAt(CastStyle style, uint32_t magicType, uint32_t gesture, uint32_t object, float height,
-                                        const Random& random)
+                                        const Random& random, bool getAway)
 {
 	const auto how = StyleOf(style, height);
 	std::vector<Step> agenda;
@@ -163,13 +163,16 @@ std::vector<Step> creature_mind::CastAt(CastStyle style, uint32_t magicType, uin
 		agenda.push_back({.kind = Step::Kind::Action, .animation = how.emote, .face = how.emoteFace});
 	}
 	agenda.push_back(GoNear(object, how.goNear, how.feeling));
-	agenda.push_back(GetAway(object, how.backOff));
+	if (getAway)
+	{
+		agenda.push_back(GetAway(object, how.backOff));
+	}
 	TurnGestureAndCast(agenda, magicType, gesture, object, how.facing);
 	return agenda;
 }
 
 std::vector<Step> creature_mind::CastAmusingAt(std::span<const AmusingSpell> spells, uint32_t object, float height,
-                                               const Random& random)
+                                               const Random& random, bool getAway)
 {
 	// With no spell to cast, it only shows that it feels playful
 	if (spells.empty())
@@ -179,7 +182,7 @@ std::vector<Step> creature_mind::CastAmusingAt(std::span<const AmusingSpell> spe
 	}
 	// It picks the spell before it decides to show how it feels
 	const auto& spell = spells[random(static_cast<uint32_t>(spells.size()))];
-	return CastAt(CastStyle::Amusing, spell.magicType, spell.gesture, object, height, random);
+	return CastAt(CastStyle::Amusing, spell.magicType, spell.gesture, object, height, random, getAway);
 }
 
 bool creature_mind::SeemsFriendly(std::optional<creature_desires::Desire> mine, std::optional<creature_desires::Desire> theirs)
@@ -189,7 +192,7 @@ bool creature_mind::SeemsFriendly(std::optional<creature_desires::Desire> mine, 
 }
 
 std::vector<Step> creature_mind::CastFireballAt(uint32_t magicType, uint32_t gesture, uint32_t object, bool objectLiving,
-                                                glm::vec2 clearArea, float height, const Random& random)
+                                                glm::vec2 clearArea, float height, const Random& random, bool getAway)
 {
 	std::vector<Step> agenda;
 	agenda.push_back({.kind = Step::Kind::Move,
@@ -199,7 +202,7 @@ std::vector<Step> creature_mind::CastFireballAt(uint32_t magicType, uint32_t ges
 	{
 		agenda.push_back({.kind = Step::Kind::Action, .animation = animations::k_Angry, .face = creature_face::Cue::Amazed});
 	}
-	if (objectLiving)
+	if (objectLiving && getAway)
 	{
 		agenda.push_back(GetAway(object, 2.0f * height));
 	}
@@ -288,11 +291,14 @@ std::vector<Step> creature_mind::CastForestAt(uint32_t magicType, uint32_t objec
 }
 
 std::vector<Step> creature_mind::CastToImpress(std::optional<uint32_t> magicType, uint32_t object, float height,
-                                               const Random& random)
+                                               const Random& random, bool getAway)
 {
 	std::vector<Step> agenda;
 	agenda.push_back(GoNear(object, k_ImpressCastHeights * height, creature_face::Cue::None));
-	agenda.push_back(GetAway(object, 2.0f * height));
+	if (getAway)
+	{
+		agenda.push_back(GetAway(object, 2.0f * height));
+	}
 	// Pointed at first, the thing amazes it. Pointed at last, after the miracle, it smiles.
 	const bool pointedFirst = random(k_ImpressPointLots) == 0;
 	if (pointedFirst)
