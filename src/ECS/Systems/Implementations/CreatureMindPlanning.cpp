@@ -1555,6 +1555,11 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		return;
 	}
 	mind.plannedTurn = mind.turn;
+	// While a script controls the creature, it decides nothing, and it does not copy the player
+	if (!only.has_value() && registry.AllOf<ScriptControlled>(creature))
+	{
+		return;
+	}
 	if (!only.has_value())
 	{
 		CareForTyke(creature, mind);
@@ -1563,7 +1568,7 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		const auto* reaction = registry.TryGet<const LivingReaction>(creature);
 		const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
 		return creature_turn_order::DecisionState {
-		    .planRuns = mind.idle.step < mind.idle.agenda.size(),
+		    .planRuns = !creature_mind::AgendaOver(mind.idle),
 		    .planForced = mind.planForced,
 		    .reacting = reaction != nullptr && reaction->reaction != 0,
 		    .fainted = needs != nullptr && needs->fainted,
@@ -1584,7 +1589,8 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 	// copies the action, it does not choose a new plan when it has one.
 	if (!only.has_value() && mind.learnt->mimicry.has_value())
 	{
-		const bool running = mind.idle.step < mind.idle.agenda.size();
+		// An agenda whose last step has an empty last stage runs until the next turn of thought. Then its action counts.
+		const bool running = !creature_mind::AgendaOver(mind.idle);
 		if (!running)
 		{
 			ProcessMimicry(creature, mind);
