@@ -456,9 +456,10 @@ void testbed_scenarios::AddFriendActionScenarios(std::vector<Scenario>& all)
 	    .facet = Facet::Mind,
 	    .description = "A tiger that knows the food miracle and a lion of no player stand 30 apart. A script tells the lion "
 	                   "to smile at the tiger, then tells the tiger to cast food at the lion.",
-	    .expected = "The tiger turns to the lion and holds its arms out for three seconds, and food falls. In the base "
-	                "game, no more occurs. In Creature Isle, a handful of wheat then appears at the feet of the lion and "
-	                "lies there for a short time. The lion picks it up and eats it. Then the tiger looks at the player.",
+	    .expected = "The tiger turns to the lion and holds its arms out for three seconds, and a pile of food falls at the "
+	                "feet of the lion. In the base game, no more occurs. In Creature Isle, the lion then makes a handful of "
+	                "wheat at its feet, where the pile can hide it. After more than half a second the lion bends, picks the "
+	                "wheat up and eats it. The wheat in its hand is large. Then the tiger looks at the player.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .distance = k_CloseUp},
 	    .creatures = {Asker(), Partner()},
