@@ -13,7 +13,11 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <iterator>
+#include <span>
+#include <vector>
 
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 
 /// The rules of the ghost that a thing leaves when it goes whole into a store or a building site, when an altar takes
@@ -54,6 +58,21 @@ constexpr double k_ScrollHeight = 1.7000000476837158;
 	const double share = static_cast<float>(millisecondsLeft) / static_cast<float>(k_LifeMilliseconds);
 	return {static_cast<float>(std::cos(share) + std::cos(share)),
 	        static_cast<float>(std::sin(share * k_ScrollRate) * k_ScrollHeight)};
+}
+
+/// The matrices that draw a ghost. The ghost copies the model and the place of the thing, but not its animation. Thus a
+/// model with bones, such as a villager, shows with its bones at rest. A model with no bones has the matrix of its place
+/// only.
+[[nodiscard]] inline std::vector<glm::mat4> DrawMatrices(const glm::mat4& model, std::span<const glm::mat4> restBones)
+{
+	if (restBones.empty())
+	{
+		return {model};
+	}
+	std::vector<glm::mat4> matrices;
+	matrices.reserve(restBones.size());
+	std::ranges::transform(restBones, std::back_inserter(matrices), [&model](const glm::mat4& bone) { return model * bone; });
+	return matrices;
 }
 
 } // namespace openblack::ecs::destruction_ghost
