@@ -2017,6 +2017,8 @@ bool SaveGameSystem::ImportVanillaWorld(uint32_t slot, std::span<const uint8_t> 
 	ImportVanillaFarms(*read.world, made, works);
 	// The still things and the loose things of the file replace those of the land
 	ImportVanillaStatics(*read.world, made);
+	// The one-shot globes of the file replace those of the land
+	ImportVanillaGlobes(*read.world, made);
 	// The animals and their flocks replace those of the land
 	ImportVanillaAnimals(*read.world, made, circles);
 	// The markers, the timers, the highlights and the influences of the scripts replace those of the land

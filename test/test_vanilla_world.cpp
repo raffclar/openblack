@@ -669,6 +669,22 @@ TEST(VanillaWorld, ReadsTheValuesOfAMiracleDispenser)
 	EXPECT_EQ(world->Word(world->Game(), "dispenserMiracle"), 5u);
 }
 
+TEST(VanillaWorld, ReadsTheValuesOfAOneShotGlobe)
+{
+	const auto bytes = NewRecord(0x25, [](Writer& w) {
+		w.Zeros(k_MobileObjectSize);
+		w.Word(2);
+		w.Word(7);
+		w.Word(std::bit_cast<uint32_t>(1.5f));
+	});
+	std::string error;
+	const auto world = ReadVanillaRecords(bytes, {}, &error);
+	ASSERT_TRUE(world.has_value()) << error;
+	EXPECT_EQ(world->Word(world->Game(), "globePowerUp"), 2u);
+	EXPECT_EQ(world->Word(world->Game(), "globeSeed"), 7u);
+	EXPECT_EQ(world->Float(world->Game(), "globeMultiplier"), 1.5f);
+}
+
 TEST(VanillaWorld, ReadsNoValuesForACountBelowOne)
 {
 	// A chain with a count of joints of -1

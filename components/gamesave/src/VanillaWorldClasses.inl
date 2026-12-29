@@ -1400,9 +1400,11 @@ void ReadSpellSeed(WorldReader& r)
 void ReadOneOffSpellSeed(WorldReader& r)
 {
 	ReadMobileObject(r);
-	r.Word();
-	r.Word();
-	r.Word();
+	// The power-up level, -1 for the plain miracle, the row of the seed, and the number that multiplies the prayer power
+	// and the time of the cast
+	r.Word("globePowerUp");
+	r.Word("globeSeed");
+	r.Float("globeMultiplier");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.

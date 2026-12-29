@@ -958,6 +958,34 @@ TEST(VanillaWorldImport, ReadsTheMiracleDispensersOfATown)
 	EXPECT_FALSE(second.hasGlobe);
 }
 
+TEST(VanillaWorldImport, ReadsTheOneShotGlobesThatNoDispenserKeeps)
+{
+	auto fake = GameAtTurn(100);
+	const auto globe = [&fake](int32_t x, uint32_t seed, uint32_t powerUp, float multiplier) -> auto& {
+		return fake.Record(VanillaType::OneOffSpellSeed)
+		    .Position(x, 2000)
+		    .Value<uint32_t>("globePowerUp", powerUp)
+		    .Value<uint32_t>("globeSeed", seed)
+		    .Value("globeMultiplier", multiplier);
+	};
+	// 2: a dispenser that keeps 3, 4: a globe on the land, 5: a globe that went, 6: a globe of no seed
+	fake.Record(VanillaType::SpellDispenser).Position(1000, 2000).Ref("dispenserGlobe", 3);
+	globe(1000, 7, 0, 1.0f);
+	globe(3000, 7, 0xFFFFFFFF, 1.5f);
+	globe(4000, 7, 0, 1.0f).Destroyed();
+	globe(5000, 30, 0, 1.0f);
+	const auto imported = world_import::ReadGlobes(fake.Make());
+	ASSERT_EQ(imported.globes.size(), 1U);
+	const auto& loose = imported.globes[0];
+	EXPECT_EQ(loose.number, 4U);
+	EXPECT_EQ(loose.seed, static_cast<SpellSeedType>(7));
+	EXPECT_EQ(loose.powerUp, -1);
+	EXPECT_EQ(loose.multiplier, 1.5f);
+	EXPECT_EQ(loose.position.x, 3000);
+	EXPECT_EQ(loose.position.z, 2000);
+	EXPECT_EQ(imported.skipped.size(), 1U);
+}
+
 TEST(VanillaWorldImport, TheTribesCountBackFromTheirFirstRow)
 {
 	EXPECT_EQ(world_import::TribeRowOf(742), Tribe::CELTIC);

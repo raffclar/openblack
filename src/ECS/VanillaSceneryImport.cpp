@@ -13,12 +13,14 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <iterator>
 #include <ranges>
 #include <unordered_map>
 #include <unordered_set>
 
 #include "ECS/ScriptFlockRules.h"
+#include "Magic/MagicTables.h"
 #include "VanillaWorld.h"
 #include "VanillaWorldImport.h"
 
@@ -444,6 +446,36 @@ ImportedStatics ReadStatics(const VanillaWorld& world)
 		                            .xAngle = world.Float(record, "xAngle").value_or(0.0f),
 		                            .zAngle = world.Float(record, "zAngle").value_or(0.0f),
 		                            .woodMultiplier = world.Float(record, "woodMultiplier").value_or(1.0f)});
+	}
+	return imported;
+}
+
+ImportedGlobes ReadGlobes(const VanillaWorld& world)
+{
+	ImportedGlobes imported;
+	std::unordered_set<uint32_t> kept;
+	for (const auto* dispenser : world.OfType(VanillaType::SpellDispenser))
+	{
+		kept.insert(world.Ref(*dispenser, "dispenserGlobe").value_or(0));
+	}
+	for (const auto* record : world.OfType(VanillaType::OneOffSpellSeed))
+	{
+		if (record->destroyed != 0 || kept.contains(record->number))
+		{
+			continue;
+		}
+		const auto position = PositionOf(world, *record);
+		const auto seed = world.Word(*record, "globeSeed");
+		if (!position.has_value() || !seed.has_value() || *seed >= magic::k_SpellSeedCount)
+		{
+			imported.skipped.push_back(Skip(*record, "the one-shot globe has no place or no row of the table of seeds"));
+			continue;
+		}
+		imported.globes.push_back({.number = record->number,
+		                           .seed = static_cast<SpellSeedType>(*seed),
+		                           .powerUp = std::bit_cast<int32_t>(world.Word(*record, "globePowerUp").value_or(0)),
+		                           .multiplier = world.Float(*record, "globeMultiplier").value_or(1.0f),
+		                           .position = *position});
 	}
 	return imported;
 }
