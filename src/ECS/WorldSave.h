@@ -25,6 +25,7 @@
 #include <entt/meta/context.hpp>
 
 #include "3D/TempleInteriorInterface.h"
+#include "Camera/DrawnPose.h"
 #include "Common/GameRandom.h"
 #include "ECS/Reflection/WorldArchive.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -146,8 +147,13 @@ constexpr float k_NormalClockSpeed = 1.0f;
 LoadEntities(const entt::meta_ctx& reflection, const gamesave::WorldFile& file, LoadKind kind = LoadKind::SavedGame);
 
 /// The camera that a save keeps: the camera of the world. Inside the temple that is the camera that the player left
-/// outside, not the camera of the temple's rooms.
-[[nodiscard]] OutsideCamera CameraToSave(const std::optional<OutsideCamera>& outside, const OutsideCamera& current);
+/// outside, not the camera of the temple's rooms. A point that is not made of numbers changes to the last correct one.
+[[nodiscard]] OutsideCamera CameraToSave(const std::optional<OutsideCamera>& outside, const OutsideCamera& current,
+                                         const camera_drawn::Pose& lastCorrect);
+
+/// When the camera has a point that is not made of numbers, the camera goes over the temple of the player. Without a
+/// temple the camera goes over the creature, and without a creature over the middle of the island. The log tells it.
+void RepairCamera();
 
 /// Forgets what the game does not keep in a save. After a load the creature wants again the actions that the area that
 /// holds it refused. The rooms of the temple go, because the temple makes them when the player goes into it. A footpath

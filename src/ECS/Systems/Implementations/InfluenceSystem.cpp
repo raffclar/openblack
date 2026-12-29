@@ -897,7 +897,9 @@ void InfluenceSystem::Update(std::chrono::duration<float, std::milli> gameTime)
 	{
 		return;
 	}
-	if (const auto hand = HandPosition(); hand.has_value() && CrossBorders(*hand) && Locator::soundTagSystem::has_value())
+	// A hand whose place is not made of numbers is over no border
+	if (const auto hand = HandPosition(); hand.has_value() && std::isfinite(hand->x) && std::isfinite(hand->z) &&
+	                                      CrossBorders(*hand) && Locator::soundTagSystem::has_value())
 	{
 		Locator::soundTagSystem::value().CreatePointSound(static_cast<entt::id_type>(audio::SoundId::G_HandThroughInfluence_01),
 		                                                  *hand, false);

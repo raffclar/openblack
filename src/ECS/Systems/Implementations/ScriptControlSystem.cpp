@@ -26,6 +26,7 @@
 #include "Camera/CameraLimits.h"
 #include "Camera/DanceCameraModel.h"
 #include "Camera/DefaultWorldCameraModel.h"
+#include "Camera/SavedCamera.h"
 #include "Camera/ScriptCameraModel.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Systems/HighDetailSystemInterface.h"
@@ -187,7 +188,14 @@ void ScriptControlSystem::SaveState(reflection::BinaryWriter& out) const
 	// and the turns read only the camera that the view report of each player tells.
 	const auto* model =
 	    Locator::camera::has_value() ? dynamic_cast<const ScriptCameraModel*>(&Locator::camera::value().GetModel()) : nullptr;
-	reflection::SavePresentation(out, model != nullptr ? std::optional(model->GetSaved()) : std::nullopt);
+	std::optional<ScriptCameraModel::Saved> saved;
+	if (model != nullptr)
+	{
+		// The save keeps no point of the camera that is not made of numbers
+		const auto& correct = Locator::camera::value().GetLastCorrectPose();
+		saved = ScriptCameraModel::WithoutBrokenPoints(model->GetSaved(), correct.eye, correct.focus);
+	}
+	reflection::SavePresentation(out, saved);
 	// Only a save made in a view of Creature Isle holds that view, so each other save keeps its form
 	const auto isleViews = model != nullptr ? model->GetSavedIsleViews() : ScriptCameraModel::SavedIsleViews {};
 	if (isleViews.velocityHeading || isleViews.cannon.has_value())
@@ -217,6 +225,13 @@ bool ScriptControlSystem::LoadState(reflection::BinaryReader& in)
 	{
 		return false;
 	}
+	// The points that a script kept from a broken camera change to the points of the camera
+	if (Locator::camera::has_value() &&
+	    !camera_saved::IsUsable(OutsideCamera {.origin = _cameraDetails.origin, .focus = _cameraDetails.focus}))
+	{
+		const auto& camera = Locator::camera::value();
+		_cameraDetails = {.origin = camera.GetOrigin(), .focus = camera.GetFocus()};
+	}
 	// A script that held the camera holds it again, from where the camera is, as its camera was
 	if (saved.has_value() && Locator::camera::has_value() && Locator::terrainSystem::has_value())
 	{
@@ -224,7 +239,8 @@ bool ScriptControlSystem::LoadState(reflection::BinaryReader& in)
 		auto model = std::make_unique<ScriptCameraModel>(camera.GetOrigin(), camera.GetFocus(), [](float x, float z) {
 			return Locator::terrainSystem::value().GetHeightAt(glm::vec2(x, z));
 		});
-		model->Restore(*saved, chlapi::ScriptCameraLookups());
+		model->Restore(ScriptCameraModel::WithoutBrokenPoints(*saved, camera.GetOrigin(), camera.GetFocus()),
+		               chlapi::ScriptCameraLookups());
 		model->RestoreIsleViews(isleViews);
 		camera.SetModel(std::move(model));
 	}

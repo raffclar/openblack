@@ -339,6 +339,23 @@ ScriptCameraModel::Saved ScriptCameraModel::GetSaved() const
 	return saved;
 }
 
+ScriptCameraModel::Saved ScriptCameraModel::WithoutBrokenPoints(Saved saved, const glm::vec3& eye, const glm::vec3& focus)
+{
+	const auto stopBroken = [](Zoomers& zoomers, const glm::vec3& point) {
+		for (glm::length_t axis = 0; axis < glm::vec3::length(); ++axis)
+		{
+			auto& zoomer = zoomers.at(static_cast<size_t>(axis));
+			if (!zoomer.IsUsable())
+			{
+				zoomer.SetPosition(point[axis]);
+			}
+		}
+	};
+	stopBroken(saved.origin, eye);
+	stopBroken(saved.focus, focus);
+	return saved;
+}
+
 void ScriptCameraModel::Restore(const Saved& saved, const Lookups& lookups)
 {
 	_origin = saved.origin;

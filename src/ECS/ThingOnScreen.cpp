@@ -16,6 +16,7 @@
 #include "3D/AllMeshes.h"
 #include "3D/L3DMesh.h"
 #include "Camera/CameraLens.h"
+#include "Camera/LookAt.h"
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/OneOffSpellSeed.h"
@@ -41,7 +42,7 @@ screen_pick::View ecs::thing_on_screen::ViewOf(const ViewInputs& inputs)
 	// The same perspective and view as the camera makes them
 	const auto projection =
 	    glm::infinitePerspective(camera_lens::VerticalFieldOfView(inputs.lens, inputs.aspect), inputs.aspect, inputs.nearClip);
-	const auto view = glm::lookAt(inputs.eye, inputs.focus, glm::vec3(0.0f, 1.0f, 0.0f));
+	const auto view = camera_look::LookAt(inputs.eye, inputs.focus);
 	return screen_pick::FourByThreeMiddle({
 	    .worldToClip = projection * view,
 	    .resolution = inputs.resolution,

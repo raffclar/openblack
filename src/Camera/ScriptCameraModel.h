@@ -522,6 +522,8 @@ public:
 		std::function<std::shared_ptr<const edt::EDTTrack>(int32_t number)> track;
 	};
 	[[nodiscard]] Saved GetSaved() const;
+	/// The saved camera without glides that are not made of numbers: each of these stops at the eye or at the focus
+	[[nodiscard]] static Saved WithoutBrokenPoints(Saved saved, const glm::vec3& eye, const glm::vec3& focus);
 	/// Puts the camera back as a save kept it. A track that the file no longer has stops.
 	void Restore(const Saved& saved, const Lookups& lookups);
 

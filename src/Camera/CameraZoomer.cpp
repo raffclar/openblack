@@ -9,6 +9,8 @@
 
 #include "CameraZoomer.h"
 
+#include <cmath>
+
 #include "Common/Zoomer.h"
 
 using namespace openblack::camera;
@@ -19,6 +21,13 @@ constexpr float k_Instant = 0.001f;
 constexpr float k_Third = 0.33333334f;
 constexpr float k_Sixth = 0.16666667f;
 } // namespace
+
+bool Zoomer::IsUsable() const
+{
+	bool usable = true;
+	VisitSaved(*this, [&usable](auto... values) { usable = (std::isfinite(values) && ...); });
+	return usable;
+}
 
 void Zoomer::SetPosition(float value)
 {

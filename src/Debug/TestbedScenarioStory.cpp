@@ -285,6 +285,28 @@ void AddBreederOffers(std::vector<Scenario>& all)
 	                 move("MOVE_CAMERA_POSITION", {5.0f, -20.0f}, 45.0f, 3.0f, 1.2f),
 	                 {.kind = Kind::CallNative, .delaySeconds = 0.0f, .script = "END_CAMERA_CONTROL"}},
 	});
+
+	// The camera of a script stops exactly above the point that it looks at, where the usual view has no direction up
+	all.push_back({
+	    .id = "script.camera_straight_down",
+	    .name = "A script's camera looks straight down",
+	    .facet = Facet::Story,
+	    .description = "Three villagers stand in a row. After one second, a script takes the camera. The camera glides in "
+	                   "two seconds to a point exactly 20 above the villager in the middle. Two seconds later, the script "
+	                   "gives the camera back.",
+	    .expected = "The camera stops above the villager and looks straight down at it. The picture stays steady, and the "
+	                "land and the villagers show all the time. When the script gives the camera back, the arrow keys move "
+	                "the camera as usual.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {15.0f, 15.0f, -30.0f}, .look = {0.0f, 1.0f, 0.0f}},
+	    .objects = {{.type = VillagerInfo::CelticHousewifeFemale, .offset = {-4.0f, 0.0f}},
+	                {.type = VillagerInfo::CelticFarmerMale, .offset = {0.0f, 0.0f}},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {4.0f, 0.0f}}},
+	    .commands = {{.kind = Kind::CallNative, .delaySeconds = 1.0f, .script = "START_CAMERA_CONTROL"},
+	                 move("MOVE_CAMERA_POSITION", {0.0f, 0.0f}, 20.0f, 2.0f, 0.0f),
+	                 move("MOVE_CAMERA_FOCUS", {0.0f, 0.0f}, 0.0f, 1.0f, 0.0f),
+	                 {.kind = Kind::CallNative, .delaySeconds = 4.0f, .script = "END_CAMERA_CONTROL"}},
+	});
 }
 
 /// The computer gods' creatures of the second, third and fifth lands: the game's own scripts load each from its mind
