@@ -209,13 +209,13 @@ LandShadow LandShadowLookup::Of(entt::entity entity) const
 		}
 		return abode->type == AbodeNumber::FootballPitch || IsBuilt(entity) ? LandShadow::Shape : LandShadow::None;
 	}
-	if (AnyOf<WorshipAltar>(entity))
+	// A miracle dispenser is a building, so its site casts nothing before the end of the work
+	if (AnyOf<WorshipAltar, SpellDispenser>(entity))
 	{
 		return IsBuilt(entity) ? LandShadow::Shape : LandShadow::None;
 	}
 	// A worship site's icon casts as soon as the game makes it
-	if (AnyOf<WorshipSite, WorshipIcon, SpellDispenser, Feature, MobileStatic, TeleportStone, MobileObject, Ball, RewardOnLand>(
-	        entity))
+	if (AnyOf<WorshipSite, WorshipIcon, Feature, MobileStatic, TeleportStone, MobileObject, Ball, RewardOnLand>(entity))
 	{
 		return LandShadow::Shape;
 	}

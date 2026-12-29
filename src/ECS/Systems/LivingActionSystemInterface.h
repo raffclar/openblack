@@ -86,9 +86,8 @@ public:
 	/// Whether the villager's clip has played through so many times since its state changed
 	[[nodiscard]] virtual bool VillagerIsReadyForNewAnimation(const components::LivingAction& action, uint32_t times) const = 0;
 
-	/// Whether a script can direct the villager: it is alive, on the land and not drowning
-	[[nodiscard]] virtual bool VillagerCanBeDirected(entt::entity villager) const = 0;
-	/// A script puts the villager straight into a state
+	/// A script puts the villager straight into a state. A dead body on the land takes the state too. A villager that is
+	/// held, in flight or in its fall to death does not take it.
 	virtual void VillagerSetScriptState(entt::entity villager, VillagerStates state) const = 0;
 	/// A script sends the villager to a point, where it waits for the script. The walk keeps the height of the point. A
 	/// villager that flies in the script's hands walks when it lands.

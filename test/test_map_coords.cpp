@@ -119,3 +119,18 @@ TEST(MapCoords, APointOffTheMapComesToTheCellAtTheEdge)
 	const map_coords::MapCoords inside {.x = (300 << 16) | 7, .z = 9, .altitude = 0.0f};
 	EXPECT_EQ(map_coords::HeldOnMap(inside), inside);
 }
+
+// The start of a network game or of a skirmish sends only the cell of a creature home. The creature then comes in the
+// middle of the cell, on the ground.
+TEST(MapCoords, TheMiddleOfTheCellOfAPlace)
+{
+	const auto middle =
+	    map_coords::MiddleOfCell({.x = map_coords::ToFixed(2008.7f), .z = map_coords::ToFixed(2358.2f), .altitude = 3.0f});
+	EXPECT_EQ(map_coords::ToMetres(middle.x), 2005.0f);
+	EXPECT_EQ(map_coords::ToMetres(middle.z), 2355.0f);
+	EXPECT_EQ(middle.altitude, 0.0f);
+	// A place in the middle of its cell stays there
+	const auto again = map_coords::MiddleOfCell(middle);
+	EXPECT_EQ(again.x, middle.x);
+	EXPECT_EQ(again.z, middle.z);
+}

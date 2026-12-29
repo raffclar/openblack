@@ -151,19 +151,19 @@ struct EditionRules
 	return rules.restartsClipEachPlay && !looping && turnsSinceStateChange > 0;
 }
 
-/// Whether a script can put a villager into a state: it is alive and on the land, not held, flying or carried off. A
-/// drowning villager can be: a script that makes a villager over the sea takes it into its hands at once, so it stays
-/// where it was made instead of drowning.
-[[nodiscard]] constexpr bool CanTakeScriptState(bool onLand, bool dead)
+/// Whether a villager takes the state that a script gives. It must be on the land, not held, not in flight and not
+/// carried off. A villager that falls in its death does not take it, but a dead body on the land takes it. A drowning
+/// villager takes it too: a script that makes a villager over the sea controls it at once, so it does not drown.
+[[nodiscard]] constexpr bool CanTakeScriptState(bool onLand, bool dying)
 {
-	return onLand && !dead;
+	return onLand && !dying;
 }
 
-/// Whether the natives that set a villager's state or send it walking take it: as for any script state, and not while
-/// it is drowning, which they leave alone
-[[nodiscard]] constexpr bool CanBeDirected(bool onLand, bool dead, bool drowning)
+/// Whether a villager takes the walk order of a script: it is on the land and does not drown. The state that the villager
+/// is in can then refuse the walk, as a dead body does.
+[[nodiscard]] constexpr bool CanTakeWalkOrder(bool onLand, bool drowning)
 {
-	return CanTakeScriptState(onLand, dead) && !drowning;
+	return onLand && !drowning;
 }
 
 /// Whether a walk order that a script gives to a villager in the air waits until the villager lands. Only a live

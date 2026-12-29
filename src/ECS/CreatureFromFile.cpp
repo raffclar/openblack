@@ -221,7 +221,8 @@ Result BringMind(PlayerNames owner, std::shared_ptr<const creaturemind::MindFile
 		                   source, static_cast<int>(result.refusal));
 		return result;
 	}
-	result.creature = MakeFromMind(owner, *species, *home, std::move(mind), 0, source);
+	// The start sends only the cell of the home, so the creature comes in the middle of that cell
+	result.creature = MakeFromMind(owner, *species, map_coords::MiddleOfCell(*home), std::move(mind), 0, source);
 	return result;
 }
 
@@ -264,7 +265,8 @@ Result BringClanOrder(PlayerNames owner, const clan_creature_order::Order& order
 		                   static_cast<int>(owner), order.row, static_cast<int>(result.refusal));
 		return result;
 	}
-	result.creature = MakeFromMind(owner, *species, *home, nullptr, 0,
+	// The start sends only the cell of the home, so the creature comes in the middle of that cell
+	result.creature = MakeFromMind(owner, *species, map_coords::MiddleOfCell(*home), nullptr, 0,
 	                               fmt::format("the order to make a new clan creature of row {}", order.row), true);
 	registry.Get<components::Creature>(*result.creature).name = order.name;
 	return result;
@@ -291,7 +293,7 @@ Result BringTyke(PlayerNames owner, entt::entity master, std::shared_ptr<const c
 	if (home.has_value() && templePlace != nullptr)
 	{
 		// The creature home counts as the middle of its cell
-		const auto cell = map_coords::CellCentre(map_coords::CellOf(home->x), map_coords::CellOf(home->z));
+		const auto cell = map_coords::MiddleOfCell(*home);
 		coords = creature_carry_over::TykeArrivalCoords({map_coords::ToMetres(cell.x), map_coords::ToMetres(cell.z)},
 		                                                {templePlace->position.x, templePlace->position.z});
 	}

@@ -326,6 +326,8 @@ struct RenderContext
 		glm::mat4 castModel;
 		/// Its place among the instances, where it has one
 		uint32_t instance {std::numeric_limits<uint32_t>::max()};
+		/// For a thing in a hand, whether the hand of the player of this computer holds it
+		bool inOwnHand {false};
 		/// For a thing in a hand, the light that the sea mirrors it in on this frame (see
 		/// graphics::hand_reflection::StepHeldLight)
 		std::optional<graphics::hand_reflection::HeldLook> heldLight;

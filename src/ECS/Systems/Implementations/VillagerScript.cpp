@@ -98,10 +98,11 @@ VillagerStates FinalStateOf(const LivingAction& action)
 
 namespace
 {
-/// How a villager stands for a script: on the land or not, dead or not, drowning or not
+/// How a villager stands for a script: on the land or not, in its fall to death or not, dead or not, drowning or not
 struct ScriptStanding
 {
 	bool onLand;
+	bool dying;
 	bool dead;
 	bool drowning;
 };
@@ -118,22 +119,17 @@ std::optional<ScriptStanding> StandingOf(entt::entity villager)
 	// A villager is on the land unless held, flying or carried off; one just made is on it before it is filed in the
 	// map's cells
 	return ScriptStanding {.onLand = !registry.AnyOf<InHand, InPhysics, CarriedByTornado>(villager),
+	                       .dying = FinalStateOf(*action) == VillagerStates::Dying,
 	                       .dead = FinalStateOf(*action) == VillagerStates::Dead,
 	                       .drowning = StateOf(*action, LivingAction::Index::Top) == VillagerStates::Drowning};
 }
 } // namespace
 
-bool villager_script::CanBeDirected(entt::entity villager)
-{
-	const auto standing = StandingOf(villager);
-	return standing.has_value() && rules::CanBeDirected(standing->onLand, standing->dead, standing->drowning);
-}
-
 void villager_script::SetScriptState(entt::entity villager, VillagerStates state)
 {
-	// A drowning villager is taken too: only the natives refuse one
+	// A drowning villager takes the state too: only the natives refuse one
 	const auto standing = StandingOf(villager);
-	if (!standing.has_value() || !rules::CanTakeScriptState(standing->onLand, standing->dead))
+	if (!standing.has_value() || !rules::CanTakeScriptState(standing->onLand, standing->dying))
 	{
 		return;
 	}
@@ -162,9 +158,13 @@ void villager_script::SetScriptState(entt::entity villager, VillagerStates state
 void villager_script::MoveTo(entt::entity villager, const map_coords::MapCoords& goal)
 {
 	auto& registry = Entities();
+	const auto standing = StandingOf(villager);
+	if (!standing.has_value())
+	{
+		return;
+	}
 	// A villager that a creature lost from its hand comes back on the map, and walks when it lands (deviation row 328)
-	if (const auto standing = StandingOf(villager);
-	    standing.has_value() && rules::PutsBackForWalk(registry.AllOf<LostFromCreatureHand>(villager), standing->dead) &&
+	if (rules::PutsBackForWalk(registry.AllOf<LostFromCreatureHand>(villager), standing->dead) &&
 	    Locator::creatureObjectActionSystem::has_value())
 	{
 		if (registry.AllOf<ScriptControlled>(villager))
@@ -174,12 +174,10 @@ void villager_script::MoveTo(entt::entity villager, const map_coords::MapCoords&
 		Locator::creatureObjectActionSystem::value().PutBackLost(villager);
 		return;
 	}
-	if (!CanBeDirected(villager))
+	if (!rules::CanTakeWalkOrder(standing->onLand, standing->drowning))
 	{
 		// A villager that flies in the script's hands keeps the order and walks when it lands
-		const auto standing = StandingOf(villager);
-		if (standing.has_value() &&
-		    rules::KeepsMoveUntilLanding(registry.AllOf<ScriptControlled>(villager), registry.AllOf<InPhysics>(villager),
+		if (rules::KeepsMoveUntilLanding(registry.AllOf<ScriptControlled>(villager), registry.AllOf<InPhysics>(villager),
 		                                 registry.AnyOf<InHand, CarriedByTornado>(villager), standing->dead))
 		{
 			registry.AssignOrReplace<ScriptMoveOnLanding>(villager, ScriptMoveOnLanding {.goal = goal});

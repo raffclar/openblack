@@ -24,6 +24,7 @@
 #include "ECS/Components/NoLandShadow.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
+#include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
@@ -63,6 +64,23 @@ TEST(LandShadowCasters, BuildingsCastOnceBuilt)
 	EXPECT_EQ(LandShadowOf(registry, house), LandShadow::None);
 	registry.Get<components::BuildProgress>(house).built = 1.0f;
 	EXPECT_EQ(LandShadowOf(registry, house), LandShadow::Shape);
+}
+
+// The site of a miracle dispenser that a town plans has nothing built, so it casts no shadow. A finished dispenser has no
+// progress, and it casts also when it has damage.
+TEST(LandShadowCasters, AMiracleDispenserCastsOnceBuilt)
+{
+	Registry registry;
+	const auto dispenser = registry.Create();
+	registry.Assign<components::SpellDispenser>(dispenser);
+	EXPECT_EQ(LandShadowOf(registry, dispenser), LandShadow::Shape);
+	registry.Assign<components::BuildProgress>(dispenser, 0.0f);
+	EXPECT_EQ(LandShadowOf(registry, dispenser), LandShadow::None);
+	EXPECT_TRUE(openblack::ecs::LandShadowChangesInPlace(registry, dispenser));
+	registry.Get<components::BuildProgress>(dispenser).built = 0.9f;
+	EXPECT_EQ(LandShadowOf(registry, dispenser), LandShadow::None);
+	registry.Remove<components::BuildProgress>(dispenser);
+	EXPECT_EQ(LandShadowOf(registry, dispenser), LandShadow::Shape);
 }
 
 TEST(LandShadowCasters, ALookupGivesTheShadowOfEachThingAsTheirComponentsChange)
