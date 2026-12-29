@@ -1543,10 +1543,11 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 			mind.planner.round = creature_planner::RoundOf(*mind.desires);
 		}
 	}
-	// A partner of a joint action whose mind stands still chooses nothing
+	// A partner of a joint action whose mind stands still chooses nothing. A creature that a script controls decides
+	// nothing, and it does not copy the player.
 	if (tables == nullptr || transform == nullptr || !mind.desires.has_value() || !mind.learnt.has_value() || mind.paused ||
 	    creature_mind::IsUnconscious(mind.idle) || !FightLetsChoose(registry, creature, mind) ||
-	    registry.AllOf<CreatureDemobilised>(creature))
+	    registry.AllOf<CreatureDemobilised>(creature) || (!only.has_value() && registry.AllOf<ScriptControlled>(creature)))
 	{
 		return;
 	}
@@ -1555,11 +1556,6 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		return;
 	}
 	mind.plannedTurn = mind.turn;
-	// While a script controls the creature, it decides nothing, and it does not copy the player
-	if (!only.has_value() && registry.AllOf<ScriptControlled>(creature))
-	{
-		return;
-	}
 	if (!only.has_value())
 	{
 		CareForTyke(creature, mind);
