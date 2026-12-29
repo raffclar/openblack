@@ -1139,6 +1139,61 @@ TEST(CreatureCastAgenda, FarFromItsHomeTheCreatureCastsTheTeleportAtItself)
 	EXPECT_EQ(agenda->back().cast.object, std::optional<uint32_t>(7u));
 }
 
+namespace
+{
+/// Whether a creature with the number 7 gets away from the target as it does a cast action
+bool GetsAway(std::string_view action, uint32_t target, edition::Edition edition)
+{
+	namespace plan_actions = openblack::creature_plan_actions;
+	const auto* executor = plan_actions::For(action);
+	if (executor == nullptr)
+	{
+		ADD_FAILURE() << "no action " << action;
+		return false;
+	}
+	const plan_actions::OneShot globe {.magicType = 28};
+	plan_actions::Situation situation {.instrument = 9,
+	                                   .heldOneShot = globe,
+	                                   .usedOneShot = globe,
+	                                   .self = 7,
+	                                   .staysToCastOnItself = StaysToCastOnItself(edition)};
+	// It casts the teleport only far from its home
+	situation.homeCellDistance = 200.0f;
+	const plan_actions::CastInfo cast {
+	    .magicType = 12, .height = 15.0f, .targetLiving = true, .clearArea = glm::vec2(1.0f), .amusingSpells = {{26, 0}}};
+	const auto agenda = plan_actions::Agenda(*executor, target, {}, situation, Always(1), cast);
+	if (!agenda.has_value())
+	{
+		ADD_FAILURE() << "no agenda for " << action;
+		return false;
+	}
+	EXPECT_TRUE(std::ranges::any_of(*agenda, [](const Step& step) { return step.kind == Step::Kind::Cast; })) << action;
+	return std::ranges::any_of(*agenda, [](const Step& step) {
+		return step.kind == Step::Kind::Move && step.movement.kind == Movement::Kind::GetAwayFromObject;
+	});
+}
+} // namespace
+
+// A creature of the base game walks away before it casts on itself. In Creature Isle it stays where it is.
+TEST(CreatureCastAgenda, OnlyInCreatureIsleTheCreatureStaysToCastOnItself)
+{
+	using edition::Edition;
+	for (const std::string_view action :
+	     {"CastLightningBolt", "CastHealSpell", "ExploreAndCastTeleport", "CastMakeCreatureBig", "CastFireball",
+	      "CastExplosion", "CastImpressiveSpell", "CastAmusingSpellOnCreature", "CastOneOffSpellInHandAggressive",
+	      "CastOneOffSpellInHandPlayful", "PickUpAndCastOneOffSpellAggressi", "PickUpAndCastOneOffSpellCompassi",
+	      "PickUpAndCastOneOffSpellPlayful"})
+	{
+		EXPECT_TRUE(GetsAway(action, 7, Edition::Base)) << action;
+		EXPECT_TRUE(GetsAway(action, 8, Edition::Base)) << action;
+		EXPECT_FALSE(GetsAway(action, 7, Edition::CreatureIsle)) << action;
+		EXPECT_TRUE(GetsAway(action, 8, Edition::CreatureIsle)) << action;
+	}
+	// A kind cast of the globe in the hand never gets away
+	EXPECT_FALSE(GetsAway("CastOneOffSpellInHandCompassiona", 8, Edition::Base));
+	EXPECT_FALSE(GetsAway("CastOneOffSpellInHandCompassiona", 8, Edition::CreatureIsle));
+}
+
 TEST(CreatureCastMoves, AGoNearStopsWhenTheCreatureGoesOnToADifferentStepOrAgenda)
 {
 	// The step that started the move

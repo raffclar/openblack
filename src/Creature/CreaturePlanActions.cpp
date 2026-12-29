@@ -1249,6 +1249,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	{
 		return std::nullopt;
 	}
+	// In Creature Isle, a creature that casts on itself stays where it is. In the base game, it walks away first.
+	const bool getAway = !situation.staysToCastOnItself || object != situation.self;
 	switch (executor.build)
 	{
 	case Build::Eat:
@@ -1612,20 +1614,20 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::GoToTeleport(*object, objectPoint);
 	case Build::CastLightning:
 		return creature_mind::CastAt(creature_mind::CastStyle::Lightning, cast->magicType, cast->gesture, *object, cast->height,
-		                             random);
+		                             random, getAway);
 	case Build::CastHelpful:
 	case Build::CastTeleportFromAfar:
 		return creature_mind::CastAt(creature_mind::CastStyle::Helpful, cast->magicType, cast->gesture, *object, cast->height,
-		                             random);
+		                             random, getAway);
 	case Build::CastPlayful:
 		return creature_mind::CastAt(creature_mind::CastStyle::Playful, cast->magicType, cast->gesture, *object, cast->height,
-		                             random);
+		                             random, getAway);
 	case Build::CastAggressive:
 		return creature_mind::CastAt(creature_mind::CastStyle::Aggressive, cast->magicType, cast->gesture, *object,
-		                             cast->height, random);
+		                             cast->height, random, getAway);
 	case Build::CastExplosion:
 		return creature_mind::CastAt(creature_mind::CastStyle::Explosion, cast->magicType, cast->gesture, *object, cast->height,
-		                             random);
+		                             random, getAway);
 	case Build::CastFireball:
 		// With no clear area near it, the creature can't cast a fireball
 		if (!cast->clearArea.has_value())
@@ -1633,7 +1635,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 			return std::nullopt;
 		}
 		return creature_mind::CastFireballAt(cast->magicType, cast->gesture, *object, cast->targetLiving, *cast->clearArea,
-		                                     cast->height, random);
+		                                     cast->height, random, getAway);
 	case Build::CastWater:
 		return creature_mind::PutOutFireWithWater(*object, cast->height);
 	case Build::CastFood:
@@ -1658,9 +1660,9 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::CastWaterOnItself(cast->magicType, situation.self, *cast->clearArea, cast->height);
 	case Build::CastToImpress:
 		return creature_mind::CastToImpress(cast->magicType != 0 ? std::optional(cast->magicType) : std::nullopt, *object,
-		                                    cast->height, random);
+		                                    cast->height, random, getAway);
 	case Build::CastAmusing:
-		return creature_mind::CastAmusingAt(cast->amusingSpells, *object, cast->height, random);
+		return creature_mind::CastAmusingAt(cast->amusingSpells, *object, cast->height, random, getAway);
 	case Build::WaterTreeForTown:
 		// Without a tree to use, the creature cannot water a tree for the town
 		if (!situation.instrument.has_value())
@@ -1710,7 +1712,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::CastOneShotAt({.magicType = situation.heldOneShot->magicType,
 		                                     .target = *object,
 		                                     .height = situation.height,
-		                                     .getAway = executor.oneShot != OneShotKind::Compassionate,
+		                                     .getAway = getAway && executor.oneShot != OneShotKind::Compassionate,
 		                                     // The game pulls the face of compassion for each kind of globe in the hand
 		                                     .face = creature_face::Cue::Compassion});
 	case Build::PickUpAndCastOneShot:
@@ -1724,7 +1726,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		                                     .height = situation.height,
 		                                     .pickUp = situation.handFull ? std::nullopt : situation.instrument,
 		                                     .used = situation.instrument,
-		                                     .getAway = true,
+		                                     .getAway = getAway,
 		                                     .face = executor.oneShot == OneShotKind::Aggressive ? creature_face::Cue::Anger
 		                                             : executor.oneShot == OneShotKind::Compassionate
 		                                                 ? creature_face::Cue::Compassion

@@ -603,6 +603,8 @@ struct Situation
 	std::optional<OneShot> usedOneShot;
 	/// The creature itself, by its entity's number, and where it stands
 	uint32_t self {0};
+	/// The rule of the edition: the creature does not get away before it casts on itself
+	bool staysToCastOnItself {false};
 	/// The stage of growing up of the creature
 	uint32_t stage {k_LeaveHomeStage};
 	glm::vec2 position {0.0f};

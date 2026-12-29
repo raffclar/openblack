@@ -76,7 +76,7 @@ public:
 	                            bool heldFoodFailsEatFromPile = false, bool scriptedWalkIgnoresFailedStart = false,
 	                            bool heldActSetsFaintMark = false,
 	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt,
-	                            bool strokeMealForced = false, bool castSkipsFighters = false)
+	                            bool strokeMealForced = false, bool castSkipsFighters = false, bool staysToCastOnItself = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -94,6 +94,7 @@ public:
 	    , _fightSizeLimits(fightSizeLimits)
 	    , _strokeMealForced(strokeMealForced)
 	    , _castSkipsFighters(castSkipsFighters)
+	    , _staysToCastOnItself(staysToCastOnItself)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -850,6 +851,8 @@ private:
 	bool _strokeMealForced;
 	/// A creature does not cast a creature miracle at a creature in a fight (see creature_plan_actions::CastSkipsFighters)
 	bool _castSkipsFighters;
+	/// The creature does not get away before it casts on itself (see creature_mind::StaysToCastOnItself)
+	bool _staysToCastOnItself;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
