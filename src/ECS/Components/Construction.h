@@ -45,6 +45,17 @@ struct PlannedAbode
 	bool wasBuilt {false};
 };
 
+/// In Creature Isle, the plan that a miracle dispenser leaves keeps the miracle of the dispenser. The new dispenser gets
+/// the miracle back. A plan of the base game has no such component.
+struct PlannedDispenser
+{
+	MagicType magicType {MagicType::None};
+	/// The turns between a globe that goes and the next globe
+	uint32_t period {0};
+	/// The dispenser was on
+	bool active {false};
+};
+
 /// One town's site at a building going up or being mended: how much the town wants it built, which a script may force,
 /// and its builders, their places round it and the wood brought for it
 struct BuildingSite

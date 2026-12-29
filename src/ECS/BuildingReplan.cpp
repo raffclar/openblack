@@ -69,6 +69,11 @@ std::optional<building_replan::Replan> building_replan::Of(const Registry& regis
 		replan.townId = town->id;
 		replan.info = dispenser->building;
 		notPlannedAgain = dispenser->notPlannedAgain;
+		replan.dispenser = components::PlannedDispenser {
+		    .magicType = dispenser->magicType,
+		    .period = dispenser->timer.period,
+		    .active = dispenser->timer.active,
+		};
 	}
 	else
 	{

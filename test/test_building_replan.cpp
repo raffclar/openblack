@@ -85,6 +85,40 @@ TEST(BuildingReplan, ADispenserOfATownIsPlannedAgainAsItStood)
 	EXPECT_TRUE(replan->wasBuilt);
 }
 
+TEST(BuildingReplan, ThePlanOfADispenserHasItsMiracleItsPeriodAndItsSwitch)
+{
+	Registry registry;
+	const auto town = MakeTown(registry, k_TownId);
+	const auto dispenser = MakeDispenser(registry, town);
+	auto& component = registry.Get<SpellDispenser>(dispenser);
+	component.magicType = MagicType::Heal;
+	component.timer = {.tick = 12, .period = 300, .active = true};
+	const auto replan = building_replan::Of(registry, dispenser);
+	ASSERT_TRUE(replan.has_value());
+	ASSERT_TRUE(replan->dispenser.has_value());
+	EXPECT_EQ(replan->dispenser->magicType, MagicType::Heal);
+	EXPECT_EQ(replan->dispenser->period, 300u);
+	EXPECT_TRUE(replan->dispenser->active);
+	// A building that is not a dispenser has no miracle to keep
+	const auto centre = building_replan::Of(registry, MakeCentre(registry));
+	ASSERT_TRUE(centre.has_value());
+	EXPECT_FALSE(centre->dispenser.has_value());
+}
+
+TEST(BuildingReplan, OnlyInCreatureIsleThePlanKeepsTheMiracle)
+{
+	EXPECT_FALSE(building_replan::PlanKeepsMiracle(edition::Edition::Base));
+	EXPECT_TRUE(building_replan::PlanKeepsMiracle(edition::Edition::CreatureIsle));
+}
+
+TEST(BuildingReplan, ADispenserThatGetsItsMiracleBackIsNotPutUpForMending)
+{
+	EXPECT_TRUE(building_replan::PutUpForMending(true, false));
+	EXPECT_FALSE(building_replan::PutUpForMending(false, false));
+	EXPECT_FALSE(building_replan::PutUpForMending(true, true));
+	EXPECT_FALSE(building_replan::PutUpForMending(false, true));
+}
+
 TEST(BuildingReplan, ThePlanOfATurnedDispenserKeepsItsTurn)
 {
 	constexpr float k_Turn = 1.25f;

@@ -16,6 +16,8 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
+#include "ECS/Components/Construction.h"
 #include "Enums.h"
 
 namespace openblack::ecs
@@ -42,7 +44,23 @@ struct Replan
 	float scale {1.0f};
 	/// The building was finished before it went
 	bool wasBuilt {false};
+	/// The miracle of a miracle dispenser. No value for another building.
+	std::optional<components::PlannedDispenser> dispenser;
 };
+
+/// In Creature Isle, the plan of a miracle dispenser keeps its miracle, and the new dispenser holds that miracle. In the
+/// base game, the new dispenser holds no miracle and is off.
+[[nodiscard]] constexpr bool PlanKeepsMiracle(edition::Edition edition)
+{
+	return edition == edition::Edition::CreatureIsle;
+}
+
+/// Whether a building that goes up from a plan counts as put up for mending until it is whole. This is so when the
+/// building of the plan was finished before it went. It is not so for a dispenser that gets its miracle back.
+[[nodiscard]] constexpr bool PutUpForMending(bool wasBuilt, bool getsMiracleBack)
+{
+	return wasBuilt && !getsMiracleBack;
+}
 
 /// The plan that the town of a building makes when the building goes. There is no plan for a thing that is not a
 /// building of a valid town, for a building with no row, and for a building that its town must not plan again.
