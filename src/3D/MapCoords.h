@@ -148,6 +148,11 @@ struct MapCoords
 	        .z = static_cast<int32_t>((static_cast<uint32_t>(cellZ) << 16u) | k_HalfCell),
 	        .altitude = 0.0f};
 }
+/// The middle of the cell of a position, on the ground
+[[nodiscard]] constexpr MapCoords MiddleOfCell(const MapCoords& coords)
+{
+	return CellCentre(CellOf(coords.x), CellOf(coords.z));
+}
 /// The high word read signed, as a cell step holds it
 [[nodiscard]] constexpr int16_t SignedCellOf(int32_t fixed)
 {
