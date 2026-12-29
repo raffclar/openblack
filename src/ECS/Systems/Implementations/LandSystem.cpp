@@ -2105,7 +2105,8 @@ void LandSystem::GameLogicLoop(simulation::TurnViewInterface& view)
 	auto* budget = _mindBudget.HasBudget() ? &_mindBudget : nullptr;
 	// A turn that stopped continues first, before the temple, the pause and the next commands. Nothing of the world comes
 	// between its parts, so the turn gives the same world as a turn that did not stop.
-	if (_splitTurn.has_value())
+	bool turnEnded = _splitTurn.has_value();
+	if (turnEnded)
 	{
 		// A computer that is behind the server ends the turn in this frame
 		const bool behind = Locator::playerCommandSystem::value().IsBehind(clock.GetTurn());
@@ -2163,6 +2164,12 @@ void LandSystem::GameLogicLoop(simulation::TurnViewInterface& view)
 	{
 		// A computer that is behind the server plays whole turns, so that it catches up
 		const bool behind = commands.IsBehind(clock.GetTurn());
+		// The next turn can stop only when it has a budget. Then the frame first draws the end of the turn before it.
+		const bool canStop = budget != nullptr && !behind && !clock.GetFixedFrameTime().has_value();
+		if (!simulation::NextTurnStartsInFrame(turnEnded, canStop))
+		{
+			return;
+		}
 		if (behind)
 		{
 			clock.ResetTimerToTurn();
@@ -2202,6 +2209,7 @@ void LandSystem::GameLogicLoop(simulation::TurnViewInterface& view)
 			return;
 		}
 
+		turnEnded = true;
 		_lastGameLoopTime = currentTime;
 		_turnDeltaTime = delta;
 	}
