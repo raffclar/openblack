@@ -103,6 +103,11 @@ std::optional<Flag> CheckValue(std::string_view what, double value, std::optiona
 	return std::nullopt;
 }
 
+bool IsEndlessWait(std::string_view what, bool waitStep, double value)
+{
+	return waitStep && std::isinf(value) && value > 0.0 && what == "CreatureMindState.idle.agenda[].seconds";
+}
+
 std::optional<uint32_t> LimitFor(std::span<const StuckLimit> limits, std::string_view slot, std::string_view name)
 {
 	const auto key = fmt::format("{}:{}", slot, name);
