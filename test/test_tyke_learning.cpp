@@ -7,6 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include "Creature/CreatureMindModel.h"
@@ -117,6 +122,10 @@ TEST(TykeLearning, TheMasterPraisesATykeThatCopiesIt)
 	EXPECT_FALSE(with([](Praise& p) { p.tykeDesire = Desire::Impress; }));
 	EXPECT_TRUE(with([](Praise& p) { p.tykeDesire = Desire::Tiredness; }));
 	EXPECT_FALSE(with([](Praise& p) { p.tykeDesire = Desire::IdleWithPlayer; }));
+	EXPECT_FALSE(with([](Praise& p) { p.tykeDesire = Desire::BringStuffHome; }));
+	EXPECT_TRUE(with([](Praise& p) { p.tykeDesire = Desire::Water; }));
+	EXPECT_TRUE(with([](Praise& p) { p.tykeDesire = Desire::RestoreHealth; }));
+	EXPECT_FALSE(with([](Praise& p) { p.tykeDesire = Desire::BeFriends; }));
 }
 
 TEST(TykeLearning, TheMasterScoldsATykeThatUsesAnotherSortOfThing)
@@ -157,4 +166,30 @@ TEST(TykeLearning, TheTykeTakesTheLessonsOfItsMasterIntoItsTreesForWholeThings)
 	creature_mind_model::TakeLessonsOf(tyke, master, allowed);
 	EXPECT_EQ(tyke.episodes.at(whole).at(hunger).size(), 2);
 	EXPECT_TRUE(tyke.episodes.at(actOn).at(hunger).empty());
+}
+
+TEST(TykeLearning, TheTykeHearsTheNewestLessonFirstAndItsTreeComesOnlyFromTheThingsToActOn)
+{
+	const auto fresh = creature_mind_model::Fresh(creature_desires::Desires {}, {}, {});
+	auto master = fresh;
+	auto tyke = fresh;
+	const auto hunger = static_cast<size_t>(Desire::Hunger);
+	const auto whole = static_cast<size_t>(creature_mind_model::TreeKind::Activity);
+	const auto actOn = static_cast<size_t>(creature_mind_model::TreeKind::ActOn);
+	const auto lesson = [](float feedback) {
+		creature_tree::Episode episode;
+		episode.feedback = feedback;
+		return episode;
+	};
+	master.episodes.at(whole).at(hunger) = {lesson(-0.75f), lesson(-0.5f)};
+	master.episodes.at(actOn).at(hunger) = {lesson(0.25f), lesson(0.5f)};
+	const std::array<std::vector<creature_tree::Attribute>, creature_mind_model::k_DesireCount> allowed {};
+	creature_mind_model::TakeLessonsOf(tyke, master, allowed);
+	std::vector<float> heard;
+	std::ranges::transform(tyke.episodes.at(whole).at(hunger), std::back_inserter(heard), &creature_tree::Episode::feedback);
+	EXPECT_EQ(heard, (std::vector {-0.5f, -0.75f, 0.5f, 0.25f}));
+	// The two bad lessons about whole things are not in the tree
+	const auto stepOf = [](const creature_tree::Tree& tree) { return tree.nodes.at(0).bucket; };
+	EXPECT_EQ(stepOf(tyke.trees.at(whole).at(hunger)), creature_tree::BucketOf(0.375f));
+	EXPECT_NE(stepOf(tyke.trees.at(whole).at(hunger)), stepOf(creature_tree::Build(tyke.episodes.at(whole).at(hunger), {})));
 }
