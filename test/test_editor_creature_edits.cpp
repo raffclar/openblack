@@ -20,7 +20,9 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Registry.h"
 #include "Editor/EditorCreatureEdits.h"
+#include "Locator.h"
 
 using namespace openblack;
 using namespace openblack::editor;
@@ -135,4 +137,15 @@ TEST(EditorCreatureEdits, TheRuleTakesANewCreatureOnlyWithTheValuesOfTheCreature
 	EXPECT_TRUE(refused([](EditorCreatureSpawn& spawn) { spawn.strength = 1.1f; }));
 	EXPECT_TRUE(refused([](EditorCreatureSpawn& spawn) { spawn.position.x = std::numeric_limits<float>::quiet_NaN(); }));
 	EXPECT_TRUE(refused([](EditorCreatureSpawn& spawn) { spawn.radians = std::numeric_limits<float>::infinity(); }));
+}
+
+// With no info file, the game has the creatures of the base game. The chicken is a creature of Creature Isle.
+TEST(EditorCreatureEdits, AGameWithoutTheSpeciesMakesNoCreature)
+{
+	Locator::entitiesRegistry::emplace<ecs::Registry>();
+	const player_commands::EditorCreatureSpawn chicken {.species = static_cast<uint8_t>(CreatureType::Chicken),
+	                                                    .owner = static_cast<uint8_t>(PlayerNames::PLAYER_ONE)};
+	EXPECT_FALSE(CreatureSpawnRefusal(chicken).has_value());
+	EXPECT_TRUE(ApplyCreatureSpawn(chicken) == entt::null);
+	Locator::entitiesRegistry::reset();
 }

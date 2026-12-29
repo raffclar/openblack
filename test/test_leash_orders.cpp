@@ -215,6 +215,17 @@ TEST(LeashOrders, WhatAThingIsTriedWith)
 	EXPECT_TRUE(Acknowledges(OnThing({})));
 }
 
+// Told again to fish, the creature does not run. The order to fish teaches nothing on the leashes that teach.
+TEST(LeashOrders, AnOrderToFishTeachesNothingAndDoesNotMakeTheCreatureRun)
+{
+	using enum Attempt;
+	EXPECT_EQ(AfterOrderOf(FishAndEat), (AfterOrder {.runsWhenToldAgain = false, .teaches = false}));
+	for (const auto attempt : {Desires, Fight, Hold, Look, Hurl})
+	{
+		EXPECT_EQ(AfterOrderOf(attempt), (AfterOrder {.runsWhenToldAgain = true, .teaches = true}));
+	}
+}
+
 // In Creature Isle, a creature on a leash only throws what it carries: at the egg on each leash, and at anything on the
 // aggression leash. The base game has no such rule.
 TEST(LeashOrders, TheCreatureOfTheIsleThrowsWhatItCarries)
