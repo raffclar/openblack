@@ -245,6 +245,7 @@ TEST(CreatureKindActions, ThrowingAToyAtAThing)
 	EXPECT_EQ(agenda[2].face, creature_face::Cue::Anger);
 	EXPECT_EQ(agenda[3].order.kind, ObjectOrder::Kind::Throw);
 	EXPECT_EQ(agenda[3].order.object, 9u);
+	EXPECT_TRUE(agenda[3].order.atObject);
 	EXPECT_EQ(agenda[4].animation, creature_layers::animations::k_Happy);
 	EXPECT_EQ(ThrowToyAt(4u, 9u, {10.0f, 20.0f}, 15.0f, [](uint32_t range) { return range - 1; }).size(), 3);
 }

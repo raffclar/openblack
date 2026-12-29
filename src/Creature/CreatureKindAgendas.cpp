@@ -89,7 +89,7 @@ std::vector<Step> creature_mind::ThrowToyAt(uint32_t toy, uint32_t target, glm::
 	                  .face = creature_face::Cue::Anger,
 	                  .gaze = watch});
 	agenda.push_back({.kind = Step::Kind::Object,
-	                  .order = {.kind = ObjectOrder::Kind::Throw, .object = target, .point = targetPoint},
+	                  .order = {.kind = ObjectOrder::Kind::Throw, .object = target, .point = targetPoint, .atObject = true},
 	                  .face = creature_face::Cue::Anger,
 	                  .gaze = watch,
 	                  .main = true});
