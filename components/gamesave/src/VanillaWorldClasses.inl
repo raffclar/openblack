@@ -2401,11 +2401,13 @@ void ReadThingMusicInfo(WorldReader& r)
 void ReadSpellDispenser(WorldReader& r)
 {
 	ReadAbode(r);
-	r.Ref();
-	r.Word();
-	r.Word();
-	r.Word();
-	r.Word();
+	// The globe that floats above it, the turns that it counted, the turns between two globes, 1 when it is on, and its
+	// miracle
+	r.Ref("dispenserGlobe");
+	r.Word("dispenserTurns");
+	r.Word("dispenserPeriod");
+	r.Word("dispenserActive");
+	r.Word("dispenserMiracle");
 }
 
 // No save file of the tests has this type. This layout comes only from the game's save code.

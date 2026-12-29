@@ -199,6 +199,7 @@ public:
 	void ChargeDispenser(entt::entity dispenser) override;
 	void SetDispenserActive(entt::entity dispenser, bool active) override;
 	void SetDispenserTurns(entt::entity dispenser, uint32_t turns) override;
+	void ImportDispenser(entt::entity dispenser, MagicType type, const magic::DispenserTimer& timer, bool hasGlobe) override;
 	bool Remove(entt::entity entity) override;
 	void ReleaseDispenser(entt::entity dispenser) override;
 	entt::entity CreateOneOffSeed(glm::vec3 position, SpellSeedType seed, int powerUp, float multiplier) override;

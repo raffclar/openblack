@@ -64,6 +64,7 @@
 #include "ECS/Components/ScriptAnimation.h"
 #include "ECS/Components/ScriptStateArguments.h"
 #include "ECS/Components/Spell.h"
+#include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/SpellSeed.h"
 #include "ECS/Components/StoragePit.h"
@@ -204,6 +205,13 @@ void RemoveLandTownsContents(ecs::Registry& registry)
 		}
 		ecs::world_objects::Remove(building);
 	}
+	std::vector<entt::entity> dispensers;
+	registry.Each<const SpellDispenser>(
+	    [&dispensers](entt::entity entity, const SpellDispenser&) { dispensers.push_back(entity); });
+	for (const auto dispenser : dispensers)
+	{
+		ecs::world_objects::Remove(dispenser);
+	}
 	registry.Each<Town>([&registry](entt::entity, Town& town) {
 		std::vector<entt::entity> removed;
 		std::ranges::copy_if(town.planned, std::back_inserter(removed), [&registry](entt::entity plan) {
@@ -221,6 +229,36 @@ void RemoveLandTownsContents(ecs::Registry& registry)
 		town.homelessVillagers.clear();
 	});
 	registry.SetDirty();
+}
+
+/// Makes the miracle dispensers of the towns of the file, each with its miracle, its count of turns and its globe
+void PutDispensers(ecs::Registry& registry, const world_import::ImportedTowns& imported,
+                   std::unordered_map<uint32_t, entt::entity>& made)
+{
+	if (!Locator::magicSystem::has_value())
+	{
+		return;
+	}
+	auto& magic = Locator::magicSystem::value();
+	for (const auto& file : imported.dispensers)
+	{
+		const auto town = made.find(file.town);
+		if (town == made.end() || !registry.AllOf<Town>(town->second))
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The miracle dispenser {} of the file has no town of the file, so it is not made",
+			                   file.number);
+			continue;
+		}
+		const auto entity = magic.CreateTownDispenser(GroundPosition(file.position), file.row, file.heading, file.scale,
+		                                              town->second, file.built);
+		if (entity == entt::null)
+		{
+			continue;
+		}
+		ecs::world_objects::SetLife(entity, file.life);
+		magic.ImportDispenser(entity, file.miracle, file.timer, file.hasGlobe);
+		made.emplace(file.number, entity);
+	}
 }
 
 /// Each town plans the buildings of the file, in the order of its list
@@ -1375,6 +1413,7 @@ bool SaveGameSystem::ImportVanillaTowns(const gamesave::VanillaWorld& world, Van
 		}
 		made.emplace(abode.number, entity);
 	}
+	PutDispensers(registry, imported, made);
 	for (const auto& file : imported.towns)
 	{
 		if (const auto town = EntityOf(made, file.number); town != entt::null)

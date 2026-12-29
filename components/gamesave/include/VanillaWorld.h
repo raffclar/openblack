@@ -61,6 +61,7 @@ enum class VanillaType : uint32_t
 	MagicWood = 0x1F,
 	MagicFireBall = 0x20,
 	SpellSeed = 0x24,
+	OneOffSpellSeed = 0x25,
 	StoragePit = 0x08,
 	ParticleSound = 0x16,
 	FireEffect = 0x29,
@@ -144,6 +145,7 @@ enum class VanillaType : uint32_t
 	StreetLantern = 0xFE,
 	TownArtifact = 0x103,
 	VortexCrossingWriter = 0x106,
+	SpellDispenser = 0x10B,
 	ComputerAttitude = 0x10D,
 };
 

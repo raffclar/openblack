@@ -611,6 +611,11 @@ const std::array k_RareTypes = {
 	              w.Words(3);
 	              w.Zeros(12);
               }},
+    RareType {0x10B,
+              [](Writer& w) {
+	              w.Zeros(k_AbodeSize);
+	              w.Words(5);
+              }},
     RareType {0x10C,
               [](Writer& w) {
 	              w.Word(260);
@@ -641,6 +646,27 @@ TEST(VanillaWorld, ReadsEachTypeThatNoTestSaveHas)
 		longer.push_back(0);
 		EXPECT_FALSE(ReadVanillaRecords(longer, {}).has_value());
 	}
+}
+
+// This record comes from the save code of the game, because no save file of the tests has a miracle dispenser
+TEST(VanillaWorld, ReadsTheValuesOfAMiracleDispenser)
+{
+	const auto bytes = NewRecord(0x10B, [](Writer& w) {
+		w.Zeros(k_AbodeSize);
+		w.Word();
+		w.Word(41);
+		w.Word(300);
+		w.Word(1);
+		w.Word(5);
+	});
+	std::string error;
+	const auto world = ReadVanillaRecords(bytes, {}, &error);
+	ASSERT_TRUE(world.has_value()) << error;
+	EXPECT_EQ(world->Ref(world->Game(), "dispenserGlobe"), 0u);
+	EXPECT_EQ(world->Word(world->Game(), "dispenserTurns"), 41u);
+	EXPECT_EQ(world->Word(world->Game(), "dispenserPeriod"), 300u);
+	EXPECT_EQ(world->Word(world->Game(), "dispenserActive"), 1u);
+	EXPECT_EQ(world->Word(world->Game(), "dispenserMiracle"), 5u);
 }
 
 TEST(VanillaWorld, ReadsNoValuesForACountBelowOne)
