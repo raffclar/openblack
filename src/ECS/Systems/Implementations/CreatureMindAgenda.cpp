@@ -1638,7 +1638,12 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		// The step's look comes from the agenda as the last turn left it
 		const auto& gaze = mind.turnLook;
 		const auto focus = ScriptFocusPoint(registry, entity, mind);
-		if (focus.has_value())
+		if (const auto master = MasterLook(registry, entity); master.has_value())
+		{
+			// In Creature Isle, a tyke looks at its master in place of each other look
+			animation.lookAt = master;
+		}
+		else if (focus.has_value())
 		{
 			// A script's focus holds the head whatever the creature is doing
 			animation.lookAt = focus;

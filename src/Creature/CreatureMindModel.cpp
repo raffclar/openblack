@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 #include <span>
 #include <string_view>
 
@@ -204,12 +205,14 @@ void creature_mind_model::TakeLessonsOf(Learnt& tyke, const Learnt& master,
 		auto& episodes = tyke.episodes.at(k_Whole).at(d);
 		for (const auto kind : {k_Whole, k_ActOn})
 		{
-			for (const auto& episode : master.episodes.at(kind).at(d))
+			// The tyke hears the newest lesson of its master first
+			for (const auto& episode : std::views::reverse(master.episodes.at(kind).at(d)))
 			{
 				creature_tree::AddEpisode(episodes, episode);
 			}
 		}
-		tyke.trees.at(k_Whole).at(d) = creature_tree::Build(episodes, allowed.at(d), ranges);
+		// The tree comes only from the lessons of the master about the things to act on, as in the original Creature Isle
+		tyke.trees.at(k_Whole).at(d) = creature_tree::Build(master.episodes.at(k_ActOn).at(d), allowed.at(d), ranges);
 	}
 }
 

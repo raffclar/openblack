@@ -189,6 +189,9 @@ void TellFainting(entt::entity creature);
 /// The top of a person called to a dance: where the person stands on the map, at the height of the land there plus the
 /// height of the person. None when the person is gone.
 [[nodiscard]] std::optional<glm::vec3> DependentLookPoint(const ecs::Registry& registry, entt::entity person);
+/// In Creature Isle, the head of the master of a tyke. A tyke with a master looks at it each turn, in place of each other
+/// look, also the look that a script gives it. None for each other creature.
+[[nodiscard]] std::optional<glm::vec3> MasterLook(const ecs::Registry& registry, entt::entity creature);
 /// The point that the head of a creature in a fight or knocked out looks at, each turn. Before the duel, it looks at the
 /// top of its opponent, but not while it taunts or points at the arena. Then, in the duel and after it, it looks at what
 /// it watches, or else at its destination. In the duel, the fight stance turns the head to the head of the opponent, and

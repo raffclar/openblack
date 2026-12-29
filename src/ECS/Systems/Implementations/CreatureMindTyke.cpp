@@ -430,7 +430,7 @@ bool CreatureMindSystem::ScoldTyke(entt::entity tyke, CreatureMindState& mind, c
 	return true;
 }
 
-void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& mind)
+bool CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& mind)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto first = FirstTykeOf(master);
@@ -439,13 +439,13 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 	    registry.AllOf<ScriptControlled>(master) || registry.AllOf<CreatureFighting>(master) ||
 	    creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, master)))
 	{
-		return;
+		return false;
 	}
 	const auto tyke = *first;
 	const auto* tykeMind = registry.TryGet<const CreatureMindState>(tyke);
 	if (tykeMind == nullptr)
 	{
-		return;
+		return false;
 	}
 	if (!registry.AllOf<TykeCare>(master))
 	{
@@ -491,7 +491,7 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 		{
 			last.healed = turn;
 			force(Desire::Compassion, k_HealAction);
-			return;
+			return true;
 		}
 		break;
 	case Care::Feed:
@@ -501,7 +501,7 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 			last.fed = turn;
 			force(Desire::Compassion, k_FoodMiracleAction);
 			tykeWaits();
-			return;
+			return true;
 		}
 		// With no miracle, the master gives food when the tyke knows of something to eat. The master then looks for the
 		// food itself, so it can give another thing than that one, or fail to find a thing.
@@ -520,7 +520,7 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 			                                         .comeAcross = true,
 			                                         .fightBodyEndsAgain = true}));
 			tykeWaits();
-			return;
+			return true;
 		}
 		break;
 	}
@@ -530,7 +530,7 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 		// Creature Isle.
 		tykeWaits();
 		force(Desire::Compassion, k_SleepTogetherAction);
-		return;
+		return true;
 	case Care::None:
 		break;
 	}
@@ -544,9 +544,10 @@ void CreatureMindSystem::CareForTyke(entt::entity master, CreatureMindState& min
 	        .tykeDesire = tykeMind->planner.current->desire,
 	    }))
 	{
-		return;
+		return false;
 	}
 	force(Desire::Curiosity, k_PraiseAction);
+	return true;
 }
 
 void CreatureMindSystem::LearnFromMaster(entt::entity tyke, entt::entity master)

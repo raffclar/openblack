@@ -34,6 +34,7 @@
 #include "Creature/CreaturePhysiology.h"
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureSpells.h"
+#include "Creature/CreatureTurnOrder.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/MobileObjectArchetype.h"
 #include "ECS/Components/ChimneySmoke.h"
@@ -48,6 +49,7 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/CreatureBodyTurnRule.h"
 #include "ECS/CreatureOwnValueRule.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -375,10 +377,10 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 			const bool owned = creature.owner != PlayerNames::NEUTRAL;
 			const bool computer =
 			    Locator::playerSystem::has_value() && Locator::playerSystem::value().IsComputerPlayer(creature.owner);
-			if (physiology::CanFaintFromNeeds(owned, computer, registry.AllOf<ScriptControlled>(entity)))
-			{
-				needs.faint = physiology::ShouldFaint(needs.needs, phase, owned);
-			}
+			needs.faint =
+			    physiology::ShouldFaint(needs.needs, phase,
+			                            creature_turn_order::SeesToProblems(owned, computer, registry.AllOf<Tyke>(entity),
+			                                                                registry.AllOf<ScriptControlled>(entity)));
 		}
 	};
 	if (registry.AllOf<Creature, CreatureNeeds>(entity))

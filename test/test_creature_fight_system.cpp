@@ -135,6 +135,7 @@ class ForcedMinds final: public ecs::systems::CreatureMindSystemInterface
 {
 public:
 	[[nodiscard]] bool CastSkipsFighters() const override { return castSkipsFighters; }
+	[[nodiscard]] bool TakeStopsFaint(entt::entity creature) override { return creature == takes; }
 	void ProcessTurn() override {}
 	void PlanTurn() override {}
 	void LearnTurn() override {}
@@ -223,6 +224,8 @@ public:
 		return creature_mind::HandsCheck::Free;
 	}
 	bool castSkipsFighters {false};
+	/// The creature whose plan is to take a thing from the hand
+	entt::entity takes {entt::null};
 	std::vector<Forced> forced;
 	/// Each creature told to obey in a fight, with the creature that told it
 	std::vector<std::pair<entt::entity, entt::entity>> ordered;
@@ -1293,6 +1296,21 @@ TEST_F(CreatureFightSystemTest, ACreatureThatFaintedCannotFaintAgainUntilItIsFre
 	registry.Get<CreatureNeeds>(_second).fainted = false;
 	_fights.KnockOut(_second);
 	EXPECT_TRUE(_fights.IsKnockedOut(_second));
+}
+
+// In Creature Isle, the plan to take a thing from the hand keeps the creature from a faint
+TEST_F(CreatureFightSystemTest, ACreatureThatTakesAThingFromTheHandDoesNotFaint)
+{
+	auto& minds = static_cast<ForcedMinds&>(Locator::creatureMindSystem::emplace<ForcedMinds>());
+	_fights.Withdraw(_second);
+	minds.takes = _second;
+	_fights.ForceFaint(_second);
+	_fights.KnockOut(_second);
+	EXPECT_FALSE(_fights.IsKnockedOut(_second));
+	minds.takes = entt::null;
+	_fights.KnockOut(_second);
+	EXPECT_TRUE(_fights.IsKnockedOut(_second));
+	Locator::creatureMindSystem::reset();
 }
 
 // A script that kills a creature for good kills it also just after it got up from a faint

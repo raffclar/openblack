@@ -182,3 +182,23 @@ TEST(CreatureTurnOrder, OnlyAFreeDecisionDoesTheThingThatWaits)
 	EXPECT_FALSE(turn::DoesFollowUp({}, true, false));
 	EXPECT_FALSE(turn::DoesFollowUp({}, false, true));
 }
+
+TEST(CreatureTurnOrder, OnlyCreatureIsleHasItsOwnRulesForTheHoldAndTheFaint)
+{
+	EXPECT_EQ(turn::HoldAndFaintRuleOf(edition::Edition::Base), turn::HoldAndFaintRule {});
+	EXPECT_EQ(turn::HoldAndFaintRuleOf(edition::Edition::CreatureIsle),
+	          (turn::HoldAndFaintRule {.restartStaysForced = true, .takeStopsFaint = true}));
+}
+
+TEST(CreatureTurnOrder, OnlyAPlayersOwnCreatureAndATykeSeeToTheirProblems)
+{
+	EXPECT_TRUE(turn::SeesToProblems(true, false, false, false));
+	// The creature of nobody, of the computer, or under a script does not
+	EXPECT_FALSE(turn::SeesToProblems(false, false, false, false));
+	EXPECT_FALSE(turn::SeesToProblems(true, true, false, false));
+	EXPECT_FALSE(turn::SeesToProblems(true, false, false, true));
+	// A tyke does, also when it belongs to nobody or to the computer
+	EXPECT_TRUE(turn::SeesToProblems(false, false, true, false));
+	EXPECT_TRUE(turn::SeesToProblems(true, true, true, false));
+	EXPECT_FALSE(turn::SeesToProblems(false, false, true, true));
+}
