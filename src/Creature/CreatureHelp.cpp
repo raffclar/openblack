@@ -124,6 +124,54 @@ bool creature_help::PlanHoldsBackHelp(std::string_view action)
 	return std::ranges::find(k_Actions, action) != k_Actions.end();
 }
 
+bool creature_help::SaysNothing(Kind kind, uint32_t parameter, const QuietRules& rules)
+{
+	if (!rules.silentMessages)
+	{
+		return false;
+	}
+	constexpr auto k_Thirst = static_cast<uint32_t>(creature_desires::Desire::Water);
+	constexpr auto k_ObeyCreature = static_cast<uint32_t>(creature_desires::Desire::ObeyCreature);
+	switch (kind)
+	{
+	case Kind::LessonIncreaseSource:
+	case Kind::LessonDecreaseSource:
+		return parameter == creature_desires::sources::k_WaterFromDehydration;
+	case Kind::LessonIncreaseDesire:
+	case Kind::LessonDecreaseDesire:
+	case Kind::LessonIncreaseOpinion:
+	case Kind::LessonDecreaseOpinion:
+		return parameter == k_Thirst;
+	case Kind::CurrentDesire:
+		return parameter == k_Thirst || parameter == k_ObeyCreature;
+	default:
+		return false;
+	}
+}
+
+bool creature_help::IsQuietMeal(std::string_view action)
+{
+	return action == "EatAlive" || action == "EatObjectInHand";
+}
+
+bool creature_help::IsScold(std::string_view action)
+{
+	return action == "ShowCreatureYouHateHim";
+}
+
+HandOverTelling creature_help::TellingOfHandOver(creature_desires::Desire desire, bool planForced, const QuietRules& rules)
+{
+	if (rules.followsPlan && planForced && desire == creature_desires::Desire::Hunger)
+	{
+		return HandOverTelling::Skip;
+	}
+	if (rules.silentMessages && desire == creature_desires::Desire::Water)
+	{
+		return HandOverTelling::Nothing;
+	}
+	return HandOverTelling::Tell;
+}
+
 std::optional<std::string_view> creature_help::StageScript(Kind kind, uint32_t land)
 {
 	if (!IsStageMessage(kind) || kind == Kind::StageInitial)
@@ -160,6 +208,11 @@ std::optional<uint32_t> creature_help::Text(Kind kind, uint32_t parameter, std::
 		{
 			return help_numbers::FromBase(k_TooBigToHandleText, numbers);
 		}
+		// Only Creature Isle sends this message, and the number is of its own text file
+		if (parameter == k_TykeNotYetAble)
+		{
+			return k_TykeNotYetAbleText;
+		}
 		break;
 	default:
 		break;
@@ -175,7 +228,8 @@ Outcome creature_help::Decide(const Message& message, const Situation& situation
 {
 	const auto& info = Info(message.kind);
 	const bool stage = IsStageMessage(message.kind);
-	if (situation.insideTemple || !situation.playersCreature)
+	if (situation.insideTemple || !situation.playersCreature || situation.playersHelpOff || situation.scoldsTyke ||
+	    (situation.quietMeal && message.kind == Kind::CurrentDesire))
 	{
 		return Outcome::Drop;
 	}

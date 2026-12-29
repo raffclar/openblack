@@ -402,6 +402,7 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 	};
 	const auto copyActions =
 	    creature_watching::CopyActionsOf(rule, learnt.mimicry->rule, learnt.mimicry->magic, tables->miracles);
+	bool choseAny = false;
 	for (const auto pass : {Pass::PlayersThing, Pass::SameKind, Pass::MostUseful})
 	{
 		for (const auto action : copyActions)
@@ -445,12 +446,21 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 				                    entt::to_integral(creature), static_cast<int>(pass), tables->actions.at(action).name,
 				                    object.has_value() ? static_cast<int64_t>(entt::to_integral(*object)) : -1);
 			}
+			choseAny = true;
 			// Each valid choice that it tries to take up, taken up or not, draws to stop or to try the next
 			if (Random(2) == 0)
 			{
 				return;
 			}
 		}
+	}
+	// In Creature Isle, a tyke that can do nothing of the deed forgets the thing that waits for the end of its work. It
+	// also sends a message that it cannot do this yet. The help tells only of the creature of the player, so the player
+	// gets the message only of a tyke that is the creature of the player.
+	if (!choseAny && registry.AllOf<Tyke>(creature))
+	{
+		mind.followUp.reset();
+		TellHelp(creature, {.kind = creature_help::Kind::MiscellaneousStacked, .parameter = creature_help::k_TykeNotYetAble});
 	}
 }
 

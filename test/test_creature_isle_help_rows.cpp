@@ -11,11 +11,13 @@
 #include <cstdint>
 #include <cstring>
 
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "Animals/ScriptDolphin.h"
+#include "ECS/Components/Field.h"
 #include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/WaterCannon.h"
 #include "ECS/Registry.h"
@@ -57,6 +59,10 @@ size_t RowOffset(const info::FileLayout& layout, info::Table table, size_t row)
 /// The help texts of the info file of Creature Isle for the dolphin and the water cannon
 constexpr uint32_t k_DolphinText = 8741;
 constexpr uint32_t k_CannonText = 8754;
+/// The help texts of the special crop and of a field with a fence, and the rows of the crop field types that have them
+constexpr uint32_t k_SpecialCropText = 8733;
+constexpr uint32_t k_FencedFieldText = 2856;
+constexpr size_t k_SpecialCropRow = 6;
 
 class CreatureIsleHelpRows: public ::testing::Test
 {
@@ -67,6 +73,9 @@ protected:
 		std::vector<uint8_t> block(layout.BlockSize());
 		Write(block, RowOffset(layout, info::Table::MobileObject, animals::script_dolphin::k_InfoRow), k_DolphinText);
 		Write(block, RowOffset(layout, info::Table::MobileStatic, water_cannon::k_CannonRow), k_CannonText);
+		Write(block, RowOffset(layout, info::Table::FieldType, k_SpecialCropRow), k_SpecialCropText);
+		Write(block, RowOffset(layout, info::Table::FieldType, static_cast<size_t>(FieldTypeInfo::WheatWithFence)),
+		      k_FencedFieldText);
 		auto data = InfoFile::ReadBlock(block, layout);
 		ASSERT_TRUE(data.has_value());
 		Locator::infoConstants::emplace(*data->constants);
@@ -116,6 +125,26 @@ TEST_F(CreatureIsleHelpRows, TheBaseAndTheBarrelOfAWaterCannonAnswerWithTheCanno
 		ASSERT_NE(row, nullptr);
 		EXPECT_EQ(static_cast<uint32_t>(row->helpStartEnum), k_CannonText);
 	}
+}
+
+TEST_F(CreatureIsleHelpRows, AFieldAnswersWithTheRowOfItsCropFieldType)
+{
+	for (const auto& [type, text] : {std::pair {static_cast<FieldTypeInfo>(k_SpecialCropRow), k_SpecialCropText},
+	                                 std::pair {FieldTypeInfo::WheatWithFence, k_FencedFieldText}})
+	{
+		const auto field = Made<Field>();
+		Locator::entitiesRegistry::value().Get<Field>(field).type = type;
+		const auto* row = ecs::world_objects::HelpInfoOf(field);
+		ASSERT_NE(row, nullptr);
+		EXPECT_EQ(static_cast<uint32_t>(row->helpStartEnum), text);
+		EXPECT_EQ(static_cast<uint32_t>(row->helpEndEnum), text);
+	}
+}
+
+TEST_F(CreatureIsleHelpRows, AFieldOfTheBaseGameHasNoRowOfItsOwnForTheHelp)
+{
+	Locator::infoExtras::reset();
+	EXPECT_EQ(ecs::world_objects::HelpInfoOf(Made<Field>()), nullptr);
 }
 
 TEST_F(CreatureIsleHelpRows, OnlyTheHelpReadsTheseRows)

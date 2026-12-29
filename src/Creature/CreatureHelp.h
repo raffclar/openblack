@@ -20,6 +20,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 #include "Help/HelpNumbers.h"
 
@@ -124,6 +125,50 @@ struct KindInfo
 	constexpr auto k_Last = static_cast<uint32_t>(Kind::StageFullyMature) - static_cast<uint32_t>(Kind::StageInitial);
 	return static_cast<Kind>(static_cast<uint32_t>(Kind::StageInitial) + (stage < k_Last ? stage : k_Last));
 }
+/// When the help of an edition says nothing about a creature. The base game has none of these rules.
+struct QuietRules
+{
+	/// No message comes while the help of the player is off or its level is 0, not even a stage message
+	bool followsHelpLevel {false};
+	/// A forced meal with no leash on the creature does not tell what the creature wants. A creature that is angry with
+	/// its tyke gives no message.
+	bool followsPlan {false};
+	/// Some messages count as told, but they have no text and start no script (see SaysNothing)
+	bool silentMessages {false};
+
+	bool operator==(const QuietRules&) const = default;
+};
+/// The rules of the edition
+[[nodiscard]] constexpr QuietRules QuietRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.followsHelpLevel = true, .followsPlan = true, .silentMessages = true};
+	}
+	return {};
+}
+/// Whether a message counts as told but says nothing. In Creature Isle, these messages are about thirst or
+/// about the desire to obey a different creature.
+[[nodiscard]] bool SaysNothing(Kind kind, uint32_t parameter, const QuietRules& rules);
+/// Whether the action is to eat a thing alive or to eat the thing in the hand
+[[nodiscard]] bool IsQuietMeal(std::string_view action);
+/// Whether the action is to show anger at a different creature
+[[nodiscard]] bool IsScold(std::string_view action);
+/// What the hand over the creature does with the desire of its plan
+enum class HandOverTelling : uint8_t
+{
+	/// The help tells the desire
+	Tell,
+	/// The help says nothing this turn
+	Nothing,
+	/// The help continues with the prompts, as if the hand is not over the creature
+	Skip,
+};
+/// In Creature Isle, the help does not tell the hunger of a forced plan, and it does not tell a thirst
+[[nodiscard]] HandOverTelling TellingOfHandOver(creature_desires::Desire desire, bool planForced, const QuietRules& rules);
 /// The lesson script a stage message starts, none for the first. The last starts its script only on the first land.
 [[nodiscard]] std::optional<std::string_view> StageScript(Kind kind, uint32_t land);
 
@@ -132,6 +177,9 @@ struct KindInfo
 constexpr uint32_t k_TooBigToHandleText = 4322;
 /// The miscellaneous message of a thing too big for the creature to handle
 constexpr uint32_t k_TooBigToHandle = 7;
+/// In Creature Isle, the text and the miscellaneous message of a tyke that cannot do what it wants to copy
+constexpr uint32_t k_TykeNotYetAbleText = 8591;
+constexpr uint32_t k_TykeNotYetAble = 8;
 /// Why it failed: it couldn't get where it was sent, and the leash pulled it away from what it was doing. The game has
 /// the second text, but no code that runs tells it.
 constexpr uint32_t k_Inaccessible = 3;
@@ -161,6 +209,12 @@ struct Situation
 	/// The creature help option, which the scripts can also turn off
 	bool helpOn {true};
 	bool insideTemple {false};
+	/// The help of the player is off or its level is 0, and the edition follows that (see QuietRules)
+	bool playersHelpOff {false};
+	/// The creature does a forced plan to eat, and it has no leash on (see QuietRules)
+	bool quietMeal {false};
+	/// The creature shows its tyke that it is angry (see QuietRules)
+	bool scoldsTyke {false};
 	/// The creature is the local player's
 	bool playersCreature {true};
 	/// Its stage of growing up

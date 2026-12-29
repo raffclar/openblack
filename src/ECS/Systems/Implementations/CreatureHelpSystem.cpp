@@ -19,6 +19,7 @@
 
 #include "3D/CreatureBody.h"
 #include "3D/TempleInteriorInterface.h"
+#include "CHLApi.h"
 #include "Camera/Camera.h"
 #include "Commands/PlayerCommands.h"
 #include "Creature/CreatureLearning.h"
@@ -27,10 +28,12 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureHelp.h"
+#include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ReportedCamera.h"
@@ -108,6 +111,50 @@ bool InView(const ecs::Registry& registry, entt::entity creature)
 	return camera.has_value() && help::LooksAt(camera->origin, camera->focus, transform->position);
 }
 
+/// The name of the action of the current plan, or of the last plan when the creature has no plan now. Empty when the
+/// creature has no mind.
+std::string_view PlanAction(const CreatureMindState* mind)
+{
+	const auto* tables = Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().GetTables() : nullptr;
+	if (mind == nullptr || tables == nullptr)
+	{
+		return {};
+	}
+	const auto action = creature_planner::ActionInView(mind->planner);
+	if (action >= tables->actions.size())
+	{
+		return {};
+	}
+	return tables->actions.at(action).name;
+}
+
+/// The help of the player is off, or its level is 0
+bool PlayersHelpOff()
+{
+	return Locator::chlapi::has_value() && !Locator::chlapi::value().IsHelpSystemOn();
+}
+
+/// The creature does a forced plan to eat, and it has no leash on
+bool HasQuietMeal(const ecs::Registry& registry, entt::entity creature, const CreatureMindState* mind)
+{
+	const auto* leash = registry.TryGet<const CreatureLeash>(creature);
+	return mind != nullptr && mind->planForced && (leash == nullptr || !leash->worn.has_value()) &&
+	       help::IsQuietMeal(PlanAction(mind));
+}
+
+/// The creature is the master of a tyke, and it shows anger
+bool ScoldsTyke(const ecs::Registry& registry, entt::entity creature, const CreatureMindState* mind)
+{
+	if (!help::IsScold(PlanAction(mind)))
+	{
+		return false;
+	}
+	bool hasTyke = false;
+	registry.Each<const TykeMaster>(
+	    [creature, &hasTyke](const TykeMaster& link) { hasTyke = hasTyke || link.master == creature; });
+	return hasTyke;
+}
+
 /// The plans that hold back the help: the action of the current plan, or of the last plan, is to die or to sleep. A
 /// creature that lies knocked out has the plan to die.
 bool OutOrAsleep(const ecs::Registry& registry, entt::entity creature)
@@ -116,14 +163,7 @@ bool OutOrAsleep(const ecs::Registry& registry, entt::entity creature)
 	{
 		return true;
 	}
-	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
-	const auto* tables = Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().GetTables() : nullptr;
-	if (mind == nullptr || tables == nullptr)
-	{
-		return false;
-	}
-	const auto action = creature_planner::ActionInView(mind->planner);
-	return action < tables->actions.size() && help::PlanHoldsBackHelp(tables->actions.at(action).name);
+	return help::PlanHoldsBackHelp(PlanAction(registry.TryGet<const CreatureMindState>(creature)));
 }
 
 const GCreatureInfo* SpeciesInfo(const ecs::Registry& registry, entt::entity creature)
@@ -269,6 +309,9 @@ void CreatureHelpSystem::Raise(entt::entity creature, const help::Message& messa
 	const help::Situation situation {
 	    .helpOn = _helpOn,
 	    .insideTemple = InsideTemple(),
+	    .playersHelpOff = _quiet.followsHelpLevel && PlayersHelpOff(),
+	    .quietMeal = _quiet.followsPlan && HasQuietMeal(registry, creature, mind),
+	    .scoldsTyke = _quiet.followsPlan && ScoldsTyke(registry, creature, mind),
 	    .playersCreature = IsPlayersCreature(creature),
 	    .stage = mind != nullptr ? mind->developmentPhase : help::k_HelpStage,
 	    .outOrAsleep = OutOrAsleep(registry, creature),
@@ -300,7 +343,9 @@ void CreatureHelpSystem::Tell(entt::entity creature, const help::Message& messag
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& info = help::Info(message.kind);
 	std::optional<uint32_t> text;
-	switch (info.telling)
+	// The message counts as told, but it has no text, and it does not mark the mind
+	const auto telling = help::SaysNothing(message.kind, message.parameter, _quiet) ? help::Telling::Nothing : info.telling;
+	switch (telling)
 	{
 	case help::Telling::Nothing:
 	case help::Telling::Unsaid:
@@ -330,7 +375,7 @@ void CreatureHelpSystem::Tell(entt::entity creature, const help::Message& messag
 		                  miracle ? MiracleText(message.kind, message.parameter) : std::nullopt, _numbers);
 		if (text.has_value())
 		{
-			Say(info.telling == help::Telling::PointAtCreature ? "HelpForCreaturePointAtCreature" : "HelpForCreatureJustText",
+			Say(telling == help::Telling::PointAtCreature ? "HelpForCreaturePointAtCreature" : "HelpForCreatureJustText",
 			    *text);
 		}
 		// The help about what the creature wants or why it acts also marks its mind
@@ -427,13 +472,16 @@ void CreatureHelpSystem::UpdateCreature(entt::entity creature)
 		}
 		// The hand kept over it, it is told what the creature wants and why
 		const auto& desires = *mind->desires;
-		if (memory.handOver >= help::k_HandOverToTell && mind->planner.current.has_value() && !DialogueTaken())
+		const auto telling = mind->planner.current.has_value()
+		                         ? help::TellingOfHandOver(mind->planner.current->desire, mind->planForced, _quiet)
+		                         : help::HandOverTelling::Skip;
+		if (memory.handOver >= help::k_HandOverToTell && telling != help::HandOverTelling::Skip && !DialogueTaken())
 		{
 			const auto desire = mind->planner.current->desire;
 			const auto& state = desires[desire];
 			const auto source = creature_learning::DominantSource(state);
 			const auto type = source.has_value() ? state.sources.at(*source).type : creature_learning::k_NoTellingSource;
-			if (type != creature_learning::k_NoTellingSource)
+			if (type != creature_learning::k_NoTellingSource && telling == help::HandOverTelling::Tell)
 			{
 				Raise(creature, {.kind = help::Kind::CurrentDesire, .parameter = static_cast<uint32_t>(desire)});
 			}

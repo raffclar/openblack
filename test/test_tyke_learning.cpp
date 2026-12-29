@@ -25,9 +25,10 @@ using creature_desires::Desire;
 
 TEST(TykeLearning, OnlyCreatureIsleHasItsOwnRuleForTheSightings)
 {
-	EXPECT_EQ(SightingRuleOf(edition::Edition::Base), (SightingRule {.wholeSightings = false, .lastSightingCanCopy = true}));
+	EXPECT_EQ(SightingRuleOf(edition::Edition::Base),
+	          (SightingRule {.wholeSightings = false, .lastSightingCanCopy = true, .showsLearntOnce = false}));
 	EXPECT_EQ(SightingRuleOf(edition::Edition::CreatureIsle),
-	          (SightingRule {.wholeSightings = true, .lastSightingCanCopy = false}));
+	          (SightingRule {.wholeSightings = true, .lastSightingCanCopy = false, .showsLearntOnce = true}));
 }
 
 TEST(TykeLearning, TheLastSightingDoesNotCopyInCreatureIsle)

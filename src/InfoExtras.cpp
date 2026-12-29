@@ -319,4 +319,10 @@ float InfoExtras::AtRestMultiplier(Table table, size_t row) const
 	return cell.has_value() ? std::bit_cast<float>(*cell) : 1.0f;
 }
 
+std::optional<MeshId> InfoExtras::CropModel(size_t row) const
+{
+	const auto cell = Cell(Table::FieldType, row, ColumnKind::CropModel);
+	return cell.has_value() ? std::optional(static_cast<MeshId>(*cell)) : std::nullopt;
+}
+
 } // namespace openblack::info

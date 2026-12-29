@@ -14,6 +14,7 @@
 #include "Creature/CreatureHelp.h"
 
 using namespace openblack::creature_help;
+using openblack::creature_desires::Desire;
 
 namespace
 {
@@ -290,7 +291,6 @@ TEST(CreatureHelp, TheDominantDesireIsTheFirstGreatestActive)
 
 TEST(CreatureHelp, TheHandsHoldShowsTheCreditedDesireElseThePlans)
 {
-	using openblack::creature_desires::Desire;
 	// What it did lately comes first
 	EXPECT_EQ(DesireShownOnHold(Desire::Hunger, Desire::Poo), Desire::Hunger);
 	// Else what its plan serves
@@ -330,7 +330,6 @@ TEST(CreatureHelp, FeedbackTooYoungToLearnFrom)
 
 TEST(CreatureHelp, FeedbackLessonsTellOfTheOpinionOrTheSource)
 {
-	using openblack::creature_desires::Desire;
 	auto lesson = FeedbackLesson(0.4f, true, Desire::Hunger, 12);
 	EXPECT_EQ(lesson.kind, Kind::LessonIncreaseOpinion);
 	EXPECT_EQ(lesson.parameter, static_cast<uint32_t>(Desire::Hunger));
@@ -407,4 +406,91 @@ TEST(CreatureHelp, TheLessonOfAStrokeWaitsUntilTheHandLetsGo)
 	EXPECT_EQ(entry.parameter, 12u);
 	EXPECT_EQ(Decide(Of(waiting->kind, entry.parameter), Situation {}, ToldLately(memory, waiting->kind, 12, 120, k_Tps)),
 	          Outcome::Tell);
+}
+
+TEST(CreatureHelp, OnlyCreatureIsleHasQuietRules)
+{
+	EXPECT_EQ(QuietRulesOf(openblack::edition::Edition::Base), QuietRules {});
+	EXPECT_EQ(QuietRulesOf(openblack::edition::Edition::CreatureIsle),
+	          (QuietRules {.followsHelpLevel = true, .followsPlan = true, .silentMessages = true}));
+}
+
+// In Creature Isle, a player that turns the help off gets no message, also no lesson of a stage and no forced message
+TEST(CreatureHelp, ThePlayersHelpLevelStopsEveryMessage)
+{
+	const Situation off {.playersHelpOff = true};
+	EXPECT_EQ(Decide(Of(Kind::StageLearnToEat), off, false), Outcome::Drop);
+	EXPECT_EQ(Decide(Of(Kind::MiscellaneousStacked, 0, true), off, false), Outcome::Drop);
+	// A message that could wait does not wait
+	EXPECT_EQ(Decide(Of(Kind::Tutorial), {.playersHelpOff = true, .dialogueTaken = true}, false), Outcome::Drop);
+	EXPECT_EQ(Decide(Of(Kind::StageLearnToEat), {}, false), Outcome::Tell);
+}
+
+TEST(CreatureHelp, AForcedMealDoesNotTellWhatTheCreatureWants)
+{
+	EXPECT_TRUE(IsQuietMeal("EatAlive"));
+	EXPECT_TRUE(IsQuietMeal("EatObjectInHand"));
+	EXPECT_FALSE(IsQuietMeal("EatFromContainer"));
+	EXPECT_FALSE(IsQuietMeal(""));
+	const Situation meal {.quietMeal = true};
+	EXPECT_EQ(Decide(Of(Kind::CurrentDesire, 4), meal, false), Outcome::Drop);
+	EXPECT_EQ(Decide(Of(Kind::CurrentDesire, 4, true), meal, false), Outcome::Drop);
+	// The other messages come as usual
+	EXPECT_EQ(Decide(Of(Kind::SomethingInterestingOffScreen, 4), meal, false), Outcome::Tell);
+	EXPECT_EQ(Decide(Of(Kind::PhysicalProblem), meal, false), Outcome::Tell);
+}
+
+TEST(CreatureHelp, AMasterThatIsAngryWithItsTykeGivesNoMessage)
+{
+	EXPECT_TRUE(IsScold("ShowCreatureYouHateHim"));
+	EXPECT_FALSE(IsScold("ShowCreatureYouLikeHim"));
+	const Situation scolds {.scoldsTyke = true};
+	EXPECT_EQ(Decide(Of(Kind::CurrentDesire, 6), scolds, false), Outcome::Drop);
+	EXPECT_EQ(Decide(Of(Kind::StageLearnToFight), scolds, false), Outcome::Drop);
+	EXPECT_EQ(Decide(Of(Kind::MiscellaneousStacked, 0, true), scolds, false), Outcome::Drop);
+}
+
+TEST(CreatureHelp, TheMessagesAboutThirstSayNothingInCreatureIsle)
+{
+	constexpr auto k_Isle = QuietRulesOf(openblack::edition::Edition::CreatureIsle);
+	constexpr auto k_Thirst = static_cast<uint32_t>(Desire::Water);
+	constexpr auto k_Obey = static_cast<uint32_t>(Desire::ObeyCreature);
+	constexpr auto k_ThirstSource = openblack::creature_desires::sources::k_WaterFromDehydration;
+	for (const auto kind : {Kind::LessonIncreaseSource, Kind::LessonDecreaseSource})
+	{
+		EXPECT_TRUE(SaysNothing(kind, k_ThirstSource, k_Isle));
+		EXPECT_FALSE(SaysNothing(kind, k_Thirst, k_Isle));
+		EXPECT_FALSE(SaysNothing(kind, k_ThirstSource, {}));
+	}
+	for (const auto kind :
+	     {Kind::LessonIncreaseDesire, Kind::LessonDecreaseDesire, Kind::LessonIncreaseOpinion, Kind::LessonDecreaseOpinion})
+	{
+		EXPECT_TRUE(SaysNothing(kind, k_Thirst, k_Isle));
+		EXPECT_FALSE(SaysNothing(kind, k_Obey, k_Isle));
+		EXPECT_FALSE(SaysNothing(kind, k_Thirst, {}));
+	}
+	// The desire to obey a different creature is quiet only as the desire of the plan
+	EXPECT_TRUE(SaysNothing(Kind::CurrentDesire, k_Thirst, k_Isle));
+	EXPECT_TRUE(SaysNothing(Kind::CurrentDesire, k_Obey, k_Isle));
+	EXPECT_FALSE(SaysNothing(Kind::CurrentDesire, static_cast<uint32_t>(Desire::Hunger), k_Isle));
+	EXPECT_FALSE(SaysNothing(Kind::CurrentDesire, k_Thirst, {}));
+	// The body problem of thirst has its text in both games
+	EXPECT_FALSE(SaysNothing(Kind::PhysicalProblem, static_cast<uint32_t>(BodyProblem::Thirsty), k_Isle));
+}
+
+TEST(CreatureHelp, TheHandOverTheCreatureDoesNotTellAForcedMealInCreatureIsle)
+{
+	constexpr auto k_Isle = QuietRulesOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_EQ(TellingOfHandOver(Desire::Hunger, true, k_Isle), HandOverTelling::Skip);
+	EXPECT_EQ(TellingOfHandOver(Desire::Hunger, false, k_Isle), HandOverTelling::Tell);
+	EXPECT_EQ(TellingOfHandOver(Desire::Water, false, k_Isle), HandOverTelling::Nothing);
+	EXPECT_EQ(TellingOfHandOver(Desire::Play, true, k_Isle), HandOverTelling::Tell);
+	EXPECT_EQ(TellingOfHandOver(Desire::Hunger, true, {}), HandOverTelling::Tell);
+	EXPECT_EQ(TellingOfHandOver(Desire::Water, false, {}), HandOverTelling::Tell);
+}
+
+TEST(CreatureHelp, TheTykeThatCannotCopyHasATextOfItsOwn)
+{
+	const auto numbers = openblack::help_numbers::NumbersOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_EQ(Text(Kind::MiscellaneousStacked, k_TykeNotYetAble, std::nullopt, numbers), k_TykeNotYetAbleText);
 }

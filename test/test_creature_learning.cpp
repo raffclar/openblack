@@ -1700,6 +1700,45 @@ TEST(CreatureWatching, LearnsAMiracleBySightingsAndSpecies)
 	EXPECT_FALSE(again.meter.has_value());
 }
 
+// In Creature Isle, only the sighting that completes the count tells that the creature learnt the miracle. It also fills
+// the meter when it counts for more than the sightings that were left.
+TEST(CreatureWatching, TheIsleTellsOnceThatAMiracleIsLearnt)
+{
+	const std::vector<creature_watching::MiracleRule> miracles {{.name = "Heal", .timesToSee = 4, .minPhase = 0}};
+	constexpr creature_watching::SightingsNeeded k_Once {.count = 4.0f, .showsLearntOnce = true};
+	auto knowledge = creature_watching::StartKnowledge({}, miracles);
+	uint32_t turn = 100;
+	EXPECT_EQ(creature_watching::SeeMiracle(knowledge, 0, miracles, 13, turn, 3, k_Once).event,
+	          creature_watching::LearningEvent::NearlyLearnt);
+	turn += creature_watching::k_MiracleSightingTurns + 1;
+	// Two sightings more than it needs
+	const auto learnt = creature_watching::SeeMiracle(knowledge, 0, miracles, 13, turn, 3, k_Once);
+	EXPECT_TRUE(learnt.learnt);
+	EXPECT_EQ(learnt.event, creature_watching::LearningEvent::Learnt);
+	EXPECT_EQ(learnt.meter, 1.0f);
+	turn += creature_watching::k_MiracleSightingTurns + 1;
+	const auto again = creature_watching::SeeMiracle(knowledge, 0, miracles, 13, turn, 1, k_Once);
+	EXPECT_TRUE(again.learnt);
+	EXPECT_EQ(again.share, 1.0f);
+	EXPECT_FALSE(again.event.has_value());
+	EXPECT_FALSE(again.meter.has_value());
+	// It continues to count and to remember the sighting
+	EXPECT_EQ(knowledge.miraclesSeen[0].count, 7u);
+	EXPECT_EQ(knowledge.miraclesSeen[0].turn, turn);
+}
+
+// In the base game, a last sighting that counts for three more than the ones left does not fill the meter
+TEST(CreatureWatching, TheBaseGameMeterIsNotFullForALargeLastSighting)
+{
+	const std::vector<creature_watching::MiracleRule> miracles {{.name = "Heal", .timesToSee = 4, .minPhase = 0}};
+	constexpr creature_watching::SightingsNeeded k_Base {.count = 4.0f};
+	auto knowledge = creature_watching::StartKnowledge({}, miracles);
+	(void)creature_watching::SeeMiracle(knowledge, 0, miracles, 13, 100, 3, k_Base);
+	const auto learnt = creature_watching::SeeMiracle(knowledge, 0, miracles, 13, 200, 4, k_Base);
+	EXPECT_EQ(learnt.event, creature_watching::LearningEvent::Learnt);
+	EXPECT_FALSE(learnt.meter.has_value());
+}
+
 TEST(CreatureWatching, AMiracleSeenOnTurnZeroCountsAsNeverSeen)
 {
 	const std::vector<creature_watching::MiracleRule> miracles {{.name = "Heal", .timesToSee = 10, .minPhase = 0}};

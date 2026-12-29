@@ -22,9 +22,10 @@ namespace openblack::ecs::systems
 class CreatureHelpSystem final: public CreatureHelpSystemInterface
 {
 public:
-	/// The help texts of the game that the edition selected
-	explicit CreatureHelpSystem(help_numbers::Numbers numbers = {})
+	/// The help texts of the game that the edition selected, and when its help says nothing
+	explicit CreatureHelpSystem(help_numbers::Numbers numbers = {}, creature_help::QuietRules quiet = {})
 	    : _numbers(numbers)
+	    , _quiet(quiet)
 	{
 	}
 
@@ -51,6 +52,7 @@ private:
 	uint32_t _toldTurn {0};
 	std::vector<Told> _told;
 	help_numbers::Numbers _numbers;
+	creature_help::QuietRules _quiet;
 };
 
 } // namespace openblack::ecs::systems
