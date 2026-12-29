@@ -52,6 +52,8 @@ uniform vec4 u_fogAt;
 // x: 1 for the light the game gives the models it lights as it poses them (the hand, the glow over it), in place of
 // the usual model light (see PosedModelLightFactor). y: 1 for the land's light and colour of the model's place on the
 // map, with the weights of whole cells and no distance haze, as the phantom building of a scaffold takes them.
+// z: the colour of a material with no texture, 0xRRGGBB. w: 1 when that colour multiplies the object's colour before the
+// sun shades it. An unlit object does not take it.
 uniform vec4 u_lightRule;
 // A light that shines in a colour of its own (u_objectLook's), as the light out of an opened reward chest: x 1 for such a
 // light, y the bone of its solid vertices (all others are clear), zw the cosine and sine of its texture's turn. Its
@@ -510,7 +512,15 @@ void main()
 #endif // USE_INSTANCING
 	// The posed models the game lights as it poses them take their own rule
 	float lightFactor = u_lightRule.x > 0.5f ? PosedModelLightFactor(normal, localLight) : ModelLightFactor(normal, localLight);
-	v_color0 = vec4(ModelLightColour(colour, shadedElsewhere ? u_shadeAt.w : lightFactor), 1.0f);
+	vec3 litColour = colour;
+	if (u_lightRule.w > 0.5f)
+	{
+		vec3 material = vec3(floor(u_lightRule.z / 65536.0f), mod(floor(u_lightRule.z / 256.0f), 256.0f),
+		                     mod(u_lightRule.z, 256.0f));
+		// The game divides whole numbers. The half keeps an exact result from the step below it.
+		litColour = floor((colour * material + 0.5f) / 255.0f);
+	}
+	v_color0 = vec4(ModelLightColour(litColour, shadedElsewhere ? u_shadeAt.w : lightFactor), 1.0f);
 #ifndef USE_LIGHTMAP
 	if (u_landLight.z > 0.0f)
 	{

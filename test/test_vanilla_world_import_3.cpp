@@ -739,6 +739,59 @@ TEST(VanillaParticleImport, ReadsAContainerAndItsWholeEffect)
 	EXPECT_EQ(atom.current.alpha, 77.0f);
 }
 
+TEST(VanillaParticleImport, EachListKeepsTheOrderOfTheFile)
+{
+	// 2: the system, 3: its manager, 4 and 5: the first collections, 6 and 7: the atoms of the first one, 8 and 9: the
+	// collections of the first atom, 10: the look of the atoms
+	auto fake = GameAtTurn(5);
+	fake.Record(VanillaType::ParticleSystem).Ref("systemManager", 3);
+	fake.Record(VanillaType::ParticleManager)
+	    .Refs("managerRoots", {4, 5})
+	    .Value("managerInfo", std::array<float, 15> {})
+	    .Value("managerType", uint32_t {116});
+	const auto collection = [&fake](uint32_t group, const std::vector<uint32_t>& atoms) {
+		fake.Record(VanillaType::AtomCollection)
+		    .Refs("ruleData", {})
+		    .Value("collectionGroup", group)
+		    .Refs("collectionAtoms", atoms);
+	};
+	const auto atom = [&fake](float birth, const std::vector<uint32_t>& collections) {
+		fake.Record(VanillaType::AtomCore)
+		    .Refs("atomCollections", collections)
+		    .Refs("atomRuleData", {})
+		    .Refs("atomSounds", {})
+		    .Value("atomBirth", birth)
+		    .Value("atomPrevious", std::array<float, 14> {})
+		    .Value("atomCurrent", std::array<float, 14> {})
+		    .Value("atomRotation", std::array<float, 12> {})
+		    .Value("atomColour", std::array<uint8_t, 4> {})
+		    .Value("atomAnimation", std::array<uint32_t, 3> {})
+		    .Ref("atomRender", 10);
+	};
+	collection(1, {6, 7});
+	collection(2, {});
+	atom(4.0f, {8, 9});
+	atom(3.0f, {});
+	collection(3, {});
+	collection(4, {});
+	fake.Record(VanillaType::PointParticle);
+	const auto world = fake.Make();
+
+	const auto read = particle_import::ReadEffect(world, 2, SameNumber);
+	ASSERT_TRUE(read.effect.has_value()) << read.why;
+	const auto& roots = read.effect->state.roots;
+	ASSERT_EQ(roots.size(), 2U);
+	EXPECT_EQ(roots[0].group, 1);
+	EXPECT_EQ(roots[1].group, 2);
+	const auto& atoms = roots[0].atoms;
+	ASSERT_EQ(atoms.size(), 2U);
+	EXPECT_EQ(atoms[0].birth, 4.0f);
+	EXPECT_EQ(atoms[1].birth, 3.0f);
+	ASSERT_EQ(atoms[0].collections.size(), 2U);
+	EXPECT_EQ(atoms[0].collections[0].group, 3);
+	EXPECT_EQ(atoms[0].collections[1].group, 4);
+}
+
 TEST(VanillaParticleImport, AContainerOfAMiracleIsNotTaken)
 {
 	auto fake = GameAtTurn(5);

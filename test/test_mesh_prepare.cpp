@@ -460,6 +460,9 @@ TEST_F(MeshPrepare, AChangedMeshHasTheGeometryOfAMeshThatLoadsTheNewShape)
 		// The vertices stay at their address, thus only the revision tells a memo that they changed
 		EXPECT_EQ(geometry.positions.data(), address);
 		EXPECT_NE(geometry.revision, revision);
+		// The land shadow makes its triangles again only for another shape
+		EXPECT_EQ(changed.GetShapeRevision(), 1U);
+		EXPECT_EQ(loaded.GetShapeRevision(), 0U);
 	}
 }
 
