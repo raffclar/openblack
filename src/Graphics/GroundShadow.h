@@ -222,6 +222,28 @@ struct GroundShadow
 	/// near each shadow.
 	static void ShadowsOfBlocks(std::span<const Footprint> footprints, std::span<const glm::vec2> blocks,
 	                            std::vector<uint32_t>& firsts, std::vector<uint32_t>& shadows);
+
+	/// The thing that the hand of this computer's player holds takes no shadow of the creatures or of the hand. It thus
+	/// needs a draw of its own. Calls `draw(first, count)` for the instances before the thing, for the thing alone and for
+	/// the instances after it, in their order. Without the thing among the instances, all of them are one draw.
+	template <typename Draw>
+	static constexpr void ForEachRunAround(uint32_t first, uint32_t count, std::optional<uint32_t> alone, Draw&& draw)
+	{
+		if (!alone.has_value() || *alone < first || *alone - first >= count)
+		{
+			draw(first, count);
+			return;
+		}
+		if (const auto before = *alone - first; before > 0)
+		{
+			draw(first, before);
+		}
+		draw(*alone, 1);
+		if (const auto after = first + count - *alone - 1; after > 0)
+		{
+			draw(*alone + 1, after);
+		}
+	}
 };
 
 } // namespace openblack::graphics

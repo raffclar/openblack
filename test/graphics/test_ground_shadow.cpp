@@ -12,8 +12,10 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <optional>
 #include <random>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <glm/geometric.hpp>
@@ -596,4 +598,24 @@ TEST(GroundShadow, TheCellOfAPointIsTruncatedTowardsZero)
 	EXPECT_FALSE(GroundShadow::NearBlockShows({-5.0f, 0.0f, 155.0f}, sights));
 	// On the map, the point 60 units on z finds the near block (0, 1)
 	EXPECT_TRUE(GroundShadow::NearBlockShows({5.0f, 0.0f, 165.0f}, sights));
+}
+
+// The thing in the hand takes no moving shadow, so it has a draw of its own between the instances before and after it
+TEST(GroundShadow, TheThingInTheHandHasADrawOfItsOwn)
+{
+	using Runs = std::vector<std::pair<uint32_t, uint32_t>>;
+	const auto runsOf = [](uint32_t first, uint32_t count, std::optional<uint32_t> held) {
+		Runs runs;
+		GroundShadow::ForEachRunAround(first, count, held,
+		                               [&runs](uint32_t from, uint32_t length) { runs.emplace_back(from, length); });
+		return runs;
+	};
+	EXPECT_EQ(runsOf(10, 5, 12), (Runs {{10, 2}, {12, 1}, {13, 2}}));
+	EXPECT_EQ(runsOf(10, 5, 10), (Runs {{10, 1}, {11, 4}}));
+	EXPECT_EQ(runsOf(10, 5, 14), (Runs {{10, 4}, {14, 1}}));
+	EXPECT_EQ(runsOf(10, 1, 10), (Runs {{10, 1}}));
+	// With an empty hand, or with a thing of another mesh in it, one draw is enough
+	EXPECT_EQ(runsOf(10, 5, std::nullopt), (Runs {{10, 5}}));
+	EXPECT_EQ(runsOf(10, 5, 9), (Runs {{10, 5}}));
+	EXPECT_EQ(runsOf(10, 5, 15), (Runs {{10, 5}}));
 }

@@ -2498,8 +2498,12 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		}
 		if (draw.inHand)
 		{
-			_renderContext.inHandDraws.push_back(
-			    {.entity = entity, .mesh = draw.drawnMesh, .model = draw.model, .castModel = draw.model, .instance = idx});
+			_renderContext.inHandDraws.push_back({.entity = entity,
+			                                      .mesh = draw.drawnMesh,
+			                                      .model = draw.model,
+			                                      .castModel = draw.model,
+			                                      .instance = idx,
+			                                      .inOwnHand = registry.Get<const InHand>(entity).hand == DrawnHand()});
 		}
 		if (slots->second.perEntity && draw.placed)
 		{

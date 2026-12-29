@@ -109,6 +109,7 @@
 #include "Graphics/FizzDrawOrder.h"
 #include "Graphics/FrameBuffer.h"
 #include "Graphics/GraphicsHandleBgfx.h"
+#include "Graphics/GroundShadow.h"
 #include "Graphics/HandFaces.h"
 #include "Graphics/HandLight.h"
 #include "Graphics/HandReflection.h"
@@ -2131,6 +2132,12 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 	// The thing that the hand holds, mirrored in the sea: flat in the land's light, the land's colour and the haze that
 	// it kept the frame before, with nothing of its own added
 	std::optional<hand_reflection::HeldLook> heldReflection;
+	// The instance of the thing that the hand of this computer's player holds. While the hand holds it, the shadows of the
+	// hand and of the creatures do not fall on it.
+	const auto ownHeld = [&renderCtx]() -> std::optional<uint32_t> {
+		const auto held = std::ranges::find_if(renderCtx.inHandDraws, [](const auto& draw) { return draw.inOwnHand; });
+		return held != renderCtx.inHandDraws.end() ? std::optional(held->instance) : std::nullopt;
+	}();
 	const auto drawInstancesWith = [&](L3DMeshSubmitDesc& sd, entt::id_type meshId,
 	                                   const RenderContext::InstancedDrawDesc& placers, bool useMaterialBlending,
 	                                   uint32_t first, uint32_t count, const EntityPose* pose = nullptr,
@@ -2214,10 +2221,11 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		}
 		sd.snow = !inTemple && meshId != ecs::components::Hand::k_MeshId;
 		sd.snowByFace = placers.snowByFace;
-		// The villagers a script draws in high detail take no moving shadows, nor does the hand
+		// The villagers a script draws in high detail take no moving shadows, nor does the hand with the thing in it
 		const bool highDetail =
 		    std::ranges::any_of(renderCtx.highDetailDraws, [meshId](const auto& draw) { return draw.mesh == meshId; });
-		sd.groundShadows = meshId != ecs::components::Hand::k_MeshId && !highDetail;
+		const bool inOwnHand = ownHeld.has_value() && !instances.has_value() && count == 1 && first == *ownHeld;
+		sd.groundShadows = meshId != ecs::components::Hand::k_MeshId && !highDetail && !inOwnHand;
 		sd.unlit = placers.unlit;
 		// The creatures, the hand and the villagers a script draws in high detail are lit at every detail level
 		sd.alwaysLit = drawingCreatures || highDetail || meshId == ecs::components::Hand::k_MeshId;
@@ -2521,7 +2529,10 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 					return;
 				}
 				const auto last = *std::ranges::find_if(instances | std::views::reverse, seen);
-				drawInstancesWith(sd, meshId, placers, useMaterialBlending, *start, last + 1 - *start);
+				// The thing in the hand takes no moving shadows, so it has a draw of its own at its place in the order
+				GroundShadow::ForEachRunAround(*start, last + 1 - *start, ownHeld, [&](uint32_t from, uint32_t length) {
+					drawInstancesWith(sd, meshId, placers, useMaterialBlending, from, length);
+				});
 				return;
 			}
 			for (uint32_t instance = first; instance < first + count; ++instance)
