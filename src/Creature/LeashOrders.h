@@ -336,6 +336,19 @@ constexpr float k_FightFaceSeconds = 0.1f;
 /// Answering an order on a fish farm, the creature doesn't nod. It does not nod when it kicks a ball either.
 [[nodiscard]] bool Acknowledges(const std::vector<Attempt>& attempts);
 
+/// What an order on a thing does after the creature starts its plan
+struct AfterOrder
+{
+	/// Told again before the plan of the last order is done, the creature runs
+	bool runsWhenToldAgain {true};
+	/// On the leashes that teach, the creature learns from the order which desire to act on the thing with
+	bool teaches {true};
+
+	bool operator==(const AfterOrder&) const = default;
+};
+/// An order to fish does not make the creature run, and it teaches nothing
+[[nodiscard]] AfterOrder AfterOrderOf(Attempt attempt);
+
 /// What an order does to what the creature does now, as it starts the plan of the order
 struct Interruption
 {

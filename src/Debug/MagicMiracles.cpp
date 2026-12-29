@@ -23,7 +23,7 @@
 #include "Camera/Camera.h"
 #include "Common/DebugActRuns.h"
 #include "Common/DebugMagicWeatherActRuns.h"
-#include "Creature/CreatureSpells.h"
+#include "CreatureSpellsText.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Player.h"
@@ -45,12 +45,9 @@ using namespace openblack::debug::gui;
 
 namespace
 {
-constexpr std::array k_PhaseNames {"off", "waiting", "starting", "holding", "finishing"};
 constexpr std::array k_HandResults {"",           "took a miracle",  "readied",          "cast",
                                     "cast, held", "not ready",       "can't cast there", "let go",
                                     "dropped",    "no circle drawn", "powered up",       "stored"};
-constexpr std::array k_CreatureSpellNames {"Freeze", "Small", "Big",    "Weak",       "Strong", "Fat", "Thin",    "Invisible",
-                                           "Nice",   "Nasty", "Hungry", "Frightened", "Tired",  "Ill", "Thirsty", "Itchy"};
 
 using player_commands::DebugMagic;
 
@@ -322,16 +319,8 @@ void Magic::DrawMiracles() noexcept
 	{
 		Locator::entitiesRegistry::value().Each<const ecs::components::CreatureSpells>(
 		    [](entt::entity entity, const ecs::components::CreatureSpells& component) {
-			    std::string line = fmt::format("Creature {}:", static_cast<uint32_t>(entity));
-			    for (size_t i = 0; i < creature_spells::k_SpellCount; ++i)
-			    {
-				    const auto& slot = component.spells.slots.at(i);
-				    if (slot.phase != creature_spells::Phase::Off)
-				    {
-					    line += fmt::format(" {} ({}, {} turns)", k_CreatureSpellNames.at(i),
-					                        k_PhaseNames.at(static_cast<size_t>(slot.phase)), slot.turnsLeft);
-				    }
-			    }
+			    const auto line = fmt::format("Creature {}:{}", static_cast<uint32_t>(entity),
+			                                  debug::creature_spells_text::ActiveSpells(component.spells));
 			    ImGui::TextUnformatted(line.c_str());
 			    if (component.freeze > 0.0f || component.fizz > 0.0f)
 			    {

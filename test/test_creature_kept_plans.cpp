@@ -20,6 +20,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "InfoConstants.h"
@@ -83,6 +84,16 @@ protected:
 		_minds.MindTurnStart(_creature);
 		_minds.MindTurn(_creature);
 		_minds.DesiresTurn(_creature);
+	}
+
+	/// The creature copies the player. It did the first action of the copy, so the next decision starts the next stage.
+	void CopyThePlayer() { Mind().learnt->mimicry = creature_watching::Mimicry {.done = 1, .limit = 3}; }
+	[[nodiscard]] creature_watching::MimicStage CopyStageAfterDecision()
+	{
+		auto& mind = Mind();
+		mind.turn = mind.plannedTurn + 1;
+		_minds.PlanCreatureTurn(_creature);
+		return mind.learnt->mimicry->stage;
 	}
 
 	std::unique_ptr<InfoConstants> _info;
@@ -193,4 +204,36 @@ TEST_F(CreatureKeptPlans, AForcedPlanWithNothingThatItIsAboutKeepsNone)
 	const auto& plan = Mind().planner.current;
 	ASSERT_TRUE(plan.has_value());
 	EXPECT_FALSE(plan->activityObject.has_value());
+}
+
+// While a script controls the creature, the creature does not continue to copy the player. It continues when the script
+// lets it go.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureKeptPlans, ACreatureUnderAScriptDoesNotCopyThePlayer)
+{
+	using enum creature_watching::MimicStage;
+	auto& registry = Locator::entitiesRegistry::value();
+	ASSERT_TRUE(Mind().learnt.has_value());
+	CopyThePlayer();
+	registry.Assign<ScriptControlled>(_creature);
+	EXPECT_EQ(CopyStageAfterDecision(), Notice);
+	registry.Remove<ScriptControlled>(_creature);
+	EXPECT_EQ(CopyStageAfterDecision(), CopyAction);
+}
+
+// An agenda that waits to go past the empty last stage of its last step still runs. The copy of the player waits for its
+// end, so the action of the agenda counts.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureKeptPlans, TheCopyOfThePlayerWaitsForAnAgendaThatEndsOnTheNextTurn)
+{
+	using enum creature_watching::MimicStage;
+	auto& mind = Mind();
+	ASSERT_TRUE(mind.learnt.has_value());
+	CopyThePlayer();
+	creature_mind::Plan(mind.idle, creature_mind::Activity::Planned, {{.kind = creature_mind::Step::Kind::WaitUntilFree}});
+	mind.idle.step = mind.idle.agenda.size();
+	mind.idle.endsNextTurn = mind.idle.serial;
+	EXPECT_EQ(CopyStageAfterDecision(), Notice);
+	mind.idle.endsNextTurn.reset();
+	EXPECT_EQ(CopyStageAfterDecision(), CopyAction);
 }

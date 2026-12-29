@@ -247,8 +247,9 @@ void WriteCreatureSpawn(Writer& out, const EditorCreatureSpawn& spawn)
 	}
 }
 
-/// Reads a new creature of the editor. The species is one of the creatures of the game, the owner is one of the players,
-/// and each tattoo has a known design and site.
+/// Reads a new creature of the editor. The species is one of the creatures of the two games, the owner is one of the
+/// players, and each tattoo has a known design and site. The game that makes the creature refuses a species that it does
+/// not have.
 DecodeError ReadCreatureSpawn(Reader& in, EditorCreatureSpawn& spawn)
 {
 	spawn.species = in.Byte();
@@ -273,7 +274,7 @@ DecodeError ReadCreatureSpawn(Reader& in, EditorCreatureSpawn& spawn)
 		return DecodeError::Truncated;
 	}
 	const bool known = spawn.species > static_cast<uint8_t>(CreatureType::Unknown) &&
-	                   spawn.species <= static_cast<uint8_t>(k_BaseCreatureSpeciesCount) &&
+	                   spawn.species < static_cast<uint8_t>(CreatureType::_COUNT) &&
 	                   spawn.owner < static_cast<uint8_t>(PlayerNames::_COUNT) && hasTattoos <= 1;
 	const bool tattoosKnown = std::ranges::all_of(spawn.tattoos, [](const auto& slot) {
 		return slot.design < creature_tattoo::k_DesignCount && slot.site <= creature_tattoo::k_NoSite;

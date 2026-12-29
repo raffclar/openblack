@@ -3543,6 +3543,7 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	}
 	const bool previously = OrderInForce(creature);
 	std::optional<Desire> desire;
+	orders::AfterOrder after;
 	bool fight = false;
 	for (const auto attempt : attempts)
 	{
@@ -3623,6 +3624,7 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 		}
 		if (desire.has_value())
 		{
+			after = orders::AfterOrderOf(attempt);
 			break;
 		}
 	}
@@ -3634,7 +3636,7 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	}
 	auto* mind = MindOf(registry, creature);
 	// Told again before it was done, it runs
-	if (previously && mind != nullptr)
+	if (previously && after.runsWhenToldAgain && mind != nullptr)
 	{
 		for (auto& step : mind->idle.agenda)
 		{
@@ -3651,7 +3653,7 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	         {.kind = creature_help::Kind::CurrentDesire, .parameter = static_cast<uint32_t>(*desire), .thing = object});
 	MarkOrder(creature, object, objectAt, fight);
 	// What it is shown on the aggression and compassion leashes teaches it which desire to act on such things with
-	if (auto lessons = leash::LessonsFor(type, isCreature); mind != nullptr && !lessons.empty())
+	if (auto lessons = leash::LessonsFor(type, isCreature); after.teaches && mind != nullptr && !lessons.empty())
 	{
 		mind->leash.shown.push_back({.object = entt::to_integral(object), .type = type, .lessons = std::move(lessons)});
 	}

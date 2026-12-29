@@ -15,6 +15,7 @@
 
 #include <glm/vec3.hpp>
 
+#include "3D/CreatureBody.h"
 #include "Creature/CreatureMorph.h"
 #include "Creature/LeashRules.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -245,6 +246,11 @@ entt::entity ApplyCreatureSpawn(const player_commands::EditorCreatureSpawn& spaw
 {
 	using ecs::archetypes::CreatureArchetype;
 	if (CreatureSpawnRefusal(spawn).has_value() || !Locator::entitiesRegistry::has_value())
+	{
+		return entt::null;
+	}
+	// Each computer has the same creatures in its info. A species of the other game makes no creature.
+	if (creature::InfoRow(static_cast<CreatureType>(spawn.species)) >= CreatureSpeciesCount())
 	{
 		return entt::null;
 	}
