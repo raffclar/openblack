@@ -84,8 +84,8 @@ protected:
 		CreatureMindSystem minds(creature_build_help::Rule {}, creature_planned_build::Rule {}, creature_tyke::SightingRule {},
 		                         creature_friendship::FriendRule {}, false, 0U, creature_self_fast::Rule {},
 		                         creature_spell_casting::FightGestureRule {}, creature_mind::StartFireAgenda::None, true, false,
-		                         false, false, false, std::nullopt, false, false, false,
-		                         creature_spell_casting::FizzlesBeforeItPays(game));
+		                         false, false, false, std::nullopt, false, false, creature_turn_order::HoldAndFaintRule {},
+		                         false, creature_spell_casting::FizzlesBeforeItPays(game));
 		auto& registry = Locator::entitiesRegistry::value();
 		const auto creature = registry.Create();
 		registry.Assign<Creature>(creature);
