@@ -43,6 +43,7 @@
 #include "Creature/CreatureHandGlow.h"
 #include "ECS/Archetypes/ArenaArchetype.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
+#include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Cloud.h"
 #include "ECS/Components/ComputerPlayer.h"
 #include "ECS/Components/Creature.h"
@@ -648,6 +649,8 @@ std::vector<world_save::PendingChunk> world_save::SaveWorld(const entt::meta_ctx
 	// A saved game keeps the entities and the context of the registry with the values that its load gives back. The
 	// world gets its own values again after the copy of these blocks.
 	std::optional<SavedGameForm> form;
+	// Neither kind of file keeps the things that only the frames of this computer make
+	std::optional<WithoutDrawnThings> withoutDrawnThings(std::in_place, registry.Underlying());
 	if (kind == LoadKind::SavedGame)
 	{
 		form.emplace(registry, CreedPowersComeBack());
@@ -675,6 +678,7 @@ std::vector<world_save::PendingChunk> world_save::SaveWorld(const entt::meta_ctx
 		       return bytes;
 	       }});
 	timed(ready(gamesave::k_ContextTag, reflection::SaveValue(reflection, registry.Context(), &summary.context)));
+	withoutDrawnThings.reset();
 	form.reset();
 	timed(ClockChunk(kind));
 	if (Locator::camera::has_value())
@@ -815,6 +819,8 @@ std::optional<reflection::WorldLoadReport> world_save::LoadEntities(const entt::
 	{
 		ForgetTempleRooms(registry.Underlying());
 	}
+	// A file of an older build keeps the numbers of the things that its frames made
+	ForgetDrawnThings(registry.Underlying());
 	// What the hand holds stays in the hand: the hand's grab and the held thing are components. The physics takes its
 	// bodies back with the running state of the systems.
 	// A walk along a camera track takes its track again from the land's tracks, by its number
@@ -984,6 +990,15 @@ void world_save::ForgetUnsavedValues(entt::registry& registry)
 	    [](components::ComputerPlayer& player) { computer_player::StartAgainAfterLoad(player); });
 }
 
+void world_save::ForgetDrawnThings(entt::registry& registry)
+{
+	registry.view<components::AnimatedStaticPose>().each([](components::AnimatedStaticPose& pose) {
+		pose.stones.clear();
+		pose.pivot = entt::null;
+		pose.arm = entt::null;
+	});
+}
+
 void world_save::ForgetUnsavedCreatureState(entt::registry& registry, entt::entity creature)
 {
 	registry.remove<components::CreatureFriends>(creature);
@@ -1103,6 +1118,30 @@ world_save::SavedGameForm::~SavedGameForm()
 		}
 	}
 	_registry.Context().globalStatistics.townsAtStart = _kept->townsAtStart;
+}
+
+world_save::WithoutDrawnThings::WithoutDrawnThings(entt::registry& registry)
+    : _registry(registry)
+{
+	for (auto&& [entity, pose] : registry.view<const components::AnimatedStaticPose>().each())
+	{
+		if (!pose.stones.empty() || pose.pivot != entt::null || pose.arm != entt::null)
+		{
+			_kept.push_back({.owner = entity, .stones = pose.stones, .pivot = pose.pivot, .arm = pose.arm});
+		}
+	}
+	ForgetDrawnThings(registry);
+}
+
+world_save::WithoutDrawnThings::~WithoutDrawnThings()
+{
+	for (auto& [owner, stones, pivot, arm] : _kept)
+	{
+		auto& pose = _registry.get<components::AnimatedStaticPose>(owner);
+		pose.stones = std::move(stones);
+		pose.pivot = pivot;
+		pose.arm = arm;
+	}
 }
 
 void world_save::RemoveSavedSkyClouds(entt::registry& registry)
