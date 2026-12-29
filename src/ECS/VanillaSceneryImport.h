@@ -238,6 +238,28 @@ struct ImportedStatics
 /// The still things and the loose things of the world. A thing without a row of its table goes into the skipped list.
 [[nodiscard]] ImportedStatics ReadStatics(const gamesave::VanillaWorld& world);
 
+/// A one-shot globe of the file that no dispenser keeps
+struct ImportedGlobe
+{
+	uint32_t number {0};
+	SpellSeedType seed {SpellSeedType::None};
+	int32_t powerUp {0};
+	/// Multiplies the prayer power and the time of the cast
+	float multiplier {1.0f};
+	gamesave::MapCoords position;
+};
+
+struct ImportedGlobes
+{
+	/// In the order of the file
+	std::vector<ImportedGlobe> globes;
+	std::vector<std::string> skipped;
+};
+
+/// The one-shot globes of the world. A globe that a dispenser made and still keeps comes with its dispenser, so it is not
+/// here. A globe without a place or a row of the table of seeds goes into the skipped list.
+[[nodiscard]] ImportedGlobes ReadGlobes(const gamesave::VanillaWorld& world);
+
 /// An animal of the file: a bird or a grazer of the land, or an animal of a temple
 struct ImportedAnimal
 {

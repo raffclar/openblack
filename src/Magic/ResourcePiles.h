@@ -144,7 +144,9 @@ enum class PourTaker : uint8_t
 /// A pile that leads on to another of the same store holds no more than it is drawn full at; the last of a store's and
 /// the miracles' piles hold all they are given
 [[nodiscard]] bool IsCapped(PotInfo nextPotForResource);
-/// What a pile takes of what it is given
+/// What a pile takes of what it is given. A capped pile that holds more than its maximum gives back what is over it: the
+/// amount is then the negative difference as an unsigned number. When the caller adds it to the pile and subtracts it from
+/// what is left to give, the pile holds its maximum and nothing is lost.
 [[nodiscard]] uint32_t AmountTaken(uint32_t holds, uint32_t given, uint32_t maximum, bool capped);
 
 /// One of a store's piles as it is filled: what it is drawn full at and whether it holds no more than that

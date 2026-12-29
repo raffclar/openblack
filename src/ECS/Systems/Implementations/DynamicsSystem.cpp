@@ -16,6 +16,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -599,6 +600,33 @@ std::vector<physics::Ellipsoid> DynamicsSystem::CreatureSkeleton(entt::entity cr
 	return skeleton;
 }
 
+namespace
+{
+struct BoneSphere
+{
+	glm::vec3 centre {0.0f};
+	float radius {0.0f};
+};
+
+/// The sphere about the origins of the bones as they are posed. Its centre is the mean of the origins.
+BoneSphere SphereAboutBones(std::span<const physics::Ellipsoid> skeleton)
+{
+	BoneSphere sphere;
+	for (const auto& part : skeleton)
+	{
+		sphere.centre += glm::vec3(part.localToWorld[3]);
+	}
+	// The game multiplies the sum by one over the count, and adds the squares from z to x
+	sphere.centre *= 1.0f / static_cast<float>(skeleton.size());
+	for (const auto& part : skeleton)
+	{
+		sphere.radius =
+		    std::max(sphere.radius, x87::Distance<x87::SumOrder::Zyx>(glm::vec3(part.localToWorld[3]), sphere.centre));
+	}
+	return sphere;
+}
+} // namespace
+
 std::unique_ptr<physics::Body> DynamicsSystem::MakeCreatureBody(entt::entity creature, const physics::Material& material)
 {
 	auto skeleton = CreatureSkeleton(creature);
@@ -606,23 +634,12 @@ std::unique_ptr<physics::Body> DynamicsSystem::MakeCreatureBody(entt::entity cre
 	{
 		return nullptr;
 	}
-	// Its body is the sphere about its bones' origins as they are posed: a point at each, though each sits on the centre
-	// in the body's own frame
+	// A point stands at the origin of each bone, though each point sits on the centre in the frame of the body
 	std::vector<glm::vec3> origins;
 	origins.reserve(skeleton.size());
-	glm::vec3 centre(0.0f);
-	for (const auto& part : skeleton)
-	{
-		origins.emplace_back(part.localToWorld[3]);
-		centre += origins.back();
-	}
-	// The game multiplies the sum by one over the count, and adds the squares from z to x
-	centre *= 1.0f / static_cast<float>(origins.size());
-	float radius = 0.0f;
-	for (const auto& point : origins)
-	{
-		radius = std::max(radius, x87::Distance<x87::SumOrder::Zyx>(point, centre));
-	}
+	std::ranges::transform(skeleton, std::back_inserter(origins),
+	                       [](const physics::Ellipsoid& part) { return glm::vec3(part.localToWorld[3]); });
+	const auto [centre, radius] = SphereAboutBones(skeleton);
 	auto body = std::make_unique<physics::Body>(
 	    physics::BodySetup {.mass = physics::shapes::k_CreatureMass, .material = material, .dynamic = false},
 	    physics::shapes::Creature(radius, origins.size()));
@@ -1155,11 +1172,14 @@ void DynamicsSystem::BeginTurn()
 			entry.body->density += turn::k_CorpseSoaking;
 		}
 		entry.body->BeginTurn();
-		// A creature's skeleton is hit as it is posed at the end of its newest game turn
+		// A creature's skeleton is hit as it is posed at the end of its newest game turn. The end of each physics turn moves
+		// the centre of a resting body to the place of its object, thus the sphere goes back about the bones here.
 		if (Entities().AllOf<Creature>(entry.entity))
 		{
 			if (auto skeleton = CreatureSkeleton(entry.entity); !skeleton.empty())
 			{
+				const auto [centre, radius] = SphereAboutBones(skeleton);
+				entry.body->MoveSphere(centre, radius);
 				entry.body->SetSkeleton(std::move(skeleton));
 			}
 		}

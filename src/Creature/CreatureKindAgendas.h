@@ -51,7 +51,8 @@ constexpr float k_FaceStoreForWoodSeconds = 0.1f;
 constexpr float k_PracticeThrowHeights = 3.0f;
 
 /// Throwing a toy at a thing: half the time a happy jump first; picking the toy up; going to where it can throw at the
-/// thing and throwing the toy at it, angry, watching it; then half the time another happy jump
+/// thing and throwing the toy at it, angry, watching it; then half the time another happy jump. The throw aims at the
+/// thing itself at the moment of the throw: at its middle, and in front of it when it walks.
 [[nodiscard]] std::vector<Step> ThrowToyAt(uint32_t toy, uint32_t target, glm::vec2 targetPoint, float height,
                                            const Random& random);
 constexpr uint32_t k_HappyAroundToyThrowLots = 2;

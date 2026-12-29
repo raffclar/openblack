@@ -299,6 +299,13 @@ void Body::SetSkeleton(std::vector<Ellipsoid> bones)
 	_bones = std::move(bones);
 }
 
+void Body::MoveSphere(glm::vec3 centre, float radius)
+{
+	_centre = centre;
+	_radius = radius;
+	PointsMoved(false, glm::vec3(0.0f));
+}
+
 void Body::SettleOnLand(const Ground& ground, bool noPullDown, bool alignToSlope)
 {
 	if (alignToSlope)

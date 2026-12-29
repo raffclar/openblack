@@ -54,6 +54,9 @@ TEST(CreatureActionAgendas, HurlingPicksUpWhatToThrowThenThrowsItAtTheThing)
 	EXPECT_EQ(agenda[2].face, creature_face::Cue::Anger);
 	EXPECT_EQ(agenda[3].order.kind, ObjectOrder::Kind::Throw);
 	EXPECT_EQ(agenda[3].order.point, glm::vec2(10.0f, 20.0f));
+	// The creature aims at the thing where it is when the throw starts, not at the ground there
+	EXPECT_EQ(agenda[3].order.object, 9u);
+	EXPECT_TRUE(agenda[3].order.atObject);
 	// The throw finishes the action, which sees to whichever desire it served
 	EXPECT_EQ(agenda[3].effect, Effect::None);
 	ASSERT_TRUE(agenda[3].gaze.has_value());

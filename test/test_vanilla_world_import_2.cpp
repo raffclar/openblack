@@ -909,6 +909,83 @@ TEST(VanillaWorldImport, ReadsTheValuesOfAWorkshopAndItsWoodPile)
 	EXPECT_EQ(abode.piles[0].amount, 450U);
 }
 
+// No save file of the tests has a miracle dispenser, so the record has the names that the reader gives its values
+TEST(VanillaWorldImport, ReadsTheMiracleDispensersOfATown)
+{
+	auto fake = GameAtTurn(100);
+	// 2: the town, 3: a dispenser with a globe, 4: the globe, 5: a dispenser that counts, 6: a globe that went
+	fake.Record(VanillaType::Town).Position(0, 0).Value<uint32_t>("id", 0).Refs("abodes", {5, 3});
+	const auto dispenser = [&fake](uint32_t globe, uint32_t turns, uint32_t active, MagicType miracle) {
+		fake.Record(VanillaType::SpellDispenser)
+		    .Position(1000, 2000)
+		    .Value("info", AbodeRowNumber(AbodeInfo::NorseSpellDispenser))
+		    .Value("heading", 1.5f)
+		    .Value("scale", 1.0f)
+		    .Value("life", 0.75f)
+		    .Value("built", 0.5f)
+		    .Ref("town", 2)
+		    .Ref("dispenserGlobe", globe)
+		    .Value<uint32_t>("dispenserTurns", turns)
+		    .Value<uint32_t>("dispenserPeriod", 300)
+		    .Value<uint32_t>("dispenserActive", active)
+		    .Value("dispenserMiracle", static_cast<uint32_t>(miracle));
+	};
+	dispenser(4, 0, 1, MagicType::Heal);
+	fake.Record(VanillaType::OneOffSpellSeed).Position(1000, 2000);
+	dispenser(6, 41, 0, MagicType::Food);
+	fake.Record(VanillaType::OneOffSpellSeed).Position(1000, 2000).Destroyed();
+	const auto imported = world_import::ReadTowns(fake.Make());
+	EXPECT_TRUE(imported.abodes.empty());
+	ASSERT_EQ(imported.dispensers.size(), 2U);
+	const auto& first = imported.dispensers[0];
+	EXPECT_EQ(first.number, 3U);
+	EXPECT_EQ(first.row, AbodeInfo::NorseSpellDispenser);
+	EXPECT_EQ(first.town, 2U);
+	EXPECT_EQ(first.position.x, 1000);
+	EXPECT_EQ(first.position.z, 2000);
+	EXPECT_EQ(first.heading, 1.5f);
+	EXPECT_EQ(first.life, 0.75f);
+	EXPECT_EQ(first.built, 0.5f);
+	EXPECT_EQ(first.miracle, MagicType::Heal);
+	EXPECT_EQ(first.timer.tick, 0U);
+	EXPECT_EQ(first.timer.period, 300U);
+	EXPECT_TRUE(first.timer.active);
+	EXPECT_TRUE(first.hasGlobe);
+	const auto& second = imported.dispensers[1];
+	EXPECT_EQ(second.miracle, MagicType::Food);
+	EXPECT_EQ(second.timer.tick, 41U);
+	EXPECT_FALSE(second.timer.active);
+	EXPECT_FALSE(second.hasGlobe);
+}
+
+TEST(VanillaWorldImport, ReadsTheOneShotGlobesThatNoDispenserKeeps)
+{
+	auto fake = GameAtTurn(100);
+	const auto globe = [&fake](int32_t x, uint32_t seed, uint32_t powerUp, float multiplier) -> auto& {
+		return fake.Record(VanillaType::OneOffSpellSeed)
+		    .Position(x, 2000)
+		    .Value<uint32_t>("globePowerUp", powerUp)
+		    .Value<uint32_t>("globeSeed", seed)
+		    .Value("globeMultiplier", multiplier);
+	};
+	// 2: a dispenser that keeps 3, 4: a globe on the land, 5: a globe that went, 6: a globe of no seed
+	fake.Record(VanillaType::SpellDispenser).Position(1000, 2000).Ref("dispenserGlobe", 3);
+	globe(1000, 7, 0, 1.0f);
+	globe(3000, 7, 0xFFFFFFFF, 1.5f);
+	globe(4000, 7, 0, 1.0f).Destroyed();
+	globe(5000, 30, 0, 1.0f);
+	const auto imported = world_import::ReadGlobes(fake.Make());
+	ASSERT_EQ(imported.globes.size(), 1U);
+	const auto& loose = imported.globes[0];
+	EXPECT_EQ(loose.number, 4U);
+	EXPECT_EQ(loose.seed, static_cast<SpellSeedType>(7));
+	EXPECT_EQ(loose.powerUp, -1);
+	EXPECT_EQ(loose.multiplier, 1.5f);
+	EXPECT_EQ(loose.position.x, 3000);
+	EXPECT_EQ(loose.position.z, 2000);
+	EXPECT_EQ(imported.skipped.size(), 1U);
+}
+
 TEST(VanillaWorldImport, TheTribesCountBackFromTheirFirstRow)
 {
 	EXPECT_EQ(world_import::TribeRowOf(742), Tribe::CELTIC);
