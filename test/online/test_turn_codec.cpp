@@ -559,7 +559,7 @@ Action RandomAction(std::mt19937& random)
 		                           .number = bits(random),
 		                           .amount = number()};
 	case 58:
-		return EditorCreatureSpawn {.species = static_cast<uint8_t>(1 + (bits(random) % 17)),
+		return EditorCreatureSpawn {.species = static_cast<uint8_t>(1 + (bits(random) % 19)),
 		                            .owner = static_cast<uint8_t>(bits(random) % 8),
 		                            .position = vector(),
 		                            .radians = number(),
@@ -609,7 +609,7 @@ Action RandomAction(std::mt19937& random)
 	case 64:
 		return EditorMindLoad {.use = EditorMindLoad::Use::Spawn,
 		                       .file = (static_cast<uint64_t>(bits(random)) << 32U) | bits(random),
-		                       .spawn = {.species = static_cast<uint8_t>(1 + (bits(random) % 17)),
+		                       .spawn = {.species = static_cast<uint8_t>(1 + (bits(random) % 19)),
 		                                 .owner = static_cast<uint8_t>(bits(random) % 8),
 		                                 .position = vector(),
 		                                 .radians = number(),
@@ -2064,6 +2064,24 @@ TEST(TurnCodec, TheDecoderRefusesANewCreatureOfNoSpeciesOrNoPlayer)
 	auto truncated = encode(spawn);
 	truncated.pop_back();
 	EXPECT_NE(Decode(truncated).error, DecodeError::None);
+}
+
+// The creature tools of Creature Isle also make the chicken and the crocodile, which come after the species of the base
+// game
+TEST(TurnCodec, TheDecoderTakesANewCreatureOfEachSpecies)
+{
+	for (auto species = static_cast<uint8_t>(CreatureType::Unknown) + 1; species < static_cast<int>(CreatureType::_COUNT);
+	     ++species)
+	{
+		const EditorCreatureSpawn spawn {.species = static_cast<uint8_t>(species), .owner = 0};
+		const EditorMindLoad load {.use = EditorMindLoad::Use::Spawn, .file = 5, .spawn = spawn};
+		const auto decoded = Decode(Encode(Frame {CommandBlock {.sequence = 0, .turn = 0, .actions = {spawn, load}}}));
+		ASSERT_EQ(decoded.error, DecodeError::None) << species;
+		const auto& actions = std::get<CommandBlock>(*decoded.frame).actions;
+		ASSERT_EQ(actions.size(), 2u);
+		EXPECT_EQ(std::get<EditorCreatureSpawn>(actions[0]), spawn);
+		EXPECT_EQ(std::get<EditorMindLoad>(actions[1]), load);
+	}
 }
 
 TEST(TurnCodec, TheDecoderRefusesAMindFileOfNoUseOrABadNewCreature)
