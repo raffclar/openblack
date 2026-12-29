@@ -37,6 +37,16 @@ inline constexpr float k_DefaultMindFrameBudgetMs = 8.0f;
 	return k_DefaultMindFrameBudgetMs;
 }
 
+/// Whether the next turn can start in a frame in which a turn ended. If the next turn can stop between two players, the
+/// frame first draws the end of the last turn, so that the creatures and their eyes get the pose of that turn. If the
+/// next turn stopped in the same frame, the frame would draw the bones of the new pose at the old place of the body. The
+/// eyes would then stay outside their sockets. A turn that cannot stop starts at once, so that a computer that is behind
+/// the game server catches up.
+[[nodiscard]] constexpr bool NextTurnStartsInFrame(bool turnEndedInFrame, bool nextTurnCanStop) noexcept
+{
+	return !turnEndedInFrame || !nextTurnCanStop;
+}
+
 /// The time that the turns of the players, with their computer minds, can use in one frame. When the players of a turn
 /// use all of it, the turn stops between two players and continues in the next frame (deviation row 288). It keeps no game
 /// state, and it never changes the world: it changes only the frame in which each player does its turn.
