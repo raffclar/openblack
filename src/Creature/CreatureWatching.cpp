@@ -322,6 +322,7 @@ Progress creature_watching::SeeMiracle(Knowledge& knowledge, size_t miracle, std
 		return {.ignored = true, .event = LearningEvent::TooYoung};
 	}
 	auto& seen = knowledge.miraclesSeen[miracle];
+	const bool completeBefore = sightings.count <= static_cast<float>(seen.count);
 	// A sighting soon after the last doesn't count, but is remembered as the last. A last sighting on turn 0 counts as
 	// none, so the next sighting always counts.
 	if (!seen.turn.has_value() || *seen.turn == 0 || turn - *seen.turn > k_MiracleSightingTurns)
@@ -334,6 +335,11 @@ Progress creature_watching::SeeMiracle(Knowledge& knowledge, size_t miracle, std
 	const auto count = static_cast<float>(seen.count);
 	if (needed <= count)
 	{
+		if (sightings.showsLearntOnce)
+		{
+			return completeBefore ? Progress {.learnt = true, .share = 1.0f}
+			                      : Progress {.learnt = true, .share = 1.0f, .event = LearningEvent::Learnt, .meter = 1.0f};
+		}
 		// The meter shows it full for the first few sightings beyond those needed
 		Progress progress {.learnt = true, .share = 1.0f, .event = LearningEvent::Learnt};
 		if (count - needed < k_LearntMeterSightings)

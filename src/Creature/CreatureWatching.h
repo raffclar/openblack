@@ -218,6 +218,9 @@ constexpr uint32_t k_MinWatchPhase = 3;
 struct SightingsNeeded
 {
 	float count {0.0f};
+	/// Only the sighting that completes the count tells that the creature learnt the miracle and fills the meter. In the
+	/// base game, each later sighting tells it again, and the meter is full for the first of them.
+	bool showsLearntOnce {false};
 };
 /// The same, with the sightings that the creature needs
 [[nodiscard]] Progress SeeMiracle(Knowledge& knowledge, size_t miracle, std::span<const MiracleRule> rules, uint32_t phase,

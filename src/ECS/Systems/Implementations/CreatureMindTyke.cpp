@@ -152,7 +152,8 @@ creature_watching::SightingsNeeded CreatureMindSystem::SightingsNeededOf(entt::e
 	            .tyke = registry.AllOf<Tyke>(creature),
 	            .needsAnotherMiracle =
 	                prerequisite.has_value() && prerequisite->kind == creature_watching::Prerequisite::Kind::Miracle,
-	        })};
+	        }),
+	        .showsLearntOnce = _sightings.showsLearntOnce};
 }
 
 std::optional<entt::entity> CreatureMindSystem::FirstTykeOf(entt::entity creature)
