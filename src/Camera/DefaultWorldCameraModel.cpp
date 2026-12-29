@@ -50,6 +50,7 @@
 #include "Help/HelpProfile.h"
 #include "Input/GameActionMapInterface.h"
 #include "Locator.h"
+#include "LookAt.h"
 #include "ScriptCameraModel.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
@@ -115,7 +116,7 @@ float PointDistanceAlongLineSegment(const glm::vec3& p1, const glm::vec3& p2, co
 	const glm::vec3 v13 = p3 - p1; // Vector from p1 to p3
 
 	// Normalize v12 to get its direction
-	const glm::vec3 u12 = glm::normalize(v12);
+	const glm::vec3 u12 = camera_look::UnitOrZero(v12);
 
 	// Project v13 onto u12 to get the projection length from p1
 	return glm::abs(glm::dot(v13, u12)); // Using glm::abs to ensure the distance is non-negative
@@ -299,7 +300,7 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 	const bool tilting = _mode != Mode::ArcBall && _rotateAroundDelta.x != 0.0f;
 	if (tilting || (_features & camera_help::feature::k_AutoPitch) != 0 || refocus)
 	{
-		_targetFocus = _targetOrigin + glm::normalize(_targetFocus - _targetOrigin) * _focusDistance;
+		_targetFocus = _targetOrigin + camera_look::UnitOrZero(_targetFocus - _targetOrigin) * _focusDistance;
 	}
 
 	// Within the disc round the island; what it looks at stays where it is
@@ -479,7 +480,7 @@ void DefaultWorldCameraModel::UpdateModeDragging(const Camera& camera, glm::u16v
 	// The lines of sight through the cursor now and at the grip, both from the camera as it was at the grip
 	const auto screenSize = glm::vec2(Locator::windowing::value().GetSize());
 	const auto inverseViewProjection = glm::inverse(camera.GetProjectionMatrix(Camera::Projection::Normal) *
-	                                                glm::lookAt(_originAtClick, _focusAtClick, glm::vec3(0.0f, 1.0f, 0.0f)));
+	                                                camera_look::LookAt(_originAtClick, _focusAtClick));
 	const auto rayThrough = [&inverseViewProjection, screenSize](glm::vec2 cursor) {
 		const auto ndc = glm::vec2((cursor.x / screenSize.x - 0.5f) * 2.0f, ((1.0f - cursor.y / screenSize.y) - 0.5f) * 2.0f);
 		const auto near = inverseViewProjection * glm::vec4(ndc, 0.0f, 1.0f);
@@ -1532,7 +1533,7 @@ glm::vec3 DefaultWorldCameraModel::GetTargetForwardVector() const
 
 glm::vec3 DefaultWorldCameraModel::GetTargetForwardUnitVector() const
 {
-	return glm::normalize(GetTargetForwardVector());
+	return camera_look::UnitOrZero(GetTargetForwardVector());
 }
 
 glm::vec3 DefaultWorldCameraModel::ProjectPointOnForwardVector(float distanceFromOrigin) const
