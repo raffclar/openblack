@@ -176,6 +176,11 @@ void CreatureCarriesOutScriptPlay(entt::entity creature)
 	}
 }
 
+namespace
+{
+bool IsDrowning(entt::entity object);
+} // namespace
+
 void SetScriptState() // 017 SET_SCRIPT_STATE
 {
 	const auto state = Pop().intVal;
@@ -213,10 +218,17 @@ void SetScriptState() // 017 SET_SCRIPT_STATE
 		}
 		return;
 	}
+	// A drowning thing takes no state
+	if (IsDrowning(object))
+	{
+		ScriptMessage("Object not living for set state");
+		return;
+	}
+	// A villager that is held, in flight or in its fall to death takes no state either, but it gives no message
 	if (IsDirectableVillager(object))
 	{
 		auto& living = Locator::livingActionSystem::value();
-		if (state < 0 || state >= static_cast<int32_t>(VillagerStates::_COUNT) || !living.VillagerCanBeDirected(object))
+		if (state < 0 || state >= static_cast<int32_t>(VillagerStates::_COUNT))
 		{
 			ScriptMessage("Object not living for set state");
 			return;
@@ -354,11 +366,6 @@ void SetScriptUlong() // 020 SET_SCRIPT_ULONG
 	}
 	ScriptMessage("setting the state of something neither a creature nor a villager");
 }
-
-namespace
-{
-bool IsDrowning(entt::entity object);
-} // namespace
 
 void ThingPlayAnim(const pack_numbers::PackNumbers& numbers) // Creature Isle 456 THING_PLAY_ANIM
 {

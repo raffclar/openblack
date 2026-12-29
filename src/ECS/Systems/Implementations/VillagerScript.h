@@ -35,11 +35,8 @@ struct MapCoords;
 namespace openblack::ecs::villager_script
 {
 
-/// Whether a script can set the villager's state: it is alive, on the land and not drowning
-[[nodiscard]] bool CanBeDirected(entt::entity villager);
-
-/// A script puts the villager straight into a state, which starts its clip from the beginning; a drowning villager is
-/// taken too
+/// A script puts the villager straight into a state, which starts its clip from the beginning. A drowning villager and a
+/// dead body on the land take the state too. A villager that is held, in flight or in its fall to death does not take it.
 void SetScriptState(entt::entity villager, VillagerStates state);
 /// A script sends the villager to a point, where it stands waiting for the script; one already there waits at once. The
 /// walk keeps the height of the point above the land.

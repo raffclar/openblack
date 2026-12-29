@@ -1244,6 +1244,36 @@ TEST_F(VillagerWalkStates, TheHelpTellsThatAVillagerThatGoesToDyingIsDead)
 	EXPECT_TRUE(dead());
 }
 
+// A script gives a state to a dead body on the land. The body takes no walk order, because the dead state does not let it
+// go. A villager in its fall to death takes no state.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AScriptGivesAStateToADeadBodyButNotToADyingVillager)
+{
+	for (const auto state : {VillagerStates::Dying, VillagerStates::Dead, VillagerStates::InScript})
+	{
+		_info->villagerStateTable.at(static_cast<size_t>(state)).isFinalState = 1;
+	}
+	Locator::infoConstants::emplace(*_info);
+	const auto& living = Locator::livingActionSystem::value();
+	const auto farGoal = map_coords::FromMetres(glm::xz(k_Here) + glm::vec2(50.0f, 0.0f));
+
+	SetStates(VillagerStates::Dying, VillagerStates::Dying);
+	living.VillagerSetScriptState(_villager, VillagerStates::InScript);
+	EXPECT_EQ(Top(), VillagerStates::Dying);
+
+	SetStates(VillagerStates::Dead, VillagerStates::Dead);
+	living.VillagerScriptMoveTo(_villager, farGoal);
+	EXPECT_EQ(Top(), VillagerStates::Dead);
+	living.VillagerSetScriptState(_villager, VillagerStates::InScript);
+	EXPECT_EQ(Top(), VillagerStates::InScript);
+
+	// A body that a hand holds is not on the land
+	SetStates(VillagerStates::Dead, VillagerStates::Dead);
+	Locator::entitiesRegistry::value().Assign<InHand>(_villager);
+	living.VillagerSetScriptState(_villager, VillagerStates::InScript);
+	EXPECT_EQ(Top(), VillagerStates::Dead);
+}
+
 namespace
 {
 /// Two stones of one player: one beside the villager, and one 400 m away

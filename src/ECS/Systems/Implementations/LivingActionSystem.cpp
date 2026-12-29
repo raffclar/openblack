@@ -1651,11 +1651,6 @@ bool LivingActionSystem::VillagerIsReadyForNewAnimation(const LivingAction& acti
 	return villager_animate::IsReadyForNewAnimation(action, times);
 }
 
-bool LivingActionSystem::VillagerCanBeDirected(entt::entity villager) const
-{
-	return villager_script::CanBeDirected(villager);
-}
-
 void LivingActionSystem::VillagerSetScriptState(entt::entity villager, VillagerStates state) const
 {
 	villager_script::SetScriptState(villager, state);
