@@ -90,6 +90,9 @@ public:
 	/// The multiplier of the speed limit at rest of a thrown object of the row. 1 when the file has none, as in the base
 	/// game, where the limit does not change.
 	[[nodiscard]] float AtRestMultiplier(Table table, size_t row) const;
+	/// The model of a field of a row of the crop field type table. Nothing when the file has no such column, as in the
+	/// base game, where the field has the model of its building row.
+	[[nodiscard]] std::optional<MeshId> CropModel(size_t row) const;
 
 	/// The extra rows of the villager table, as villager rows. Many systems read the row of a villager on each turn, so
 	/// the reader keeps these rows ready.

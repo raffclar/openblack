@@ -9,6 +9,8 @@
 
 #include "FieldArchetype.h"
 
+#include <optional>
+
 #include "AbodeArchetype.h"
 #include "Common/GameRandom.h"
 #include "Common/RandomNumberManager.h"
@@ -20,6 +22,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/VegetationInterface.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -36,6 +39,13 @@ void GiveSway(ecs::Registry& registry, entt::entity entity)
 	registry.Assign<Swayable>(
 	    entity, static_cast<uint8_t>(Locator::rng::value().NextValue<uint32_t>(0, VegetationInterface::k_SwayCount - 1)));
 }
+
+/// In Creature Isle, the row of the field type gives the model of the field. The special crop has a model of its own. In
+/// the base game, the building row of the tribe gives the model.
+std::optional<MeshId> ModelOf(FieldTypeInfo type)
+{
+	return Locator::infoExtras::has_value() ? Locator::infoExtras::value().CropModel(static_cast<size_t>(type)) : std::nullopt;
+}
 } // namespace
 
 entt::entity FieldArchetype::Create(int townId, const glm::vec3& position, FieldTypeInfo type, float yAngleRadians, float scale)
@@ -50,7 +60,7 @@ entt::entity FieldArchetype::Create(int townId, const glm::vec3& position, Field
 	                           ? GAbodeInfo::Find(registry.Get<Tribe>(town->second), AbodeNumber::Field)
 	                           : AbodeInfo::CelticField;
 
-	auto entity = AbodeArchetype::Create(townId, position, abodeInfo, yAngleRadians, scale, 0, 0);
+	auto entity = AbodeArchetype::Create(townId, position, abodeInfo, yAngleRadians, scale, 0, 0, 1.0f, ModelOf(type));
 	// A new field is bare: the town's farmers sow it
 	registry.Assign<Field>(entity, townId, type, field_crop::Crop {},
 	                       Locator::gameRandom::value().GameRand(field_crop::k_TurnsPerGrowth), field_crop::Settle {});
@@ -66,7 +76,8 @@ entt::entity FieldArchetype::CreateLoaded(int townId, const glm::vec3& position,
                                           uint32_t growthTurn)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto entity = AbodeArchetype::Create(static_cast<uint32_t>(townId), position, row, yAngleRadians, scale, 0, 0, built);
+	const auto entity =
+	    AbodeArchetype::Create(static_cast<uint32_t>(townId), position, row, yAngleRadians, scale, 0, 0, built, ModelOf(type));
 	if (entity == entt::null)
 	{
 		return entity;

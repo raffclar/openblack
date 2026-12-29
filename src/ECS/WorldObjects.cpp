@@ -391,8 +391,34 @@ const GObjectInfo* world_objects::InfoOf(const InfoStores& stores, entt::entity 
 	return Locator::infoConstants::has_value() ? InfoIn(stores, object) : nullptr;
 }
 
+namespace
+{
+/// In Creature Isle, a field has the help texts of its row of the crop field types, because the special crop has a text of
+/// its own. In the base game, a field has the texts of its building row.
+const GObjectInfo* FieldHelpInfoOf(entt::entity object)
+{
+	if (!Locator::infoConstants::has_value() || !Locator::infoExtras::has_value())
+	{
+		return nullptr;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* field = registry.Valid(object) ? registry.TryGet<const Field>(object) : nullptr;
+	if (field == nullptr)
+	{
+		return nullptr;
+	}
+	const auto& extras = Locator::infoExtras::value();
+	const auto row = static_cast<size_t>(field->type);
+	return extras.CropModel(row).has_value() ? info::FieldTypeRowIn(Locator::infoConstants::value(), &extras, row) : nullptr;
+}
+} // namespace
+
 const GObjectInfo* world_objects::HelpInfoOf(entt::entity object)
 {
+	if (const auto* field = FieldHelpInfoOf(object))
+	{
+		return field;
+	}
 	if (const auto* kind = InfoOf(object))
 	{
 		return kind;

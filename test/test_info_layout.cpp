@@ -312,6 +312,33 @@ TEST(InfoFileReader, TheCreatureIsleBlockGivesTheStructTheExtrasAndTheIds)
 	EXPECT_EQ(extras.InfoIds(), expected);
 }
 
+// In Creature Isle, each row of the crop field type table names the model of its field. The base game has no such column.
+TEST(InfoFileReader, TheCropRowsOfCreatureIsleNameTheModelsOfTheirFields)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	const auto& fields = TableOf(layout, Table::FieldType);
+	EXPECT_EQ(fields.Columns()[1], (Column {.at = 324, .size = 4, .kind = ColumnKind::CropModel}));
+	auto block = PatternBlock(layout.BlockSize());
+	// The model is the last number of a row. Wheat has a model of the base game, and the special crop has a new model.
+	constexpr uint32_t k_WheatModel = 673;
+	constexpr uint32_t k_SpecialCropModel = 76;
+	constexpr size_t k_SpecialCropRow = 6;
+	PutWord(block, RowOffset(layout, Table::FieldType, 0) + fields.FileRowSize() - 4, k_WheatModel);
+	PutWord(block, RowOffset(layout, Table::FieldType, k_SpecialCropRow) + fields.FileRowSize() - 4, k_SpecialCropModel);
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+
+	const auto& numbers = pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle);
+	const auto wheat = data->extras->CropModel(0);
+	ASSERT_TRUE(wheat.has_value());
+	EXPECT_EQ(static_cast<uint32_t>(*wheat), 594);
+	const auto special = data->extras->CropModel(k_SpecialCropRow);
+	ASSERT_TRUE(special.has_value());
+	EXPECT_EQ(pack_numbers::ModelName(numbers, static_cast<uint32_t>(*special)), "MSH_O_SPECIALCROPS");
+	EXPECT_FALSE(data->extras->CropModel(k_SpecialCropRow + 1).has_value());
+	EXPECT_FALSE(InfoExtras {}.CropModel(0).has_value());
+}
+
 TEST(InfoFileReader, CreatureIsleKeepsItsNewVillagerRowsAsVillagerRows)
 {
 	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);

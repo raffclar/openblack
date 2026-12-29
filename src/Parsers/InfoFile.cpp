@@ -73,6 +73,20 @@ void ToGameNumbers(const info::TableLayout& table, const pack_numbers::PackNumbe
 	}
 }
 
+/// Changes each added column of a row that names a model from the number of the pack to the game number
+void ColumnsToGameNumbers(const info::TableLayout& table, const pack_numbers::PackNumbers& numbers, std::span<uint32_t> cells)
+{
+	size_t first = 0;
+	for (const auto& column : table.Columns())
+	{
+		if (column.kind == info::ColumnKind::CropModel)
+		{
+			cells[first] = pack_numbers::GameModel(numbers, cells[first]);
+		}
+		first += column.size / info::k_CellSize;
+	}
+}
+
 /// The tables of the view stay in the info struct
 bool FitsView(const info::FileLayout& layout)
 {
@@ -132,6 +146,7 @@ std::optional<InfoData> InfoFile::ReadBlock(std::span<const uint8_t> block, cons
 			if (layout.numbers != nullptr)
 			{
 				ToGameNumbers(table, *layout.numbers, baseRow);
+				ColumnsToGameNumbers(table, *layout.numbers, std::span(extras.cells).last(table.CellsPerRow()));
 			}
 		}
 		offset += table.FileSize();
