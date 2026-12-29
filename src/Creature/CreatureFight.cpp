@@ -610,6 +610,11 @@ uint16_t creature_fight::FaintWaitTurns(float size, uint32_t turnMilliseconds)
 	return creature_fizz::TurnsOf((size * k_FaintSecondsPerSize) + k_FaintBaseSeconds, turnMilliseconds);
 }
 
+bool creature_fight::GoesHomeAfterFaint(bool hasPlayer, bool tyke)
+{
+	return hasPlayer || tyke;
+}
+
 int32_t creature_fight::TurnsCounted(float seconds, float turnSeconds)
 {
 	// A sum of many float turns is not exact. Round it to the nearest whole turn.

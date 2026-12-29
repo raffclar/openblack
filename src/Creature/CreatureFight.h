@@ -500,6 +500,9 @@ constexpr float k_ObeyPlanPriority = 1.0f;
 /// Knocked out, a creature lies 8 seconds and 4 more for each of its size. The game counts this time in whole turns: the
 /// seconds times the turns in a second, with the fraction dropped. Each product and sum is a float.
 [[nodiscard]] uint16_t FaintWaitTurns(float size, uint32_t turnMilliseconds);
+/// After a faint, a creature with a player goes home. In Creature Isle, a tyke goes home too, also when it has no player.
+/// Each other creature stays where it lies.
+[[nodiscard]] bool GoesHomeAfterFaint(bool hasPlayer, bool tyke);
 /// The whole turns that a wait counted, from the seconds that it added one turn at a time
 [[nodiscard]] int32_t TurnsCounted(float seconds, float turnSeconds);
 /// Taken home (fizzing out and back in, see creature_fizz), it waits this long before resting

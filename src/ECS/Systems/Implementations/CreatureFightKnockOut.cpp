@@ -39,6 +39,7 @@
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/CreatureHome.h"
 #include "ECS/CreaturePlacement.h"
 #include "ECS/CreatureScars.h"
@@ -396,8 +397,7 @@ void CreatureFightSystem::KnockedOutTurn(entt::entity entity)
 		if (!knockedOut.permanent && fight::TurnsCounted(knockedOut.seconds, k_TurnSeconds) >=
 		                                 fight::FaintWaitTurns(ShownSize(body), k_TurnMilliseconds))
 		{
-			// A player's creature is taken home; any other comes round where it lies
-			if (body.owner != PlayerNames::NEUTRAL)
+			if (fight::GoesHomeAfterFaint(body.owner != PlayerNames::NEUTRAL, registry.AllOf<Tyke>(entity)))
 			{
 				// It fizzes out of sight where it lies, with the teleport's sound
 				next(CreatureKnockedOut::Stage::FadingOut);
