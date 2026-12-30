@@ -902,7 +902,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::fieldSystem::emplace<FieldSystem>(field_crop::WorkRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::fishFarmSystem::emplace<FishFarmSystem>();
-	Locator::workshopSystem::emplace<WorkshopSystem>();
+	// Each game has its own test of the land under a building that a scaffold offers
+	Locator::workshopSystem::emplace<WorkshopSystem>(ecs::scaffold_offer::LandRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// Each game has its own rule for whether an animal has played what a script gave it, and for the needs of an animal
 	// that a script controls
 	const auto animalEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
