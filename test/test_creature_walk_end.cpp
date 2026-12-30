@@ -8,10 +8,12 @@
  *******************************************************************************/
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -58,7 +60,12 @@ public:
 	void ProcessTurn() override {}
 	void Update(float) override {}
 	void ShowTurnEnd(entt::entity) override {}
-	MoveResult MoveTo(entt::entity creature, glm::vec2, Pace, float, float) override { return StartWalk(creature); }
+	MoveResult MoveTo(entt::entity creature, glm::vec2, Pace, float minDistance, float maxDistance) override
+	{
+		nearest = minDistance;
+		furthest = maxDistance;
+		return StartWalk(creature);
+	}
 	MoveResult LeadTo(entt::entity creature, glm::vec2, float, float) override { return StartWalk(creature); }
 	MoveResult MoveToObject(entt::entity creature, entt::entity, Pace, float) override { return StartWalk(creature); }
 	MoveResult Follow(entt::entity creature, entt::entity, float, Pace) override { return StartWalk(creature); }
@@ -91,6 +98,9 @@ public:
 	/// The creature cannot stand at the place that it goes to
 	bool refuses {false};
 	int walks {0};
+	/// The distances from its place that the last walk to a place ends between
+	float nearest {0.0f};
+	float furthest {0.0f};
 
 private:
 	MoveResult StartWalk(entt::entity creature)
@@ -261,6 +271,25 @@ TEST_F(CreatureWalkEnd, AFailedWalkDoesNotStopTheNextPlanThatWalksLate)
 
 	EXPECT_TRUE(Mind().planActive);
 	EXPECT_FALSE(IsBlocked(_second));
+}
+
+// The walk near a thing ends in a ring. The ring is as wide as the distance of the step, and with no distance it is a
+// hundredth of a metre wide.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureWalkEnd, AWalkNearAThingWithNoDistanceEndsInARingOfAHundredth)
+{
+	// A distance and the width of its ring
+	constexpr std::array<std::pair<float, float>, 3> k_Rings {{{1.0f, 1.0f}, {0.005f, 0.005f}, {0.0f, 0.01f}}};
+	int walks = 0;
+	for (const auto& [distance, width] : k_Rings)
+	{
+		auto step = WalkUpTo(_first, Movement::Kind::GoNearObject);
+		step.movement.maxDistance = distance;
+		_legs->walking = false;
+		Plan(step);
+		LiveUntilItWalks(++walks);
+		EXPECT_NEAR(_legs->furthest - _legs->nearest, width, 1e-5f) << "distance " << distance;
+	}
 }
 
 // A new plan takes the place of the plan whose walk failed, before the mind finds the failure
