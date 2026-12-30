@@ -46,6 +46,11 @@ class NoLandPicking final: public MockPickingSystem
 {
 public:
 	[[nodiscard]] std::optional<glm::vec2> LandAtPixel(glm::u16vec2 /*screenCoord*/) const override { return std::nullopt; }
+	[[nodiscard]] std::optional<glm::vec3> LandUnderPixel(glm::vec3 /*camera*/, glm::vec3 /*nearPoint*/,
+	                                                      Sea /*sea*/) const override
+	{
+		return std::nullopt;
+	}
 };
 
 /// The mouse wheel, turned one notch while asked

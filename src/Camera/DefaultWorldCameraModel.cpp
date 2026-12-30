@@ -18,6 +18,7 @@
 #include <ranges>
 #include <span>
 #include <tuple>
+#include <utility>
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -344,6 +345,29 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 		UpdateFocusPointInteractionParameters(_targetOrigin, _targetFocus, camera);
 	}
 	return moved;
+}
+
+DefaultWorldCameraModel::View DefaultWorldCameraModel::AllowView(const View& wanted, glm::vec3 originAtStepStart,
+                                                                 std::chrono::microseconds dt, const Camera& camera)
+{
+	// The distance of the land ahead is measured from where the last step sent the camera
+	_targetOrigin = originAtStepStart;
+	UpdateRaycastHitPoints(camera);
+	UpdateFocusDistance();
+	_targetOrigin = wanted.origin;
+	_targetFocus = wanted.focus;
+	_focusAtClick = wanted.focus;
+	// The view is a new place for the camera, as the first frame of a flight is. The controls of this step are already in
+	// the wanted view.
+	const auto mode = std::exchange(_mode, Mode::FlyingToPoint);
+	const auto rotate = std::exchange(_rotateAroundDelta, glm::vec3(0.0f));
+	_flewThisFrame = true;
+	std::ignore = ApplyLimits(originAtStepStart, camera.GetOrigin(), dt, 0.0f, camera);
+	_flewThisFrame = false;
+	_rotateAroundDelta = rotate;
+	_mode = mode;
+	_targetOrigin = camera_limits::AwayFromFocus(_targetOrigin, _targetFocus);
+	return {.origin = _targetOrigin, .focus = _targetFocus};
 }
 
 float DefaultWorldCameraModel::RefreshClickDistance(const Camera& camera)

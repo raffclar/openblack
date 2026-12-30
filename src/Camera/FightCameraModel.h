@@ -69,10 +69,16 @@ public:
 	[[nodiscard]] bool EndsForcedTurnPoint() const override { return _followedFighters; }
 
 private:
+	/// The view that the limits of the player's camera allow. The tracker of the fight does not get it, so that a push does
+	/// not change the heading, the tilt or the zoom. A flight goes to its own points, but the limits still run, so that the
+	/// fence is hit.
+	[[nodiscard]] fight_view::View Allowed(const fight_view::View& wanted, const glm::vec3& originAtStepStart,
+	                                       std::chrono::microseconds dt, const Camera& camera);
+
 	std::unique_ptr<CameraModel> _playerModel;
 	fight_view::Tracker _tracker;
 	fight_view::Chase _chase;
-	/// The view the fight wants
+	/// The view that the fight wants, after the limits of the camera
 	fight_view::View _view;
 	std::optional<fight_view::Fighter> _first;
 	std::optional<fight_view::Fighter> _second;
