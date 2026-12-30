@@ -482,7 +482,8 @@ void InCreatureHand() // 076 IN_CREATURE_HAND
 	const auto& registry = Locator::entitiesRegistry::value();
 	if (creature == entt::null || thing == entt::null || !registry.Valid(creature) || !registry.Valid(thing))
 	{
-		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid creature or thing");
+		// The scripts of the game ask this many times each second with no thing, so the line is not an error
+		SPDLOG_LOGGER_DEBUG(spdlog::get("scripting"), "Invalid creature or thing");
 		Pushb(false);
 		return;
 	}
