@@ -22,6 +22,10 @@ std::optional<uint32_t> creature_clear_way::ClearingAction(const Obstacle& obsta
 	{
 		return std::nullopt;
 	}
+	if (obstacle.creature && actions.tellToGoAway.has_value())
+	{
+		return actions.tellToGoAway;
+	}
 	if (obstacle.canPickUp)
 	{
 		return actions.throwAround;
