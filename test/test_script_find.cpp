@@ -250,6 +250,25 @@ TEST(ScriptFind, KindsOfTheThingsOfCreatureIsle)
 	EXPECT_EQ(dumb->subtype, creature->subtype);
 }
 
+// The scripts of Creature Isle search for a feature with any subtype. That search does not find flowers.
+TEST(ScriptFind, FlowersHaveATypeOfTheirOwnOnlyInCreatureIsle)
+{
+	Registry registry;
+	const auto flowers = registry.Create();
+	registry.Assign<components::Flowers>(flowers, FlowersInfo::Pink);
+
+	const auto base = script_find::KindOf(registry, flowers);
+	ASSERT_TRUE(base.has_value());
+	EXPECT_EQ(base->type, ScriptType::Feature);
+	EXPECT_FALSE(base->subtype.has_value());
+
+	const auto isle = script_find::KindOf(registry, flowers, openblack::script::object_types::k_IsleTable);
+	ASSERT_TRUE(isle.has_value());
+	EXPECT_EQ(static_cast<int>(isle->type), 48);
+	EXPECT_EQ(isle->subtype, static_cast<uint32_t>(FlowersInfo::Pink));
+	EXPECT_FALSE(script_find::Matches(*isle, ScriptType::Feature, script_find::k_AnySubtype));
+}
+
 // GAME_TYPE gives the type of a thing's kind, and also a type for things that a search does not find
 TEST(ScriptFind, GameTypesOfThings)
 {
@@ -384,11 +403,11 @@ TEST(ScriptFind, AMiracleInTheHandFromAGlobeIsAOneShotMiracle)
 	EXPECT_TRUE(script_find::Matches(*globeKind, ScriptType::MobileObject, 25));
 	EXPECT_FALSE(script_find::Matches(*globeKind, ScriptType::MobileObject, 24));
 	// In Creature Isle, the globe is a one-shot miracle of its seed
-	const auto isleKind = script_find::KindOf(registry, globe, openblack::script::object_types::k_IsleTable.globe);
+	const auto isleKind = script_find::KindOf(registry, globe, openblack::script::object_types::k_IsleTable);
 	ASSERT_TRUE(isleKind.has_value());
 	EXPECT_EQ(isleKind->type, ScriptType::OneShotSpell);
 	EXPECT_EQ(isleKind->subtype, static_cast<uint32_t>(SpellSeedType::Food));
-	EXPECT_EQ(script_find::GameTypeOf(registry, globe, ScriptType::OneShotSpell), ScriptType::OneShotSpell);
+	EXPECT_EQ(script_find::GameTypeOf(registry, globe, openblack::script::object_types::k_IsleTable), ScriptType::OneShotSpell);
 	EXPECT_EQ(openblack::script::object_types::k_BaseTable.globe, ScriptType::MobileObject);
 	// The miracle tapped from it is a one-shot miracle (script type 30), and any other is a seed (script type 24)
 	EXPECT_EQ(static_cast<int>(ScriptType::OneShotSpell), 30);
