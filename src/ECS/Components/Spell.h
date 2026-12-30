@@ -118,8 +118,8 @@ struct Spell
 	uint32_t objectCount {0};
 };
 
-/// The mark of a miracle whose events make no reaction of the living near it. In Creature Isle, a script cast can make
-/// such a miracle. The reaction when the miracle is cast stays.
+/// The mark of a miracle that makes no reaction of the living near it, at the cast and at its events. In Creature Isle, a
+/// script cast can make such a miracle. The saved games know the mark by its name, thus the name stays.
 struct SpellWithoutEventReaction
 {
 };

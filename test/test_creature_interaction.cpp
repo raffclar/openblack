@@ -704,6 +704,14 @@ TEST(CreatureObjectActions, TheBaseGameKnowsAToyBallByItsModelAndCreatureIsleByI
 	EXPECT_FALSE(IsToyBallStatic(isle, MeshId::ObjectToyBall, MobileStaticInfo::ToySkittle));
 }
 
+TEST(CreatureObjectActions, AKickOfTheSoftBallMakesOneOfThreeSounds)
+{
+	EXPECT_EQ(creature_object_actions::SoftBallKickSound(0), 646);
+	EXPECT_EQ(creature_object_actions::SoftBallKickSound(1), 647);
+	EXPECT_EQ(creature_object_actions::SoftBallKickSound(2), 648);
+	EXPECT_EQ(creature_object_actions::SoftBallKickSound(3), 646);
+}
+
 TEST(CreatureObjectActions, InCreatureIsleAKickNeedsTheThingLowAndAToyBallNear)
 {
 	using creature_object_actions::LowAndNearEnoughToKick;

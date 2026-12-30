@@ -100,7 +100,7 @@ CustomMusicControls::CustomMusicControls(const GameFont& font, const graphics::T
 	};
 	_songName =
 	    &_dialog.Add<StaticText>(ToRect(k_SongName), std::u16string(u"song name"), StaticText::Layout::Right, k_TextSize);
-	_playList = &_dialog.Add<List>(font, ToRect(k_PlayList), k_TextSize, false, true, true);
+	_playList = &_dialog.Add<List>(font, ToRect(k_PlayList), k_TextSize, false, true);
 	_playList->onClick = [this]() {
 		if (_player != nullptr)
 		{

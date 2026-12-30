@@ -367,7 +367,7 @@ void MultiplayerBoxes::BuildChooseConnection(Dialog& dialog)
 	dialog.Add<BigButton>(_font, k_NextPosition, k_ArrowSize, Text(k_NextText), LabelSide::Left, Look::RightArrow).onClick =
 	    [this] { _frontEnd->Next(); };
 	dialog.Add<StaticText>(k_Title, Text(k_ChooseTitle), Layout::Centre, k_Big);
-	auto& list = dialog.Add<List>(_font, DialogRect {.min = {150, 200}, .max = {650, 440}}, k_Big, false, true, true);
+	auto& list = dialog.Add<List>(_font, DialogRect {.min = {150, 200}, .max = {650, 440}}, k_Big, false, true);
 	_list = &list;
 	const auto internetName = _frontEnd->GetInternetName();
 	const auto lines =
@@ -424,7 +424,7 @@ void MultiplayerBoxes::BuildGameList(Dialog& dialog)
 	_help = &dialog.Add<StaticText>(DialogRect {.min = {420, 175}, .max = {690, 485}}, Text(k_GameListHelp), Layout::Wrapped,
 	                                k_Big);
 	dialog.Add<StaticText>(DialogRect {.min = {110, 130}, .max = {380, 170}}, Text(k_CurrentGamesText), Layout::Left, Mid());
-	_list = &dialog.Add<List>(_font, DialogRect {.min = {110, 175}, .max = {380, 485}}, Mid(), false, true, true);
+	_list = &dialog.Add<List>(_font, DialogRect {.min = {110, 175}, .max = {380, 485}}, Mid(), false, true);
 	_list->onClick = [this] {
 		const auto line = _list->GetSelection();
 		_frontEnd->SelectGame(line.has_value() && *line < _shownGames.size() ? std::optional(_shownGames[*line])
@@ -441,7 +441,7 @@ void MultiplayerBoxes::BuildGameList(Dialog& dialog)
 	};
 	_playersLabel = &dialog.Add<StaticText>(DialogRect {.min = {420, 130}, .max = {690, 170}}, Text(k_PlayersInGameText),
 	                                        Layout::Right, Mid());
-	_players = &dialog.Add<List>(_font, DialogRect {.min = {420, 175}, .max = {690, 485}}, Mid(), false, true, false);
+	_players = &dialog.Add<List>(_font, DialogRect {.min = {420, 175}, .max = {690, 485}}, Mid(), false, false);
 	// The game keeps the name's box and its label hidden. The box only holds the name of the game that the player picks.
 	auto& nameLabel =
 	    dialog.Add<StaticText>(DialogRect {.min = {130, 480}, .max = {330, 510}}, Text(k_GameNameText), Layout::Right, Mid());
@@ -491,14 +491,16 @@ void MultiplayerBoxes::BuildRoom()
 
 	_caption = &dialog.Add<StaticText>(DialogRect {.min = {40, 60}, .max = {760, 88}}, std::u16string(), Layout::Centre, Mid());
 	// The gods and the observers of the room, one line each in their colour
-	_roster = &dialog.Add<List>(_font, DialogRect {.min = {40, 95}, .max = {760, 370}}, Mid(), false, true, true);
+	_roster = &dialog.Add<List>(_font, DialogRect {.min = {40, 95}, .max = {760, 370}}, Mid(), false, true);
+	// The original game shows the players of the room in the controls of the teams, not in a list
+	_roster->AlwaysShowScrollBar();
 	// A click on a player picks that player, and a click under the players removes the pick
 	_roster->onClick = [this] { _frontEnd->ShowSeat(_roster->GetSelection()); };
 
 	// The Chat tab
 	_chatControls.push_back(
 	    &dialog.Add<StaticText>(DialogRect {.min = {40, 380}, .max = {760, 408}}, Text(k_IncomingText), Layout::Centre, Mid()));
-	_chat = &dialog.Add<List>(_font, DialogRect {.min = {140, 410}, .max = {660, 530}}, Mid(), false, true, false);
+	_chat = &dialog.Add<List>(_font, DialogRect {.min = {140, 410}, .max = {660, 530}}, Mid(), false, false);
 	_chatControls.push_back(_chat);
 	_chatEdit = &dialog.Add<EditBox>(_font, DialogRect {.min = {140, 545}, .max = {660, 575}}, Text(k_TypeChatText),
 	                                 k_MostChatCharacters, Mid());
@@ -512,10 +514,10 @@ void MultiplayerBoxes::BuildRoom()
 	    &dialog.Add<StaticText>(DialogRect {.min = {0, 380}, .max = {800, 408}}, Text(k_ThumbnailText), Layout::Centre, Mid()));
 	_landControls.push_back(&dialog.Add<StaticText>(DialogRect {.min = {470, 380}, .max = {660, 408}}, Text(k_LandInfoTitle),
 	                                                Layout::Centre, Mid()));
-	_lands = &dialog.Add<List>(_font, DialogRect {.min = {140, 410}, .max = {330, 530}}, Mid(), false, true, true);
+	_lands = &dialog.Add<List>(_font, DialogRect {.min = {140, 410}, .max = {330, 530}}, Mid(), false, true);
 	_lands->onClick = [this] { _frontEnd->ShowLand(_lands->GetSelection()); };
 	_landControls.push_back(_lands);
-	_landInfo = &dialog.Add<List>(_font, DialogRect {.min = {470, 410}, .max = {660, 530}}, Mid(), false, true, false);
+	_landInfo = &dialog.Add<List>(_font, DialogRect {.min = {470, 410}, .max = {660, 530}}, Mid(), false, false);
 	_landControls.push_back(_landInfo);
 
 	// The Clans tab
@@ -523,9 +525,9 @@ void MultiplayerBoxes::BuildRoom()
 	    &dialog.Add<StaticText>(DialogRect {.min = {100, 380}, .max = {400, 408}}, std::u16string(), Layout::Centre, Mid());
 	_clanInfoLabel =
 	    &dialog.Add<StaticText>(DialogRect {.min = {400, 380}, .max = {700, 408}}, std::u16string(), Layout::Centre, Mid());
-	_clans = &dialog.Add<List>(_font, DialogRect {.min = {140, 410}, .max = {390, 530}}, Mid(), false, true, true);
+	_clans = &dialog.Add<List>(_font, DialogRect {.min = {140, 410}, .max = {390, 530}}, Mid(), false, true);
 	_clans->onClick = [this] { _frontEnd->ShowClan(_clans->GetSelection()); };
-	_clanInfo = &dialog.Add<List>(_font, DialogRect {.min = {410, 410}, .max = {660, 530}}, Mid(), false, true, false);
+	_clanInfo = &dialog.Add<List>(_font, DialogRect {.min = {410, 410}, .max = {660, 530}}, Mid(), false, false);
 	_useClan = &dialog.Add<Button>(DialogRect {.min = {250, 540}, .max = {550, 570}}, Text(k_UseClanText), Mid());
 	_useClan->onClick = [this] { _frontEnd->UseShownClan(); };
 	_noClan = &dialog.Add<Button>(DialogRect {.min = {250, 540}, .max = {550, 570}}, Text(k_NoClanText), Mid());
@@ -535,12 +537,12 @@ void MultiplayerBoxes::BuildRoom()
 	// The Player Details tab
 	_playerLabel =
 	    &dialog.Add<StaticText>(DialogRect {.min = {0, 380}, .max = {800, 408}}, std::u16string(), Layout::Centre, Mid());
-	_playerInfo = &dialog.Add<List>(_font, DialogRect {.min = {140, 410}, .max = {660, 530}}, Mid(), false, true, false);
+	_playerInfo = &dialog.Add<List>(_font, DialogRect {.min = {140, 410}, .max = {660, 530}}, Mid(), false, false);
 	_playerControls = {_playerLabel, _playerInfo};
 
 	// The conditions page, as the game shows it to a player who is not the host. The game server has the host's part,
 	// so the value of a condition and the arrows do not show.
-	_conditions = &dialog.Add<List>(_font, DialogRect {.min = {100, 120}, .max = {700, 320}}, Mid(), false, true, true);
+	_conditions = &dialog.Add<List>(_font, DialogRect {.min = {100, 120}, .max = {700, 320}}, Mid(), false, true);
 	_selectMap = &dialog.Add<StaticText>(DialogRect {.min = {100, 200}, .max = {700, 260}}, Text(k_SelectMapText),
 	                                     Layout::Centre, Mid());
 	_timeLabel =

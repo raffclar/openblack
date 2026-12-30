@@ -10,10 +10,13 @@
 #pragma once
 
 #include <cmath>
+#include <concepts>
 #include <cstdint>
+#include <cstdlib>
 
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 #include <glm/vec2.hpp>
 
@@ -76,7 +79,7 @@ struct LineSpan
 /// - a line along a row fills that row, from the pixel after the left end to the right end;
 /// - a line along a column fills that column, from the pixel under the top end to the bottom end.
 /// The end of the line is in no diamond, thus the last pixel rule of the game adds no pixel. A line of no length fills
-/// no pixel. The game's setup draws use no other lines.
+/// no pixel. ForEachLineSpan gives the pixels of a slanted line.
 [[nodiscard]] constexpr std::optional<LineSpan> LinePixels(glm::ivec2 from, glm::ivec2 to) noexcept
 {
 	if (from.y == to.y && from.x != to.x)
@@ -88,6 +91,63 @@ struct LineSpan
 		return LineSpan {.first = {from.x, std::min(from.y, to.y) + 1}, .last = {from.x, std::max(from.y, to.y)}};
 	}
 	return std::nullopt;
+}
+
+/// The smallest whole number that is not less than a fraction. The divisor is more than 0.
+[[nodiscard]] constexpr int64_t CeilOfFraction(int64_t dividend, int64_t divisor) noexcept
+{
+	const auto cut = dividend / divisor;
+	return dividend % divisor > 0 ? cut + 1 : cut;
+}
+
+/// Gives the pixels that the game's line draw fills for a line between the pixels `from` and `to`, with any slope. The
+/// two ends are half a pixel right of and below the centres of these pixels (see LinePixels). Thus:
+/// - a line that is as wide as it is high, or wider, fills one pixel in each column. The columns start after the left end
+///   and stop at the right end. The pixel is the one whose centre is less than half a pixel from the line, up or down.
+/// - a line that is higher than it is wide fills one pixel in each row in the same way, from the row under the top end to
+///   the row of the bottom end.
+/// A line that crosses half-way between two pixels fills the upper pixel, or the left pixel. The line touches the bottom
+/// corner or the right corner of the diamond of that pixel, and the diamond keeps these corners.
+/// The direction of the line does not matter. The function joins the pixels that touch in one row or one column to one
+/// span, from left to right or from top to bottom.
+template <std::invocable<const LineSpan&> Visitor>
+void ForEachLineSpan(glm::ivec2 from, glm::ivec2 to, const Visitor& visit)
+{
+	if (const auto straight = LinePixels(from, to); straight.has_value())
+	{
+		visit(*straight);
+		return;
+	}
+	if (from == to)
+	{
+		return;
+	}
+	const auto width = std::abs(int64_t {to.x} - from.x);
+	const auto height = std::abs(int64_t {to.y} - from.y);
+	// The line goes one pixel at a time along its longer side, from its left end or its top end
+	const auto along = width >= height ? 0 : 1;
+	const auto across = 1 - along;
+	const auto [start, end] = from[along] < to[along] ? std::pair {from, to} : std::pair {to, from};
+	const auto length = int64_t {end[along]} - start[along];
+	const auto rise = int64_t {end[across]} - start[across];
+	std::optional<LineSpan> span;
+	for (int64_t step = 1; step <= length; ++step)
+	{
+		glm::ivec2 pixel {};
+		pixel[along] = static_cast<int>(start[along] + step);
+		pixel[across] = static_cast<int>(start[across] + CeilOfFraction(((2 * step) - 1) * rise, 2 * length));
+		if (span.has_value() && span->last[across] == pixel[across])
+		{
+			span->last = pixel;
+			continue;
+		}
+		if (span.has_value())
+		{
+			visit(*span);
+		}
+		span = LineSpan {.first = pixel, .last = pixel};
+	}
+	visit(*span);
 }
 
 } // namespace openblack::gui::screen_pixels

@@ -7,8 +7,12 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdlib>
+
 #include <algorithm>
 #include <array>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -101,6 +105,108 @@ TEST(ScreenPixels, ALineOfNoLengthOrNotAlongARowOrAColumnFillsNoPixel)
 {
 	EXPECT_FALSE(LinePixels({3, 3}, {3, 3}).has_value());
 	EXPECT_FALSE(LinePixels({3, 3}, {5, 6}).has_value());
+}
+
+namespace
+{
+/// Whether the line draw fills a pixel, from the diamond round the centre of the pixel itself. All lengths are half
+/// pixels from the centre of the pixel, thus the corners of the diamond are 1 from the centre and all the numbers are
+/// whole.
+bool DiamondFills(glm::ivec2 from, glm::ivec2 to, glm::ivec2 pixel)
+{
+	const auto a = ((from - pixel) * 2) + 1;
+	const auto b = ((to - pixel) * 2) + 1;
+	const auto along = b - a;
+	const auto cross = (a.y * along.x) - (a.x * along.y);
+	const auto between = [](int value, int one, int other) {
+		return value >= std::min(one, other) && value <= std::max(one, other);
+	};
+	// The line crosses the inside of the diamond on its column or on its row
+	if (along.x != 0 && between(0, a.x, b.x) && std::abs(cross) < std::abs(along.x))
+	{
+		return true;
+	}
+	if (along.y != 0 && between(0, a.y, b.y) && std::abs(cross) < std::abs(along.y))
+	{
+		return true;
+	}
+	const auto touches = [&](glm::ivec2 corner) {
+		return ((corner.x - a.x) * along.y) == ((corner.y - a.y) * along.x) && between(corner.x, a.x, b.x) &&
+		       between(corner.y, a.y, b.y);
+	};
+	// The diamond keeps its bottom corner, and also its right corner for a line that is higher than it is wide
+	return from != to && (touches({0, 1}) || (std::abs(along.y) > std::abs(along.x) && touches({1, 0})));
+}
+
+using Pixels = std::vector<std::pair<int, int>>;
+
+Pixels PixelsOfLine(glm::ivec2 from, glm::ivec2 to)
+{
+	Pixels pixels;
+	ForEachLineSpan(from, to, [&pixels](const LineSpan& span) {
+		for (int y = span.first.y; y <= span.last.y; ++y)
+		{
+			for (int x = span.first.x; x <= span.last.x; ++x)
+			{
+				pixels.emplace_back(x, y);
+			}
+		}
+	});
+	std::ranges::sort(pixels);
+	return pixels;
+}
+} // namespace
+
+TEST(ScreenPixels, ALineOfAnySlopeFillsThePixelsWhoseDiamondItLeaves)
+{
+	constexpr int k_Size = 9;
+	const glm::ivec2 from {0, 0};
+	for (int toY = -k_Size; toY <= k_Size; ++toY)
+	{
+		for (int toX = -k_Size; toX <= k_Size; ++toX)
+		{
+			const glm::ivec2 to {toX, toY};
+			Pixels expected;
+			for (int x = -k_Size - 2; x <= k_Size + 2; ++x)
+			{
+				for (int y = -k_Size - 2; y <= k_Size + 2; ++y)
+				{
+					if (DiamondFills(from, to, {x, y}))
+					{
+						expected.emplace_back(x, y);
+					}
+				}
+			}
+			EXPECT_EQ(PixelsOfLine(from, to), expected) << "to " << toX << ", " << toY;
+			// The way that the line runs does not change its pixels
+			EXPECT_EQ(PixelsOfLine(to, from), expected) << "from " << toX << ", " << toY;
+		}
+	}
+}
+
+TEST(ScreenPixels, AFlatLineFillsOnePixelInEachColumnAndASteepLineOneInEachRow)
+{
+	EXPECT_EQ(PixelsOfLine({0, 0}, {4, 1}), (Pixels {{1, 1}, {2, 1}, {3, 1}, {4, 1}}));
+	EXPECT_EQ(PixelsOfLine({0, 0}, {4, 2}), (Pixels {{1, 1}, {2, 1}, {3, 2}, {4, 2}}));
+	EXPECT_EQ(PixelsOfLine({0, 4}, {4, 2}), (Pixels {{1, 4}, {2, 4}, {3, 3}, {4, 3}}));
+	EXPECT_EQ(PixelsOfLine({0, 0}, {2, 4}), (Pixels {{1, 1}, {1, 2}, {2, 3}, {2, 4}}));
+	EXPECT_EQ(PixelsOfLine({0, 0}, {3, 3}), (Pixels {{1, 1}, {2, 2}, {3, 3}}));
+	EXPECT_TRUE(PixelsOfLine({5, 5}, {5, 5}).empty());
+}
+
+TEST(ScreenPixels, TheSpansOfASlantedLineJoinThePixelsOfOneRowOrOneColumn)
+{
+	std::vector<std::pair<glm::ivec2, glm::ivec2>> spans;
+	const auto add = [&spans](const LineSpan& span) { spans.emplace_back(span.first, span.last); };
+	ForEachLineSpan({14, 21}, {10, 19}, add);
+	ASSERT_EQ(spans.size(), 2u);
+	EXPECT_EQ(spans[0], std::pair(glm::ivec2(11, 20), glm::ivec2(12, 20)));
+	EXPECT_EQ(spans[1], std::pair(glm::ivec2(13, 21), glm::ivec2(14, 21)));
+	// A line along a row or a column is one span, the span of LinePixels
+	spans.clear();
+	ForEachLineSpan({7, 30}, {7, 25}, add);
+	ASSERT_EQ(spans.size(), 1u);
+	EXPECT_EQ(spans[0], std::pair(glm::ivec2(7, 26), glm::ivec2(7, 30)));
 }
 
 TEST(ScreenPixels, ABoxOfFourLinesLeavesItsTopLeftCornerEmpty)

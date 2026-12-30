@@ -102,7 +102,7 @@ ChatControls::ChatControls(const GameFont& font, const graphics::Texture2D* atmo
 	_quickButton = &_dialog.Add<PictureButton>(ButtonAt({width / 2, 0}), Look::ExclaimArrow, k_QuickName);
 	_edit = &_dialog.Add<EditBox>(_font, EditRect(width, (width / 2) - 40), std::u16string(), chat::k_MostTypedCharacters,
 	                              k_TextSize);
-	_players = &_dialog.Add<List>(_font, PlayerListRect(width, _layoutSize.y, 0), k_TextSize, false, false, false);
+	_players = &_dialog.Add<List>(_font, PlayerListRect(width, _layoutSize.y, 0), k_TextSize, false, false);
 	_players->scrollBarWidth = k_ScrollBarWidth;
 	_players->onClick = [this]() { _clicked = Clicked::Players; };
 	_players->drawOver = [this](const DialogPainter& painter, const List::ItemPlace& place) {
@@ -127,7 +127,7 @@ ChatControls::ChatControls(const GameFont& font, const graphics::Texture2D* atmo
 			                    k_EnvelopeUvMin, k_EnvelopeUvMax, glm::vec4(1.0f));
 		}
 	};
-	_quickList = &_dialog.Add<List>(_font, QuickListRect(width, _layoutSize.y), k_TextSize, false, false, true);
+	_quickList = &_dialog.Add<List>(_font, QuickListRect(width, _layoutSize.y), k_TextSize, false, true);
 	_quickList->scrollBarWidth = k_ScrollBarWidth;
 	_quickList->onClick = [this]() { _clicked = Clicked::QuickList; };
 	_friendButton = &_dialog.Add<Button>(FriendButtonRect(width, _players->rect.max.y), std::u16string(), k_TextSize);
@@ -148,7 +148,6 @@ void ChatControls::SetTexts(Texts texts)
 		items.push_back({.text = taunt, .mouseCell = std::nullopt, .colour = std::nullopt, .bar = std::nullopt});
 	}
 	_quickList->SetItems(std::move(items));
-	FitQuickList();
 	RebuildRows();
 }
 
@@ -248,16 +247,12 @@ void ChatControls::RebuildRows()
 		                 .bar = (colour & k_SelectedBits) != 0 ? std::optional(ToColour(colour)) : std::nullopt});
 	}
 	const auto scroll = _players->GetScroll();
-	// The list is as high as its items, up to half of the screen, with a scroll bar when they do not fit
-	_players->SetScrollBar(false);
-	_players->rect = PlayerListRect(_layoutSize.x, _layoutSize.y, 0);
+	// The list is as high as its items, up to half of the screen, with a scroll bar when they do not fit. First the list
+	// measures its items in a box of the most height.
+	_players->rect = PlayerListRect(_layoutSize.x, _layoutSize.y, _layoutSize.y);
 	_players->SetItems(items);
 	_players->rect = PlayerListRect(_layoutSize.x, _layoutSize.y, _players->GetContentHeight());
-	if (_players->GetContentHeight() > _players->rect.Height())
-	{
-		_players->SetScrollBar(true);
-		_players->SetItems(std::move(items));
-	}
+	_players->SetItems(std::move(items));
 	_players->ScrollTo(scroll);
 	// The friend button is under the list
 	_friendButton->rect = FriendButtonRect(_layoutSize.x, _players->rect.max.y);
@@ -291,18 +286,6 @@ void ChatControls::Layout()
 	if (quickRect.min != _quickList->rect.min || quickRect.max != _quickList->rect.max)
 	{
 		_quickList->rect = quickRect;
-		FitQuickList();
-	}
-}
-
-void ChatControls::FitQuickList()
-{
-	// The list has a scroll bar when its items do not fit
-	_quickList->SetScrollBar(false);
-	_quickList->SetItems(_quickList->GetItems());
-	if (_quickList->GetContentHeight() > _quickList->rect.Height())
-	{
-		_quickList->SetScrollBar(true);
 		_quickList->SetItems(_quickList->GetItems());
 	}
 }

@@ -560,9 +560,9 @@ void DeleteFragmentsInRadius() // Creature Isle 506 DELETE_FRAGMENTS_IN_RADIUS
 namespace
 {
 /// The work of SPELL_AT_THING after the values that only Creature Isle gives. The last magic type that the script may
-/// cast comes from the edition. In Creature Isle, the script also tells whether the events of the miracle make a
-/// reaction of the living near it.
-void CastSpellAtThing(int lastMagic, bool reactsToEvents = true)
+/// cast comes from the edition. In Creature Isle, the script also tells whether the miracle makes reactions of the living
+/// near it.
+void CastSpellAtThing(int lastMagic, bool makesReactions = true)
 {
 	const auto curl = Popf();
 	const auto duration = Popf();
@@ -591,7 +591,7 @@ void CastSpellAtThing(int lastMagic, bool reactsToEvents = true)
 	// The miracle looks towards the map position of the thing
 	auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants,
 	                                  ecs::thing_map_place::PointOf(registry, target), from, radius, duration, curl);
-	cast.cast.reactsToEvents = reactsToEvents;
+	cast.cast.makesReactions = makesReactions;
 	const auto seed = magic::FindFirstSpellSeedForMagicType(info, type);
 	const bool object = IsScriptObject(registry, target);
 	const bool onObject = object && seed.has_value() && magic::GetSpellSeedInfo(info, *seed).castOnObject != 0;
@@ -613,7 +613,7 @@ void CastSpellAtThing(int lastMagic, bool reactsToEvents = true)
 }
 
 /// The work of SPELL_AT_POS after the values that only Creature Isle gives
-void CastSpellAtPos(int lastMagic, bool reactsToEvents = true)
+void CastSpellAtPos(int lastMagic, bool makesReactions = true)
 {
 	const auto curl = Popf();
 	const auto duration = Popf();
@@ -633,7 +633,7 @@ void CastSpellAtPos(int lastMagic, bool reactsToEvents = true)
 	const auto type = static_cast<MagicType>(spell);
 	auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(Locator::infoConstants::value(), type).initialChants, target,
 	                                  from, radius, duration, curl);
-	cast.cast.reactsToEvents = reactsToEvents;
+	cast.cast.makesReactions = makesReactions;
 	// The miracle keeps the map position of the point that the script gives
 	const auto entity = Locator::magicSystem::value().CastAtPoint(type, PlayerNames::NEUTRAL, target, cast.cast, cast.info);
 	if (entity == entt::null)
@@ -655,10 +655,10 @@ void SpellAtThing() // 195 SPELL_AT_THING
 
 void SpellAtThingOfIsle() // Creature Isle 188 SPELL_AT_THING
 {
-	// In Creature Isle, the script gives one more value on the top of the stack. When it is 0, the events of the miracle
-	// make no reaction of the living near it.
-	const bool reactsToEvents = Pop().intVal != 0;
-	CastSpellAtThing(magic::k_LastIsleScriptMagicType, reactsToEvents);
+	// In Creature Isle, the script gives one more value on the top of the stack. When it is 0, the cast and
+	// the events of the miracle make no reaction of the living near it.
+	const bool makesReactions = Pop().intVal != 0;
+	CastSpellAtThing(magic::k_LastIsleScriptMagicType, makesReactions);
 }
 
 void SpellAtPos() // 196 SPELL_AT_POS
@@ -668,10 +668,10 @@ void SpellAtPos() // 196 SPELL_AT_POS
 
 void SpellAtPosOfIsle() // Creature Isle 189 SPELL_AT_POS
 {
-	// In Creature Isle, the script gives one more value on the top of the stack. When it is 0, the events of the miracle
-	// make no reaction of the living near it.
-	const bool reactsToEvents = Pop().intVal != 0;
-	CastSpellAtPos(magic::k_LastIsleScriptMagicType, reactsToEvents);
+	// In Creature Isle, the script gives one more value on the top of the stack. When it is 0, the cast and
+	// the events of the miracle make no reaction of the living near it.
+	const bool makesReactions = Pop().intVal != 0;
+	CastSpellAtPos(magic::k_LastIsleScriptMagicType, makesReactions);
 }
 
 void SpellAtPoint() // 227 SPELL_AT_POINT
