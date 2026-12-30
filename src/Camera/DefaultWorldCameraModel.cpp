@@ -43,6 +43,7 @@
 #include "ECS/Systems/HandPressSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
+#include "ECS/Systems/TempleExteriorSystemInterface.h"
 #include "ECS/Systems/TurnCheerSystemInterface.h"
 #include "EngineConfig.h"
 #include "FightView.h"
@@ -55,6 +56,7 @@
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
 #include "Sound/SoundRequestInterface.h"
+#include "ThingDomes.h"
 #include "Windowing/WindowingInterface.h"
 #include "WorldTurn.h"
 #include "ZoomToPlaces.h"
@@ -226,7 +228,18 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 		return {};
 	}
 	const auto& terrain = Locator::terrainSystem::value();
-	const auto zones = CurrentZones();
+	auto zones = CurrentZones();
+	// The temples and the creatures keep it out too
+	if (Locator::entitiesRegistry::has_value())
+	{
+		thing_domes::AddDomes(
+		    Locator::entitiesRegistry::value(),
+		    [](entt::entity temple) {
+			    return Locator::templeExteriorSystem::has_value() ? Locator::templeExteriorSystem::value().GetHeight(temple)
+			                                                      : std::nullopt;
+		    },
+		    zones.exclusions);
+	}
 	// The floor and the ceiling are those over where the camera was at the start of the frame
 	const auto groundAtStart = terrain.GetHeightAt(glm::xz(originAtFrameStart));
 	const auto nearby = camera_limits::NearbyExclusions(zones.exclusions, originAtFrameStart);

@@ -13,11 +13,14 @@
 #include <cstdint>
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
+#include <L3DFile.h>
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 
 namespace openblack::TempleExteriorMorph
@@ -123,6 +126,12 @@ struct Grid
 /// order of the game's float operations. The blend can be in the place of the first mesh.
 /// @param weight How much of the second mesh, from 0 to 1
 void BlendPair(std::span<float> blended, std::span<const float> first, std::span<const float> second, float weight);
+/// How high a temple's shape stands: from its lowest point to its highest, after each point of the shape moves up or down
+/// with the land under it.
+/// @param placed The matrix that draws the temple
+/// @param land The height of the land at a point
+[[nodiscard]] float HeightOnLand(std::span<const l3d::L3DVertex> vertices, const glm::mat4& placed,
+                                 const std::function<float(glm::vec2)>& land);
 /// The name of a size's and stage's mesh
 [[nodiscard]] std::string MeshName(uint32_t size, uint32_t stage);
 /// The id in the cache of the file of a size's and stage's mesh, the hash of "temple/" and its name
