@@ -178,6 +178,27 @@ TEST(CreatureClearWay, AWalkNearAThingThatGetsNowhereForFiftyTurnsGivesUp)
 	EXPECT_EQ(CheckStall(49, 0.0f, true), Stall::None);
 }
 
+TEST(CreatureClearWay, EachWalkNearAThingHasItsOwnFiftyTurnsBeforeItGivesUp)
+{
+	using creature_cast_moves::CheckStall;
+	using creature_cast_moves::Stall;
+	using creature_cast_moves::StallCount;
+	// A creature that turns on the spot does not move in the first turns of its walk. It never gives up there.
+	for (uint32_t turn = 1; turn + 2 < creature_cast_moves::k_StallTurns; ++turn)
+	{
+		EXPECT_EQ(CheckStall(StallCount(turn), 0.0f, false), Stall::None) << turn;
+	}
+	// The first turn of the step counts as 1. Thus the creature gives up on turn 49 of the step, 48 turns after the first.
+	EXPECT_EQ(CheckStall(StallCount(48), 0.0f, false), Stall::GiveUp);
+	EXPECT_EQ(CheckStall(StallCount(49), 0.0f, false), Stall::Note);
+}
+
+TEST(CreatureClearWay, InCreatureIsleOnlyTheDistanceEndsAWalkNearAFixedThing)
+{
+	EXPECT_TRUE(creature_cast_moves::StillBodyEndsWalkToFixedThing(edition::Edition::Base));
+	EXPECT_FALSE(creature_cast_moves::StillBodyEndsWalkToFixedThing(edition::Edition::CreatureIsle));
+}
+
 TEST(CreatureClearWay, AWalkNearAThingWhereItCannotStandLeavesTheThingAlone)
 {
 	using creature_cast_moves::WalkStart;

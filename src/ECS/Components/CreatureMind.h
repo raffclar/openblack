@@ -184,8 +184,8 @@ struct CreatureMindState
 	/// The agenda carrying out the plan, and the last agenda remembered for feedback, by the idle mind's count of them
 	uint32_t planSerial {0};
 	uint32_t agendaSeen {0};
-	/// Turns its agenda's steps have run, counted on from step to step, which a walk up to something checks every fifty
-	/// for having got stuck
+	/// The turns of all the steps of all its agendas, in one count that never goes back to 0. No rule reads it. A walk
+	/// near a thing uses the turns of its own step (CreatureCasting::turns) to find that the creature does not move.
 	uint32_t stepTurns {0};
 	/// The turns that the agenda (by the idle mind's count of them) has run steps for
 	uint32_t agendaTurns {0};
