@@ -1000,8 +1000,8 @@ void GetProperty() // 021 GET_PROPERTY
 		Pushf(registry.AllOf<ecs::components::InHand>(object) ? 1.0f : 0.0f);
 		return;
 	case script::ObjectPropertyType::InHandAny:
-		// In Creature Isle, held in a hand or in a second way, as a number.
-		// TODO(creature-isle): the second way, which openblack does not know yet
+		// In Creature Isle, held in the hand of a player or of a creature, as a number. The original Creature Isle reads a
+		// mark for the hand of a creature, but no code makes that mark. So only the hand of a player counts.
 		Pushf(registry.AllOf<ecs::components::InHand>(object) ? 1.0f : 0.0f);
 		return;
 	case script::ObjectPropertyType::Player:
