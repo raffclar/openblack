@@ -24,6 +24,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/SkeletalAnimation.h"
+#include "Common/Edition.h"
 #include "Common/GameHeading.h"
 
 // How a creature moves about something it acts on, such as a creature it casts a miracle at, as the game measures it.
@@ -110,6 +111,20 @@ enum class Stall : uint8_t
 [[nodiscard]] constexpr uint32_t StallCount(uint32_t turnsAfterFirst) noexcept
 {
 	return turnsAfterFirst + 1;
+}
+/// Whether a creature that goes near a building, a tree or a different fixed thing is there when its body does nothing.
+/// In the base game it is, at each distance. In Creature Isle, only its distance to the thing ends the walk. When it
+/// stands too far away, it starts the walk again.
+[[nodiscard]] constexpr bool StillBodyEndsWalkToFixedThing(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return true;
+	case edition::Edition::CreatureIsle:
+		return false;
+	}
+	return true;
 }
 
 /// Whether a move is part of the step that the creature does now. The move is part of the agenda and the step that

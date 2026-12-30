@@ -18,6 +18,7 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "Creature/CreatureCastMoves.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureScriptAgendas.h"
@@ -26,6 +27,7 @@
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/Components/Mobile.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
@@ -313,6 +315,45 @@ TEST_F(CreatureWalkEnd, AWalkNearAThingCountsOnlyTheTurnsOfItsOwnStep)
 		}
 		EXPECT_TRUE(turns == 49 || turns == 50) << turns;
 	}
+}
+
+// The creature goes near a rock and its walk stops far from the rock. In the base game, the step is done. In Creature
+// Isle, the creature starts its walk again, and it gives up when it does not move.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureWalkEnd, AWalkNearAFixedThingThatStopsFarAwayStartsAgainOnlyInCreatureIsle)
+{
+	Locator::entitiesRegistry::value().Assign<MobileStatic>(_first);
+	Plan(WalkUpTo(_first, Movement::Kind::GoNearObject));
+	LiveUntilItWalks(1);
+	_legs->walking = false;
+	NextTurn();
+	NextTurn();
+	EXPECT_FALSE(Mind().planActive);
+	EXPECT_EQ(_legs->walks, 1);
+
+	CreatureMindSystem isleMinds {
+	    {},    {},    {},
+	    {},    false, 0,
+	    {},    {},    {},
+	    true,  false, false,
+	    false, false, std::nullopt,
+	    false, false, {},
+	    false, false, creature_cast_moves::StillBodyEndsWalkToFixedThing(edition::Edition::CreatureIsle)};
+	ASSERT_TRUE(isleMinds.ForcePlan(_creature, {.desire = Desire::ObeyPlayer,
+	                                            .action = k_Action,
+	                                            .agenda = std::vector {WalkUpTo(_first, Movement::Kind::GoNearObject)}}));
+	int turns = 0;
+	while (Mind().planActive && turns < 200)
+	{
+		_legs->walking = false;
+		isleMinds.MindTurnStart(_creature);
+		isleMinds.MindTurn(_creature);
+		isleMinds.DesiresTurn(_creature);
+		isleMinds.AgendaTurn(_creature);
+		++turns;
+	}
+	EXPECT_GT(_legs->walks, 40);
+	EXPECT_TRUE(turns == 49 || turns == 50) << turns;
 }
 
 // A script walk that finds no route ends the order. The creature does not search for the same place a second time, and

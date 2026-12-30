@@ -193,6 +193,12 @@ TEST(CreatureClearWay, EachWalkNearAThingHasItsOwnFiftyTurnsBeforeItGivesUp)
 	EXPECT_EQ(CheckStall(StallCount(49), 0.0f, false), Stall::Note);
 }
 
+TEST(CreatureClearWay, InCreatureIsleOnlyTheDistanceEndsAWalkNearAFixedThing)
+{
+	EXPECT_TRUE(creature_cast_moves::StillBodyEndsWalkToFixedThing(edition::Edition::Base));
+	EXPECT_FALSE(creature_cast_moves::StillBodyEndsWalkToFixedThing(edition::Edition::CreatureIsle));
+}
+
 TEST(CreatureClearWay, AWalkNearAThingWhereItCannotStandLeavesTheThingAlone)
 {
 	using creature_cast_moves::WalkStart;

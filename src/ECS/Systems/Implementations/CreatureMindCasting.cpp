@@ -1029,7 +1029,7 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 			break;
 		}
 		++casting->turns;
-		if (itself && !bodyBusy)
+		if (itself && !bodyBusy && _stillBodyEndsWalkToFixedThing)
 		{
 			done();
 			break;
