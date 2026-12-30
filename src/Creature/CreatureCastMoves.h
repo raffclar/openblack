@@ -106,6 +106,11 @@ enum class Stall : uint8_t
 /// What a creature that goes near a thing does about a stall, by the turns of the step, how far it moved since the
 /// last note and whether a script controls it
 [[nodiscard]] Stall CheckStall(uint32_t turns, float moved, bool scripted);
+/// The turns of the step for CheckStall. The first turn of the step counts as 1, and each step starts its own count.
+[[nodiscard]] constexpr uint32_t StallCount(uint32_t turnsAfterFirst) noexcept
+{
+	return turnsAfterFirst + 1;
+}
 
 /// Whether a move is part of the step that the creature does now. The move is part of the agenda and the step that
 /// started it. When the creature goes on to a different step, or to a new agenda, the move is not part of it.

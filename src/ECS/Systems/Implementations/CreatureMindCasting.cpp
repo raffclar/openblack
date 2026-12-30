@@ -1070,9 +1070,8 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 		// A walk that moves never gives up, as in the game. A thing inside the circle of a building that the creature
 		// stands in can make each route go round the building and back to the same point. Then the step does not end.
 		auto* mindState = registry.TryGet<CreatureMindState>(creature);
-		const uint32_t count = mindState != nullptr ? mindState->stepTurns : casting->turns;
 		const auto stall =
-		    cast_moves::CheckStall(count,
+		    cast_moves::CheckStall(cast_moves::StallCount(casting->turns),
 		                           gutils::GetDistanceInMetres(glm::vec3(here.x, 0.0f, here.y),
 		                                                       glm::vec3(casting->stuckCheck.x, 0.0f, casting->stuckCheck.y)),
 		                           registry.AllOf<ScriptControlled>(creature));

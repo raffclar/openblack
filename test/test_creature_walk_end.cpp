@@ -295,6 +295,26 @@ TEST_F(CreatureWalkEnd, AStepThatDoesNotWalkLeavesNoFailureForLater)
 	EXPECT_FALSE(Walk().gaveUp.has_value());
 }
 
+// The turns of the steps before do not count for a walk near a thing. The creature stays at one place, and it gives up
+// only when its own step is 49 turns old.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureWalkEnd, AWalkNearAThingCountsOnlyTheTurnsOfItsOwnStep)
+{
+	for (const uint32_t turnsBefore : {0u, 10u, 40u, 48u, 49u})
+	{
+		SCOPED_TRACE(turnsBefore);
+		Mind().stepTurns = turnsBefore;
+		Plan(WalkUpTo(_first, Movement::Kind::GoNearObject));
+		int turns = 0;
+		while (Mind().planActive && turns < 100)
+		{
+			NextTurn();
+			++turns;
+		}
+		EXPECT_TRUE(turns == 49 || turns == 50) << turns;
+	}
+}
+
 // A script walk that finds no route ends the order. The creature does not search for the same place a second time, and
 // the script reads that the creature has done what it was told.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
