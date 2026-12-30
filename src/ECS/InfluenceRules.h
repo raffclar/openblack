@@ -72,6 +72,57 @@ struct TownBaseValues
 	return values.usual;
 }
 
+/// How the number of the land gives the influence of the heart of a temple
+enum class HeartLandRule : uint8_t
+{
+	/// Land 0 takes the usual value. A land after the lands of the story takes the value after them.
+	ValueAfterStory,
+	/// Land 0 and a land after the lands of the story take the usual value
+	Usual,
+};
+
+/// The rule of the influence of a heart in each edition. The island of Creature Isle comes after the lands of the story.
+[[nodiscard]] constexpr HeartLandRule HeartLandRuleOf(edition::Edition edition)
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return HeartLandRule::ValueAfterStory;
+	case edition::Edition::CreatureIsle:
+		return HeartLandRule::Usual;
+	}
+	return HeartLandRule::ValueAfterStory;
+}
+
+/// The values of the heart info that give the influence of a heart
+struct HeartLandValues
+{
+	/// The value of each of the five lands of the story
+	std::array<float, 5> story {};
+	/// The value of a land after the lands of the story
+	float after {0.0f};
+	/// The usual value
+	float usual {0.0f};
+};
+
+/// The influence of a heart for a land. Lands 1 to 5 take their value of the story. The rule gives the value of the other
+/// lands.
+[[nodiscard]] constexpr float HeartLandInfluence(const HeartLandValues& values, int32_t land, HeartLandRule rule)
+{
+	if (land >= 1 && land <= static_cast<int32_t>(values.story.size()))
+	{
+		return values.story.at(static_cast<size_t>(land - 1));
+	}
+	switch (rule)
+	{
+	case HeartLandRule::ValueAfterStory:
+		return land == 0 ? values.usual : values.after;
+	case HeartLandRule::Usual:
+		return values.usual;
+	}
+	return values.usual;
+}
+
 /// Whether a player can have influence at all: in a network game, only a player with a temple. In a game alone, every
 /// player can, through their towns too.
 [[nodiscard]] constexpr bool CanHaveInfluence(bool networkGame, bool hasTemple)
