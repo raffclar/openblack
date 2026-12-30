@@ -189,3 +189,9 @@ TEST(Heartbeat, TheBeatGoesOnByTheMillisecondsOfTheTurnInTheGamesSequence)
 	EXPECT_EQ(state.rate, 93.0f);
 	EXPECT_EQ(state.phase, 0.23250002f);
 }
+
+TEST(Heartbeat, OnlyTheIslandOfCreatureIsleIsSilent)
+{
+	EXPECT_EQ(openblack::ecs::heartbeat::SilentLandOf(openblack::edition::Edition::CreatureIsle), 10);
+	EXPECT_FALSE(openblack::ecs::heartbeat::SilentLandOf(openblack::edition::Edition::Base).has_value());
+}

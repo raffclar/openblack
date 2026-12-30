@@ -896,7 +896,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::villageTotemSystem::emplace<VillageTotemSystem>();
 	Locator::spellIconSystem::emplace<SpellIconSystem>();
 	Locator::artefactSystem::emplace<ArtefactSystem>();
-	Locator::heartbeatSystem::emplace<HeartbeatSystem>();
+	// The heart of a temple makes no sound on the island of Creature Isle
+	Locator::heartbeatSystem::emplace<HeartbeatSystem>(ecs::heartbeat::SilentLandOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::gameEndSystem::emplace<GameEndSystem>();
 	// Each game has its own rule about the fields that can grow their crop
 	Locator::fieldSystem::emplace<FieldSystem>(field_crop::WorkRuleOf(
