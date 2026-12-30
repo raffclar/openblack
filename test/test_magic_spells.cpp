@@ -225,7 +225,7 @@ public:
 			reactions.push_back(onCast);
 		}
 	}
-	[[nodiscard]] bool ReactsToEvents(const Spell& /*spell*/) const override { return reactsToEvents; }
+	[[nodiscard]] bool MakesReactions(const Spell& /*spell*/) const override { return makesReactions; }
 	void StartCastEffect(Spell& /*spell*/, ParticleType type, bool synced) override
 	{
 		castEffects.push_back(type);
@@ -271,7 +271,7 @@ public:
 	std::vector<glm::vec3> strikes;
 	std::map<entt::entity, Spell*> spells;
 	std::vector<bool> reactions;
-	bool reactsToEvents {true};
+	bool makesReactions {true};
 	std::vector<ParticleType> castEffects;
 	std::vector<bool> syncedCastEffects;
 	std::vector<std::pair<entt::entity, bool>> struck;
@@ -1244,15 +1244,48 @@ TEST(SpellBehaviours, AMiracleThatAScriptCastsQuietMakesNoReactionOnItsEvents)
 	bolt.createReactionOnEvent = 1;
 	FakeServices services(*info);
 	// In Creature Isle, a script cast with the value 0 makes such a miracle. The event still acts.
-	services.reactsToEvents = false;
+	services.makesReactions = false;
 	auto spell = MakeSpell(MagicType::LightningBolt, 5000.0f);
 	ASSERT_TRUE(spells::OnEvent(services, spell, EventAt(SpellEventInfo::Type::Landed, {90.0f, 0.0f, 90.0f})));
 	EXPECT_TRUE(services.reactions.empty());
 }
 
-TEST(SpellCastData, EachCastMakesTheEventReactionUnlessAScriptSaysNot)
+TEST(SpellBehaviours, AMiracleMakesOneReactionWhenItIsCast)
 {
-	EXPECT_TRUE(magic::SpellCastData {}.reactsToEvents);
+	auto info = MakeTables();
+	Effect(*info, MagicType::LightningBolt).createReactionOnCast = 1;
+	FakeServices services(*info);
+	auto spell = MakeSpell(MagicType::LightningBolt, 5000.0f);
+	spells::OnCast(services, spell);
+	ASSERT_EQ(services.reactions.size(), 1u);
+	EXPECT_TRUE(services.reactions[0]);
+}
+
+TEST(SpellBehaviours, AMiracleThatAScriptCastsQuietMakesNoReactionWhenItIsCast)
+{
+	auto info = MakeTables();
+	Effect(*info, MagicType::LightningBolt).createReactionOnCast = 1;
+	FakeServices services(*info);
+	// In Creature Isle, a script cast with the value 0 makes such a miracle
+	services.makesReactions = false;
+	auto spell = MakeSpell(MagicType::LightningBolt, 5000.0f);
+	spells::OnCast(services, spell);
+	EXPECT_TRUE(services.reactions.empty());
+}
+
+TEST(SpellBehaviours, AMiracleWhoseTableHasNoCastReactionMakesNone)
+{
+	auto info = MakeTables();
+	Effect(*info, MagicType::LightningBolt).createReactionOnCast = 0;
+	FakeServices services(*info);
+	auto spell = MakeSpell(MagicType::LightningBolt, 5000.0f);
+	spells::OnCast(services, spell);
+	EXPECT_TRUE(services.reactions.empty());
+}
+
+TEST(SpellCastData, EachCastMakesReactionsUnlessAScriptSaysNot)
+{
+	EXPECT_TRUE(magic::SpellCastData {}.makesReactions);
 }
 
 TEST(SpellBehaviours, AMiracleWithoutAnEffectStartsWithoutActing)

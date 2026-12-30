@@ -256,7 +256,7 @@ entt::entity MagicSystem::SpellEntity(const Spell& spell) const
 	return EntityRegistry().ToEntity(spell);
 }
 
-bool MagicSystem::ReactsToEvents(const Spell& spell) const
+bool MagicSystem::MakesReactions(const Spell& spell) const
 {
 	const auto entity = SpellEntity(spell);
 	const auto& registry = EntityRegistry();
@@ -324,10 +324,9 @@ entt::entity MagicSystem::Cast(MagicType type, const components::SpellCaster& ca
 	{
 		OnSpellEvent(entity, {.type = particles::SpellEventInfo::Type::InitWithoutEffect, .position = point});
 	}
-	if (auto* started = FindSpell(entity);
-	    started != nullptr && magic::GetMagicEffectInfo(Info(), type).createReactionOnCast != 0)
+	if (auto* started = FindSpell(entity); started != nullptr)
 	{
-		ReactToSpell(*started, true);
+		magic::spells::OnCast(*this, *started);
 	}
 	return FindSpell(entity) != nullptr ? entity : entt::null;
 }
@@ -352,7 +351,7 @@ entt::entity MagicSystem::MakeSpell(MagicType type, const components::SpellCaste
 	spell.duration = cast.duration;
 	spell.magnitude = cast.magnitude;
 	spell.maxObjectsToCreate = cast.maxObjectsToCreate;
-	if (!cast.reactsToEvents)
+	if (!cast.makesReactions)
 	{
 		registry.Assign<components::SpellWithoutEventReaction>(entity);
 	}

@@ -72,8 +72,8 @@ public:
 	/// The living near the miracle react to it as its table says, as it is cast or as it acts, unless it already has a
 	/// reaction going
 	virtual void ReactToSpell(ecs::components::Spell& spell, bool onCast) = 0;
-	/// Whether the events of the miracle make a reaction of the living near it, as its table says
-	[[nodiscard]] virtual bool ReactsToEvents(const ecs::components::Spell& /*spell*/) const { return true; }
+	/// Whether the cast and the events of the miracle make a reaction of the living near it, as its table says
+	[[nodiscard]] virtual bool MakesReactions(const ecs::components::Spell& /*spell*/) const { return true; }
 	/// A further effect of the miracle's own at the point it is cast, such as the storm's swirl, which plays out by itself
 	/// and goes with the miracle. A synced effect takes its random numbers from the seed that all computers share. An
 	/// effect that is not synced takes them from the seed of this computer.
@@ -184,6 +184,9 @@ void Prepare(SpellServicesInterface& services, ecs::components::Spell& spell);
 /// What its kind does as it starts, after it is set up and its effect started: the heal gives its effect the people to
 /// heal. False when it can't start.
 bool Start(SpellServicesInterface& services, ecs::components::Spell& spell);
+
+/// The living near the miracle react when it is cast, if its table and the cast let them
+void OnCast(SpellServicesInterface& services, ecs::components::Spell& spell);
 
 /// An event its particles send; whether it acted
 bool OnEvent(SpellServicesInterface& services, ecs::components::Spell& spell, const particles::SpellEventInfo& event);
