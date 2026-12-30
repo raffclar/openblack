@@ -79,7 +79,8 @@ public:
 	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt,
 	                            bool strokeMealForced = false, bool castSkipsFighters = false,
 	                            creature_turn_order::HoldAndFaintRule holdAndFaint = {}, bool staysToCastOnItself = false,
-	                            bool fizzlesBeforeItPays = false, bool stillBodyEndsWalkToFixedThing = true)
+	                            bool fizzlesBeforeItPays = false, bool stillBodyEndsWalkToFixedThing = true,
+	                            creature_activity::CompassionTowns compassionTowns = creature_activity::CompassionTowns::Each)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -101,6 +102,7 @@ public:
 	    , _staysToCastOnItself(staysToCastOnItself)
 	    , _fizzlesBeforeItPays(fizzlesBeforeItPays)
 	    , _stillBodyEndsWalkToFixedThing(stillBodyEndsWalkToFixedThing)
+	    , _compassionTowns(compassionTowns)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -870,6 +872,8 @@ private:
 	bool _fizzlesBeforeItPays;
 	/// A walk near a fixed thing ends when the body does nothing (see creature_cast_moves::StillBodyEndsWalkToFixedThing)
 	bool _stillBodyEndsWalkToFixedThing;
+	/// The towns that compassion can be about
+	creature_activity::CompassionTowns _compassionTowns;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
