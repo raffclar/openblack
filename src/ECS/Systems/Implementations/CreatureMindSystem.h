@@ -79,7 +79,8 @@ public:
 	                            std::optional<creature_mind::FightSizeLimits> fightSizeLimits = std::nullopt,
 	                            bool strokeMealForced = false, bool castSkipsFighters = false,
 	                            creature_turn_order::HoldAndFaintRule holdAndFaint = {}, bool staysToCastOnItself = false,
-	                            bool fizzlesBeforeItPays = false, bool stillBodyEndsWalkToFixedThing = true)
+	                            bool fizzlesBeforeItPays = false, bool stillBodyEndsWalkToFixedThing = true,
+	                            bool tellsCreaturesToGoAway = false)
 	    : _buildHelp(buildHelp)
 	    , _plannedBuild(plannedBuild)
 	    , _sightings(sightings)
@@ -101,6 +102,7 @@ public:
 	    , _staysToCastOnItself(staysToCastOnItself)
 	    , _fizzlesBeforeItPays(fizzlesBeforeItPays)
 	    , _stillBodyEndsWalkToFixedThing(stillBodyEndsWalkToFixedThing)
+	    , _tellsCreaturesToGoAway(tellsCreaturesToGoAway)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -870,6 +872,8 @@ private:
 	bool _fizzlesBeforeItPays;
 	/// A walk near a fixed thing ends when the body does nothing (see creature_cast_moves::StillBodyEndsWalkToFixedThing)
 	bool _stillBodyEndsWalkToFixedThing;
+	/// A creature that is shut in tells another creature to go away (see creature_clear_way::TellsCreaturesToGoAway)
+	bool _tellsCreaturesToGoAway;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

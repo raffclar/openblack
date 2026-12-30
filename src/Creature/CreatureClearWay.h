@@ -19,14 +19,15 @@
 
 #include <glm/vec2.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureIdleMind.h"
 
 /// What a creature does when it has no way to its destination:
 /// - When the route search finds no way, the creature gives up what it does. It leaves the thing that it went to alone
 ///   for a time and makes a sound of refusal.
 /// - When the first turn of the search stops far short of the destination, the creature is shut in. It clears one of
-///   the things that the search met: it throws the thing, kicks it or casts an attack miracle at it. Then it walks on
-///   to the destination.
+///   the things that the search met: it throws the thing, kicks it or casts an attack miracle at it. In Creature Isle,
+///   it tells another creature to go away. Then it walks on to the destination.
 namespace openblack::creature_clear_way
 {
 /// The creature keeps at most this many of the things that it met and can clear
@@ -38,6 +39,21 @@ constexpr size_t k_FirstFew = 3;
 /// height is less
 constexpr float k_LeastWalkOnDistance = 8.0f;
 
+/// Whether a creature that is shut in tells another creature in its way to go away. In the base game it has no such
+/// action, and another creature is a thing like each other thing. In Creature Isle it does this before it thinks of a
+/// throw, a kick or a miracle. The rule is the same for each creature, and also for its own Tyke.
+[[nodiscard]] constexpr bool TellsCreaturesToGoAway(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+
 /// What the creature knows about a thing in its way
 struct Obstacle
 {
@@ -45,6 +61,8 @@ struct Obstacle
 	bool templeHeart {false};
 	bool storagePit {false};
 	bool townCentre {false};
+	/// Whether the thing is another creature
+	bool creature {false};
 	/// Whether the creature can pick the thing up, and whether it can kick the thing
 	bool canPickUp {false};
 	bool canKick {false};
@@ -59,18 +77,21 @@ struct Miracle
 	uint32_t action {0};
 };
 
-/// The actions of the action table that clear a thing: a throw and a kick
+/// The actions of the action table that clear a thing: a throw, a kick and, in Creature Isle only, the action that tells
+/// another creature to go away
 struct Actions
 {
 	uint32_t throwAround {0};
 	uint32_t kick {0};
+	std::optional<uint32_t> tellToGoAway;
 };
 
 /// The action that clears a thing out of the way, none when the creature cannot clear it:
 /// 1. The creature does not clear the heart of a temple, a storage pit or a town centre.
-/// 2. It throws a thing that it can pick up.
-/// 3. It kicks a thing that it can kick.
-/// 4. It casts the first miracle that it knows which serves its anger.
+/// 2. It tells another creature to go away, when the game has this action.
+/// 3. It throws a thing that it can pick up.
+/// 4. It kicks a thing that it can kick.
+/// 5. It casts the first miracle that it knows which serves its anger.
 [[nodiscard]] std::optional<uint32_t> ClearingAction(const Obstacle& obstacle, std::span<const Miracle> miracles,
                                                      const Actions& actions);
 
