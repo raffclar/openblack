@@ -34,6 +34,7 @@
 #include "ClickDistance.h"
 #include "Common/MachineClock.h"
 #include "Common/X87Vector.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
@@ -49,6 +50,7 @@
 #include "ForcedTurnPoint.h"
 #include "Help/HelpProfile.h"
 #include "Input/GameActionMapInterface.h"
+#include "IsleBuildingDomes.h"
 #include "Locator.h"
 #include "LookAt.h"
 #include "ScriptCameraModel.h"
@@ -226,7 +228,17 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 		return {};
 	}
 	const auto& terrain = Locator::terrainSystem::value();
-	const auto zones = CurrentZones();
+	auto zones = CurrentZones();
+	if (Locator::entitiesRegistry::has_value())
+	{
+		// In Creature Isle, the Dojo and the Stadium keep the camera out too. Their domes come from the buildings, so a new
+		// zone file does not remove them, and a save does not hold them.
+		Locator::entitiesRegistry::value().Each<const ecs::components::CreatureIslesBuilding, const ecs::components::Transform>(
+		    [&zones](const auto& building, const auto& transform) {
+			    zones.exclusions.push_back(
+			        isle_building_domes::DomeOf(building.row, transform.position, transform.rotation, transform.scale.x));
+		    });
+	}
 	// The floor and the ceiling are those over where the camera was at the start of the frame
 	const auto groundAtStart = terrain.GetHeightAt(glm::xz(originAtFrameStart));
 	const auto nearby = camera_limits::NearbyExclusions(zones.exclusions, originAtFrameStart);
