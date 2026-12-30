@@ -363,13 +363,7 @@ private:
 			// The game draws all of the line, then its soft edge two units above and below it
 			for (size_t i = 0; i + 1 < points.size(); ++i)
 			{
-				const auto a = points[i];
-				const auto b = points[i + 1];
-				// The line itself, one pixel of the screen wide
-				const auto along = b - a;
-				const auto across =
-				    glm::vec2 {-along.y, along.x} / std::max(glm::length(along), 1e-3f) / std::max(painter.GetScale(), 1e-3f);
-				painter.DrawShape({a, b, b + across, a + across}, {solid, solid, solid, solid});
+				painter.DrawThinLine(glm::ivec2(points[i]), glm::ivec2(points[i + 1]), solid);
 			}
 			for (size_t i = 0; i + 1 < points.size(); ++i)
 			{
