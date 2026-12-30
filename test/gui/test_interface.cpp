@@ -9,6 +9,7 @@
 
 // The game's interface against a made up script and font: its texts, its font and the Escape menu
 
+#include <cmath>
 #include <cstring>
 
 #include <algorithm>
@@ -1692,7 +1693,7 @@ TEST(GameMenu, WithoutSoundTheOptionsPageHasNoSlidersAndItsVideoRowsGoToTheTop)
 TEST(ListControl, APressUnderTheLastItemRemovesTheSelectionAndADragPicksTheItemUnderThePointer)
 {
 	const auto font = LoadFont();
-	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, false, true);
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true);
 	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
 	const auto first = list.ItemAt(1);
 	ASSERT_TRUE(first.has_value());
@@ -1710,11 +1711,67 @@ TEST(ListControl, APressUnderTheLastItemRemovesTheSelectionAndADragPicksTheItemU
 	EXPECT_FALSE(list.GetSelection().has_value());
 }
 
+TEST(ListControl, TheScrollBarShowsOnlyWhileTheItemsDoNotFit)
+{
+	const auto font = LoadFont();
+	// An item of one line is 14 high: 8 of text and 6 of gap. The items fit up to 8 less than the height of the box.
+	constexpr int k_ItemHeight = 14;
+	constexpr int k_Items = 5;
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, (k_Items * k_ItemHeight) + 8}}, 8, false, true);
+	EXPECT_FALSE(list.ShowsScrollBar());
+	list.SetItems(std::vector<List::Item>(k_Items, List::Item {.text = u"AB"}));
+	EXPECT_EQ(list.GetContentHeight(), k_Items * k_ItemHeight);
+	EXPECT_FALSE(list.ShowsScrollBar());
+	// Without the bar, the box of the items goes to the right edge of the list, and a press there picks an item
+	EXPECT_EQ(list.GetBoxRight(), 200);
+	list.MouseDown({198, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	list.Release({198, 1});
+	// One more item does not fit. The bar is 24 wide and 2 from the box of the items.
+	list.SetItems(std::vector<List::Item>(k_Items + 1, List::Item {.text = u"AB"}));
+	EXPECT_TRUE(list.ShowsScrollBar());
+	EXPECT_EQ(list.GetBoxRight(), 200 - 2 - List::k_ScrollBarWidth);
+	// The bar goes when the items fit again. It shows when the box is one unit less than the items need.
+	list.SetItems({});
+	EXPECT_FALSE(list.ShowsScrollBar());
+	list.rect.max.y -= 1;
+	list.SetItems(std::vector<List::Item>(k_Items, List::Item {.text = u"AB"}));
+	EXPECT_TRUE(list.ShowsScrollBar());
+}
+
+TEST(ListControl, TheItemsUseTheWidthOfTheBarWhileTheBarIsHidden)
+{
+	const auto font = LoadFont();
+	const std::u16string words = u"AB AB AB AB AB AB AB AB AB AB AB AB";
+	// The width at which the words are just on one line: the box of the items is 8 less than the list
+	const auto width = static_cast<int>(std::ceil(font.GetWidth(words, 8.0f))) + 8;
+	List list(font, DialogRect {.min = {0, 0}, .max = {width, 50}}, 8, false, true);
+	list.SetItems({List::Item {.text = words}});
+	const auto oneLine = list.GetContentHeight();
+	EXPECT_EQ(oneLine, 14);
+	EXPECT_FALSE(list.ShowsScrollBar());
+	// With the bar, the same words take more lines
+	list.SetItems(std::vector<List::Item>(4, List::Item {.text = words}));
+	EXPECT_TRUE(list.ShowsScrollBar());
+	EXPECT_GT(list.GetContentHeight(), 4 * oneLine);
+}
+
+TEST(ListControl, AListCanAlwaysShowItsScrollBar)
+{
+	const auto font = LoadFont();
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true);
+	list.AlwaysShowScrollBar();
+	EXPECT_TRUE(list.ShowsScrollBar());
+	list.SetItems({List::Item {.text = u"AB"}});
+	EXPECT_TRUE(list.ShowsScrollBar());
+	EXPECT_EQ(list.GetBoxRight(), 200 - 2 - List::k_ScrollBarWidth);
+}
+
 TEST(ListControl, APressOnTheScrollBarHidesTheSelectionUntilTheButtonComesUp)
 {
 	const auto font = LoadFont();
-	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true, true);
-	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true);
+	list.SetItems(std::vector<List::Item>(14, List::Item {.text = u"AB"}));
 	list.SetSelection(1);
 	ASSERT_TRUE(list.ShowsScrollBar());
 	// The bar takes a press right of its left edge
@@ -1732,7 +1789,7 @@ TEST(ListControl, APressOnTheScrollBarHidesTheSelectionUntilTheButtonComesUp)
 TEST(ListControl, ThePointerOffTheListBringsBackTheSelectionOfThePress)
 {
 	const auto font = LoadFont();
-	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, false, true);
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true);
 	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
 	list.SetSelection(1);
 	list.MouseDown({10, 1});
@@ -1750,8 +1807,8 @@ TEST(ListControl, ThePointerOffTheListBringsBackTheSelectionOfThePress)
 TEST(ListControl, ThePointerOffTheListLetsGoOfTheBarAndKeepsNoSelection)
 {
 	const auto font = LoadFont();
-	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true, true);
-	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true);
+	list.SetItems(std::vector<List::Item>(14, List::Item {.text = u"AB"}));
 	list.SetSelection(1);
 	list.MouseDown({198, 100});
 	ASSERT_FALSE(list.GetSelection().has_value());
@@ -1765,7 +1822,7 @@ TEST(ListControl, TheDialogTellsThePressedControlWhenThePointerLeavesAndComesBac
 {
 	const auto font = LoadFont();
 	Dialog dialog;
-	auto& list = dialog.Add<List>(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, false, true);
+	auto& list = dialog.Add<List>(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true);
 	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
 	list.SetSelection(1);
 	dialog.MouseDown({10, 1});

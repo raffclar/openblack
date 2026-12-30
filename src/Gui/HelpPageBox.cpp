@@ -32,8 +32,7 @@ HelpPageBox::HelpPageBox(const TextDatabase& texts, const GameFont& font)
 	ok.onClick = [this] { Close(); };
 
 	// The list shows its selection. Its scroll bar shows only while the paragraphs do not fit the box.
-	_list = &_dialog.Add<List>(font, k_List, DialogPainter::k_BigTextSize, false, true, true);
-	_list->ShowScrollBarWhenNeeded();
+	_list = &_dialog.Add<List>(font, k_List, DialogPainter::k_BigTextSize, false, true);
 	std::vector<List::Item> paragraphs;
 	for (const auto name : texts.GetInterfaceNames().helpPage)
 	{

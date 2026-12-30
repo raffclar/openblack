@@ -270,7 +270,7 @@ public:
 		std::optional<glm::vec4> bar;
 	};
 
-	List(const GameFont& font, DialogRect rect, int size, bool centred, bool scrollBar, bool showSelection);
+	List(const GameFont& font, DialogRect rect, int size, bool centred, bool showSelection);
 	void Draw(const DialogPainter& painter, bool hovered, bool focused, bool pressed) const override;
 	void MouseMove(glm::ivec2 point) override { _pointer = point; }
 	/// A press on the scroll bar removes the selection until the button comes up. A press in the box picks the item under
@@ -289,11 +289,14 @@ public:
 	/// item picked so does not act as a click on it does.
 	bool KeyDown(int key) override;
 
+	/// The scroll bar shows only while the items do not fit the box (see list_scroll::NeedsBar). The list measures the
+	/// items over the full width of the box first. When they do not fit, the list measures them again beside the bar.
+	/// After a change of the size of the box, set the items again.
 	void SetItems(std::vector<Item> items);
-	/// The scroll bar of the list shows only while its items do not fit the box: the items take more than the height of
-	/// the box less 8. The items are measured again without the width of the scroll bar.
-	void ShowScrollBarWhenNeeded() noexcept { _scrollBarWhenNeeded = true; }
-	[[nodiscard]] bool ShowsScrollBar() const noexcept { return _scrollBar && _scrollBarShown; }
+	/// The scroll bar of the list always shows, also while the items fit. For a list that takes the place of a different
+	/// control of the original game.
+	void AlwaysShowScrollBar() noexcept { _alwaysShowScrollBar = _scrollBarShown = true; }
+	[[nodiscard]] bool ShowsScrollBar() const noexcept { return _scrollBarShown; }
 	void SetMouseCell(size_t index, int cell)
 	{
 		if (index < _items.size())
@@ -315,8 +318,6 @@ public:
 	/// The scroll bar of a list is 24 units wide, for all sizes of text, unless the list gives another width
 	static constexpr int k_ScrollBarWidth = 24;
 	int scrollBarWidth {k_ScrollBarWidth};
-	/// Shows the scroll bar, or hides it
-	void SetScrollBar(bool scrollBar) noexcept { _scrollBar = scrollBar; }
 	/// The height of all the items
 	[[nodiscard]] int GetContentHeight() const;
 	/// Right of the box the items are in, left of the scroll bar
@@ -346,9 +347,8 @@ private:
 	const GameFont& _font;
 	int _size;
 	bool _centred;
-	bool _scrollBar;
-	bool _scrollBarWhenNeeded {false};
-	bool _scrollBarShown {true};
+	bool _alwaysShowScrollBar {false};
+	bool _scrollBarShown {false};
 	bool _showSelection;
 	std::vector<Item> _items;
 	std::vector<int> _heights;

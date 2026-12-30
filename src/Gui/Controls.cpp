@@ -370,12 +370,11 @@ void Slider::Drag(glm::ivec2 point)
 	}
 }
 
-List::List(const GameFont& font, DialogRect rect, int size, bool centred, bool scrollBar, bool showSelection)
+List::List(const GameFont& font, DialogRect rect, int size, bool centred, bool showSelection)
     : Control(rect)
     , _font(font)
     , _size(size)
     , _centred(centred)
-    , _scrollBar(scrollBar)
     , _showSelection(showSelection)
 {
 }
@@ -398,15 +397,13 @@ int List::GetContentHeight() const
 void List::SetItems(std::vector<Item> items)
 {
 	_items = std::move(items);
-	_scrollBarShown = true;
-	if (_scrollBarWhenNeeded)
-	{
-		_scrollBarShown = false;
-		MeasureItems();
-		constexpr int k_Margin = 8;
-		_scrollBarShown = GetContentHeight() > rect.Height() - k_Margin;
-	}
+	_scrollBarShown = _alwaysShowScrollBar;
 	MeasureItems();
+	if (!_scrollBarShown && list_scroll::NeedsBar(GetContentHeight(), rect.Height()))
+	{
+		_scrollBarShown = true;
+		MeasureItems();
+	}
 	if (_selection && *_selection >= _items.size())
 	{
 		_selection.reset();

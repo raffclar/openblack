@@ -164,7 +164,6 @@ private:
 	void MakeFriends();
 	[[nodiscard]] std::u16string HeadingOf(chat::people::Group group) const;
 	void Layout();
-	void FitQuickList();
 
 	const GameFont& _font;
 	Dialog _dialog;

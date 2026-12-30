@@ -61,8 +61,7 @@ SkirmishBox::SkirmishBox(const TextDatabase& texts, const GameFont& font)
 	};
 
 	// The scroll bar shows only while the lands do not fit the box
-	_list = &_dialog.Add<List>(font, k_List, DialogPainter::k_BigTextSize, false, true, true);
-	_list->ShowScrollBarWhenNeeded();
+	_list = &_dialog.Add<List>(font, k_List, DialogPainter::k_BigTextSize, false, true);
 	_tyke = &_dialog.Add<CheckBox>(font, k_TykePosition, k_ArrowSize, std::u16string(texts.Get(k_TykeText)), LabelSide::Below,
 	                               true, false);
 	_tyke->visible = false;

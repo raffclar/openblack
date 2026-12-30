@@ -488,7 +488,7 @@ void GameMenu::BuildPlayers(const TextDatabase& texts)
 	                     std::u16string(texts.Get("HELP_TEXT_DIALOG_SELECT_A_PLAYER")), Layout::Wrapped);
 
 	// The profiles, the one played picked; picking another plays as it from now on
-	auto& players = page.Add<List>(_font, DialogRect {.min = {200, 120}, .max = {600, 280}}, Mid(), true, false, true);
+	auto& players = page.Add<List>(_font, DialogRect {.min = {200, 120}, .max = {600, 280}}, Mid(), true, true);
 	players.SetItems({{.text = _playerName, .mouseCell = std::nullopt, .mouseMirrored = false}});
 	players.SetSelection(0);
 	players.onClick = [this, &players] {
@@ -888,8 +888,7 @@ void GameMenu::BuildControls(const TextDatabase& texts)
 	_cancel = texts.Get("HELP_TEXT_REQUESTER_BOXES_03");
 
 	// Halfway between the big and the mid text size
-	_controls =
-	    &page.Add<List>(_font, DialogRect {.min = {100, 120}, .max = {700, 440}}, (k_Big + Mid()) / 2, true, true, false);
+	_controls = &page.Add<List>(_font, DialogRect {.min = {100, 120}, .max = {700, 440}}, (k_Big + Mid()) / 2, true, false);
 	RefreshControls();
 
 	// Load Defaults asks first, then puts every binding back

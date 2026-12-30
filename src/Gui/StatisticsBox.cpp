@@ -539,7 +539,7 @@ StatisticsBox::StatisticsBox(const TextDatabase& texts, const GameFont& font, st
 	_population = &dialog.Add<LineGraph>(DialogRect {.min = {40, 230}, .max = {510, 330}},
 	                                     std::u16string(texts.Get("HELP_TEXT_PAUSE_STATS_06")), false);
 	_list = &dialog.Add<List>(font, DialogRect {.min = {40, 365}, .max = {760, k_ListBottom}}, DialogPainter::SmallTextSize(),
-	                          false, true, true);
+	                          false, true);
 	_list->drawOver = [this](const DialogPainter& painter, const List::ItemPlace& place) { DrawRow(painter, place); };
 	_list->onClick = [this] {
 		if (const auto row = _list->GetSelection(); row.has_value())
