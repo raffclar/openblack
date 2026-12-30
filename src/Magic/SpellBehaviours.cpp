@@ -307,6 +307,14 @@ bool spells::Start(SpellServicesInterface& services, Spell& spell)
 	return true;
 }
 
+void spells::OnCast(SpellServicesInterface& services, Spell& spell)
+{
+	if (GetMagicEffectInfo(services.Info(), spell.magicType).createReactionOnCast != 0 && services.MakesReactions(spell))
+	{
+		services.ReactToSpell(spell, true);
+	}
+}
+
 bool spells::OnEvent(SpellServicesInterface& services, Spell& spell, const SpellEventInfo& event)
 {
 	// Starting, with or without an effect, does nothing more by itself
@@ -422,7 +430,7 @@ bool spells::ApplyDefaultEffect(SpellServicesInterface& services, Spell& spell, 
 			}
 		}
 	}
-	if (GetMagicEffectInfo(services.Info(), spell.magicType).createReactionOnEvent != 0 && services.ReactsToEvents(spell))
+	if (GetMagicEffectInfo(services.Info(), spell.magicType).createReactionOnEvent != 0 && services.MakesReactions(spell))
 	{
 		services.ReactToSpell(spell, false);
 	}
