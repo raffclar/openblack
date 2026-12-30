@@ -524,6 +524,14 @@ enum class ToyBallRule : uint8_t
 };
 /// The kind of a static that Creature Isle adds: the soft ball
 inline constexpr auto k_SoftBallKind = static_cast<MobileStaticInfo>(74);
+/// In Creature Isle, a kick that sends the soft ball away makes one of these sounds of the bank of the editor
+inline constexpr int32_t k_FirstSoftBallKickSound = 646;
+inline constexpr int32_t k_SoftBallKickSounds = 3;
+/// The number in the bank of the sound that a random draw gives
+[[nodiscard]] constexpr int32_t SoftBallKickSound(uint32_t draw) noexcept
+{
+	return k_FirstSoftBallKickSound + static_cast<int32_t>(draw % static_cast<uint32_t>(k_SoftBallKickSounds));
+}
 /// Whether a static is a toy ball, by its model and its kind
 [[nodiscard]] bool IsToyBallStatic(ToyBallRule rule, MeshId mesh, MobileStaticInfo kind);
 

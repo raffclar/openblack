@@ -14,6 +14,8 @@
 #include <span>
 #include <vector>
 
+#include <entt/core/hashed_string.hpp>
+#include <fmt/format.h>
 #include <glm/geometric.hpp>
 #include <glm/gtx/euler_angles.hpp>
 #include <glm/gtx/vec_swizzle.hpp>
@@ -160,6 +162,23 @@ void PlayKickSound(const ecs::Registry& registry, entt::entity target, glm::vec3
 	Locator::sounds::value().PlayAnimEffect(std::string(k_KickSoundBank), keys, target, foot,
 	                                        openblack::audio::CurrentSoundEffectConditions(),
 	                                        openblack::audio::AnimEffectMeasure::AcrossFirst);
+}
+
+/// In Creature Isle, the soft ball makes a sound at its place when a kick sends it away. A ball that already moves makes no
+/// sound. Only this computer hears the sound, so the draw uses the local random numbers.
+void PlaySoftBallKickSound(const ecs::Registry& registry, entt::entity target)
+{
+	const auto* still = registry.TryGet<const MobileStatic>(target);
+	if (still == nullptr || still->type != creature_object_actions::k_SoftBallKind || !Locator::sounds::has_value())
+	{
+		return;
+	}
+	const auto draw = Locator::gameRandom::has_value()
+	                      ? Locator::gameRandom::value().LocalRand(creature_object_actions::k_SoftBallKickSounds)
+	                      : 0;
+	const auto name = fmt::format("{}/{}", k_KickSoundBank, creature_object_actions::SoftBallKickSound(draw));
+	Locator::sounds::value().PlayGameEffect(entt::hashed_string(name.c_str()).value(),
+	                                        registry.Get<const Transform>(target).position);
 }
 
 /// A stomp crushes a living thing under the foot of the creature. The crush comes from the creature, and counts as a
@@ -549,6 +568,7 @@ void KickAway(entt::entity creature, const Creature& body, const Transform& tran
 			entry->body->velocity = velocity;
 			return;
 		}
+		PlaySoftBallKickSound(registry, target);
 		auto* entry = dynamics
 		                  .InitialisePhysics(target, {.velocity = velocity,
 		                                              .thrower = creature,
