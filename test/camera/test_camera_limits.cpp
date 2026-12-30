@@ -19,6 +19,8 @@
 
 #include "Camera/CameraLimits.h"
 #include "Camera/CameraZones.h"
+#include "Camera/IsleBuildingDomes.h"
+#include "Common/X87Angle.h"
 
 using namespace openblack;
 using namespace openblack::camera_limits;
@@ -252,4 +254,48 @@ TEST(CameraLimits, ATiltNearTheLimitsGivesAStepUpOrDown)
 	EXPECT_FALSE(TiltRise(2.0f * k_Clearance, tilt, 12.0f).has_value());
 	EXPECT_FALSE(TiltRise(40.0f, tilt, 12.0f).has_value());
 	EXPECT_FALSE(TiltRise(std::numeric_limits<float>::quiet_NaN(), tilt, 12.0f).has_value());
+}
+
+TEST(IsleBuildingDomes, TheDomeOfTheDojoIsOverTheArena)
+{
+	// The place and the turn that the land gives the Dojo
+	const auto dome =
+	    isle_building_domes::DomeOf(0, {1253.29f, 20.0f, 1021.62f}, x87::GameTurnMatrix(0.0f, -4.046f, 0.0f), 1.0f);
+	EXPECT_EQ(dome.kind, Exclusion::Kind::Dome);
+	EXPECT_NEAR(dome.position.x, 1131.45f, 0.1f);
+	EXPECT_FLOAT_EQ(dome.position.y, 20.0f);
+	EXPECT_NEAR(dome.position.z, 925.81f, 0.1f);
+	EXPECT_FLOAT_EQ(dome.radius, 102.0f);
+	EXPECT_FLOAT_EQ(dome.height, 60.0f);
+}
+
+TEST(IsleBuildingDomes, TheDomeOfTheStadiumIsAtTheBuildingAndKeepsItsSize)
+{
+	const glm::vec3 place {1573.03f, 30.0f, 1233.52f};
+	const auto dome = isle_building_domes::DomeOf(1, place, x87::GameTurnMatrix(0.0f, -1.184f, 0.0f), 0.759f);
+	EXPECT_EQ(dome.kind, Exclusion::Kind::Dome);
+	EXPECT_EQ(dome.position, place);
+	EXPECT_FLOAT_EQ(dome.radius, 111.0f);
+	EXPECT_FLOAT_EQ(dome.height, 80.0f);
+}
+
+TEST(IsleBuildingDomes, ACameraInsideADomeRisesALittleEachFrame)
+{
+	const std::vector<Exclusion> domes {isle_building_domes::DomeOf(1, glm::vec3(0.0f), glm::mat3(1.0f), 1.0f)};
+	const auto land = FlatLand(0.0f);
+	glm::vec3 origin {0.0f, 10.0f, 0.0f};
+	glm::vec3 focus {0.0f, 0.0f, 40.0f};
+	const auto first = PushOffTheGround(land, domes, true, origin, focus);
+	EXPECT_TRUE(first.pushed);
+	// 16 points of the ball round the camera push it, each by at most half of the clearance
+	EXPECT_LE(glm::distance(first.origin, origin), 16.0f * k_Clearance * 0.5f);
+	for (int frame = 0; frame < 200; ++frame)
+	{
+		const auto push = PushOffTheGround(land, domes, true, origin, focus);
+		focus += push.origin - origin;
+		origin = push.origin;
+	}
+	EXPECT_GT(origin.y, 79.0f);
+	// Without the domes it stays
+	EXPECT_FALSE(PushOffTheGround(land, {}, true, {0.0f, 10.0f, 0.0f}, {0.0f, 0.0f, 40.0f}).pushed);
 }

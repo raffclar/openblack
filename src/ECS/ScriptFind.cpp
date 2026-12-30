@@ -146,7 +146,8 @@ bool script_find::Matches(const Kind& kind, ScriptType type, uint32_t subtype)
 	return kind.subtype.has_value() && *kind.subtype == subtype;
 }
 
-std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, entt::entity entity, ScriptType globeType)
+std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, entt::entity entity,
+                                                     const script::object_types::Table& types)
 {
 	if (!registry.Valid(entity))
 	{
@@ -229,8 +230,15 @@ std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, e
 	{
 		return Kind {.type = ScriptType::CreatureIsleBuilding, .subtype = building->row};
 	}
-	// The animated statics and the flowers are features whose rows are in other tables: their subtype is no feature's
-	if (registry.AnyOf<AnimatedStatic, Flowers>(entity))
+	// In Creature Isle, flowers are a thing of their own type to the scripts, and their subtype is their row. In the base
+	// game, they are features. Their row is in another table, so they have no subtype.
+	if (const auto* flowers = registry.TryGet<const Flowers>(entity))
+	{
+		return types.flowers == ScriptType::Feature ? Kind {.type = ScriptType::Feature}
+		                                            : Kind {.type = types.flowers, .subtype = Row(flowers->type)};
+	}
+	// An animated static is a feature whose row is in another table, so it has no subtype
+	if (registry.AllOf<AnimatedStatic>(entity))
 	{
 		return Kind {.type = ScriptType::Feature};
 	}
@@ -273,9 +281,9 @@ std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, e
 	// objects' table, for each kind of miracle. In Creature Isle, it is a one-shot miracle, and its subtype is its seed.
 	if (const auto* globe = registry.TryGet<const OneOffSpellSeed>(entity))
 	{
-		if (globeType == ScriptType::OneShotSpell)
+		if (types.globe == ScriptType::OneShotSpell)
 		{
-			return Kind {.type = globeType, .subtype = Row(globe->seedType)};
+			return Kind {.type = types.globe, .subtype = Row(globe->seedType)};
 		}
 		return Kind {.type = ScriptType::MobileObject, .subtype = Row(MobileObjectInfo::OneOffSpellSeed)};
 	}
@@ -300,9 +308,9 @@ std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, e
 	return std::nullopt;
 }
 
-ScriptType script_find::GameTypeOf(const Registry& registry, entt::entity entity, ScriptType globeType)
+ScriptType script_find::GameTypeOf(const Registry& registry, entt::entity entity, const script::object_types::Table& types)
 {
-	if (const auto kind = KindOf(registry, entity, globeType))
+	if (const auto kind = KindOf(registry, entity, types))
 	{
 		return kind->type;
 	}
