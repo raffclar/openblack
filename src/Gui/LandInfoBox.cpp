@@ -40,8 +40,7 @@ LandInfoBox::LandInfoBox(const TextDatabase& texts, const GameFont& font)
 	go.onClick = [this] { Hide(Choice::Go); };
 
 	// The list shows no selection. Its scroll bar shows only while the lines do not fit the box.
-	_list = &_dialog.Add<List>(font, k_List, DialogPainter::k_BigTextSize, false, true, false);
-	_list->ShowScrollBarWhenNeeded();
+	_list = &_dialog.Add<List>(font, k_List, DialogPainter::k_BigTextSize, false, false);
 
 	auto& back = _dialog.Add<BigButton>(font, k_BackPosition, k_ArrowSize, std::u16string(texts.Get(k_BackText)),
 	                                    LabelSide::Right, Look::LeftArrow);

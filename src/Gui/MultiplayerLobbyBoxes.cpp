@@ -193,8 +193,7 @@ void MultiplayerBoxes::BuildLobbyList(Dialog& dialog)
 		_headings.at(i) = &heading;
 	}
 
-	_list = &dialog.Add<List>(_font, k_ListRect, Mid(), false, true, true);
-	_list->ShowScrollBarWhenNeeded();
+	_list = &dialog.Add<List>(_font, k_ListRect, Mid(), false, true);
 	_list->onClick = [this] {
 		const auto line = _list->GetSelection();
 		_frontEnd->SelectLobby(line.has_value() && *line < _shownLobbies.size() ? _shownLobbies[*line].id : std::string());
@@ -261,9 +260,8 @@ void MultiplayerBoxes::BuildLobbyList(Dialog& dialog)
 	// with Send. The list, the edit box and the colours are those of the chat of the game room.
 	dialog.Add<StaticText>(k_RoomHeading, Text(k_IncomingText), Layout::Left, Mid());
 	_mainPeopleHeading = &dialog.Add<StaticText>(k_PeopleHeading, std::u16string(), Layout::Left, Small());
-	_mainPeople = &dialog.Add<List>(_font, k_PeopleRect, Small(), false, true, false);
-	_mainPeople->ShowScrollBarWhenNeeded();
-	_chat = &dialog.Add<List>(_font, k_RoomLinesRect, Small(), false, true, false);
+	_mainPeople = &dialog.Add<List>(_font, k_PeopleRect, Small(), false, false);
+	_chat = &dialog.Add<List>(_font, k_RoomLinesRect, Small(), false, false);
 	_chatEdit = &dialog.Add<EditBox>(_font, k_RoomEditRect, std::u16string(), k_MostChatCharacters, Mid());
 	_chatEdit->onClick = [this] { SendChat(); };
 	auto& send = dialog.Add<Button>(k_RoomSendRect, u"Send", Mid());
@@ -366,8 +364,7 @@ void MultiplayerBoxes::BuildCreateLobby(Dialog& dialog)
 	};
 
 	dialog.Add<StaticText>(DialogRect {.min = {40, 152}, .max = {290, 180}}, u"Map:", Layout::Right, Mid());
-	_mapList = &dialog.Add<List>(_font, DialogRect {.min = {300, 152}, .max = {640, 300}}, Mid(), false, true, true);
-	_mapList->ShowScrollBarWhenNeeded();
+	_mapList = &dialog.Add<List>(_font, DialogRect {.min = {300, 152}, .max = {640, 300}}, Mid(), false, true);
 	_mapList->onClick = [this] {
 		const auto line = _mapList->GetSelection();
 		if (!line.has_value())
@@ -478,7 +475,9 @@ void MultiplayerBoxes::BuildLobbyRoom(Dialog& dialog)
 	    &dialog.Add<StaticText>(DialogRect {.min = {40, 90}, .max = {760, 114}}, std::u16string(), Layout::Centre, Small());
 
 	// The slots: a click picks a slot. The host gets the actions of the slot, a player can take an open slot.
-	_slots = &dialog.Add<List>(_font, k_SlotsRect, Mid(), false, true, true);
+	_slots = &dialog.Add<List>(_font, k_SlotsRect, Mid(), false, true);
+	// The original game has no list of slots
+	_slots->AlwaysShowScrollBar();
 	_slots->onClick = [this] { _shownRevision.reset(); };
 	_slots->drawOver = [this](const DialogPainter& painter, const List::ItemPlace& place) {
 		const auto* room = _frontEnd->GetLobbyRoom();
@@ -525,8 +524,7 @@ void MultiplayerBoxes::BuildLobbyRoom(Dialog& dialog)
 	    &dialog.Add<StaticText>(DialogRect {.min = {490, 118}, .max = {760, 144}}, std::u16string(), Layout::Left, Mid());
 	_timeLimit =
 	    &dialog.Add<StaticText>(DialogRect {.min = {490, 144}, .max = {760, 168}}, std::u16string(), Layout::Left, Small());
-	_mapList = &dialog.Add<List>(_font, k_MapsRect, Small(), false, true, true);
-	_mapList->ShowScrollBarWhenNeeded();
+	_mapList = &dialog.Add<List>(_font, k_MapsRect, Small(), false, true);
 	_mapList->onClick = [this] {
 		if (const auto line = _mapList->GetSelection(); line.has_value())
 		{
@@ -571,7 +569,7 @@ void MultiplayerBoxes::BuildLobbyRoom(Dialog& dialog)
 
 	// The chat of the session, with the lines of the system
 	dialog.Add<StaticText>(DialogRect {.min = {40, 380}, .max = {760, 402}}, Text(k_IncomingText), Layout::Centre, Small());
-	_chat = &dialog.Add<List>(_font, DialogRect {.min = {40, 404}, .max = {760, 482}}, Small(), false, true, false);
+	_chat = &dialog.Add<List>(_font, DialogRect {.min = {40, 404}, .max = {760, 482}}, Small(), false, false);
 	_chatEdit = &dialog.Add<EditBox>(_font, DialogRect {.min = {40, 486}, .max = {760, 514}}, Text(k_TypeChatText),
 	                                 k_MostChatCharacters, Mid());
 	_chatEdit->onClick = [this] { SendChat(); };

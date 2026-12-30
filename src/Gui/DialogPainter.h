@@ -143,6 +143,9 @@ public:
 	void DrawBox(const DialogRect& rect, glm::vec2 uvMin, glm::vec2 uvMax, glm::vec3 tint = glm::vec3(1.0f)) const;
 	/// A one pixel line between two points of the dialog space
 	void DrawLine(glm::ivec2 from, glm::ivec2 to, glm::vec4 colour) const;
+	/// A line between two points of the dialog space, with any slope. It is one pixel of the screen wide on every size of
+	/// screen.
+	void DrawThinLine(glm::ivec2 from, glm::ivec2 to, glm::vec4 colour) const;
 	/// A box filled with the colour of the atlas cell numbered style (16 to a row), edged with
 	/// lines two pixels in, in the edge colour of the style (white, white, orange or black for style % 4), all tinted.
 	/// With 8 cells to a row instead the box shows the whole 32 pixel cell of the atlas that starts at style's cell,
@@ -212,8 +215,6 @@ public:
 	/// The font's glyphs at their full height (GameFont::GetFullAtlas), which text the layout scales up is drawn from;
 	/// without, all text is drawn from the half height glyphs
 	void SetFullGlyphs(const graphics::Texture2D* texture) noexcept { _fullFontTexture = texture; }
-	/// How many pixels a unit of the layout covers
-	[[nodiscard]] float GetScale() const noexcept { return _scale; }
 
 private:
 	[[nodiscard]] glm::vec2 ToScreen(glm::vec2 dialog) const;

@@ -205,14 +205,11 @@ void Canvas::DrawShape(const std::array<glm::vec2, 4>& corners, const std::array
 
 void Canvas::DrawLine(glm::ivec2 from, glm::ivec2 to, glm::vec4 colour)
 {
-	const auto span = screen_pixels::LinePixels(from, to);
-	if (!span.has_value())
-	{
-		return;
-	}
 	// The pixels of the line are whole pixels of the game's screen, whatever the corners of the draws round it
 	const CornersScope corners(*this, screen_pixels::Corners::AsGiven);
-	DrawQuad(span->first, span->last + 1, {0.0f, 0.0f}, {1.0f, 1.0f}, colour, nullptr);
+	screen_pixels::ForEachLineSpan(from, to, [this, &colour](const screen_pixels::LineSpan& span) {
+		DrawQuad(span.first, span.last + 1, {0.0f, 0.0f}, {1.0f, 1.0f}, colour, nullptr);
+	});
 }
 
 std::array<float, 16> Canvas::Projection() const

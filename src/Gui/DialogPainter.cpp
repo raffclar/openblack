@@ -153,6 +153,11 @@ void DialogPainter::DrawLine(glm::ivec2 from, glm::ivec2 to, glm::vec4 colour) c
 	_canvas.DrawQuad(min, max, {0.0f, 0.0f}, {1.0f, 1.0f}, glm::vec4(glm::vec3(colour), colour.a * _alpha), nullptr);
 }
 
+void DialogPainter::DrawThinLine(glm::ivec2 from, glm::ivec2 to, glm::vec4 colour) const
+{
+	_canvas.DrawLine(ToScreenPoint(from), ToScreenPoint(to), glm::vec4(glm::vec3(colour), colour.a * _alpha));
+}
+
 void DialogPainter::DrawBevelBox(const DialogRect& rect, int style, uint8_t edges, glm::vec4 tint, int cellsToARow) const
 {
 	const auto cell = glm::vec2(static_cast<float>(style & 0xF), static_cast<float>(style >> 4)) * k_Cell;
