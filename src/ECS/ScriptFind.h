@@ -21,6 +21,7 @@
 
 #include "3D/MapCoords.h"
 #include "ScriptHeaders/ScriptEnums.h"
+#include "ScriptHeaders/ScriptObjectTypes.h"
 
 namespace openblack::ecs
 {
@@ -51,16 +52,15 @@ struct Kind
 /// Whether a thing of a kind is one asked for: the same type, and any subtype or its own
 [[nodiscard]] bool Matches(const Kind& kind, script::ObjectType type, uint32_t subtype);
 
-/// What a thing in the world is to the scripts; none for what they don't see as a thing. The type of a one-shot globe
-/// comes from the object types of the script language: a mobile object of the globe row, or a one-shot miracle of the
-/// kind of its seed.
+/// What a thing in the world is to the scripts; none for what they don't see as a thing. The types of a
+/// one-shot globe and of flowers come from the object types of the script language.
 [[nodiscard]] std::optional<Kind> KindOf(const Registry& registry, entt::entity entity,
-                                         script::ObjectType globeType = script::ObjectType::MobileObject);
+                                         const script::object_types::Table& types = script::object_types::k_BaseTable);
 
 /// The type that GAME_TYPE gives for a thing. It is the type of its kind. A script marker, flock, dance, influence ring,
 /// weather thing, timer and mist are not in a search, but they have a type too. Any other thing gives none.
 [[nodiscard]] script::ObjectType GameTypeOf(const Registry& registry, entt::entity entity,
-                                            script::ObjectType globeType = script::ObjectType::MobileObject);
+                                            const script::object_types::Table& types = script::object_types::k_BaseTable);
 
 /// The thing whose place a search measures for a thing. A search measures a worship site from its altar, and any
 /// other thing from the thing itself

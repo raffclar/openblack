@@ -20,8 +20,11 @@
 #include <gtest/gtest.h>
 
 #include "Camera/CameraLimits.h"
+#include "Camera/IsleBuildingDomes.h"
 #include "Camera/ThingDomes.h"
+#include "Creature/IsleObstacles.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
@@ -103,6 +106,21 @@ TEST(ThingDomes, TheThingsOfEachPlayerHaveDomes)
 	EXPECT_EQ(DomesOf(registry, 50.0f).size(), 4u);
 	// A temple with no mesh yet has no dome
 	EXPECT_EQ(DomesOf(registry, std::nullopt).size(), 2u);
+}
+
+TEST(ThingDomes, TheDojoAndTheStadiumHaveDomes)
+{
+	ecs::Registry registry;
+	registry.Assign<CreatureIslesBuilding>(PlaceAt(registry, {100.0f, 0.0f, 0.0f})).row = isle_obstacles::k_DojoRow;
+	registry.Assign<CreatureIslesBuilding>(PlaceAt(registry, {900.0f, 0.0f, 0.0f})).row = isle_obstacles::k_DojoRow + 1;
+	auto domes = DomesOf(registry, std::nullopt);
+	ASSERT_EQ(domes.size(), 2u);
+	std::ranges::sort(domes, {}, [](const Exclusion& dome) { return dome.position.x; });
+	// The dome of the Dojo is over the arena in front of the building
+	EXPECT_EQ(domes[0].position, glm::vec3(100.0f, 0.0f, isle_building_domes::k_DojoDistance));
+	EXPECT_FLOAT_EQ(domes[0].radius, isle_building_domes::k_DojoRadius);
+	EXPECT_EQ(domes[1].position, glm::vec3(900.0f, 0.0f, 0.0f));
+	EXPECT_FLOAT_EQ(domes[1].radius, isle_building_domes::k_StadiumRadius);
 }
 
 TEST(ThingDomes, TheDomeOfACreatureFollowsItsPlaceAndItsShownSize)

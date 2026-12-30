@@ -230,7 +230,7 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 	}
 	const auto& terrain = Locator::terrainSystem::value();
 	auto zones = CurrentZones();
-	// The temples and the creatures keep it out too
+	// The temples, the creatures and the buildings of the island keep it out too
 	if (Locator::entitiesRegistry::has_value())
 	{
 		thing_domes::AddDomes(

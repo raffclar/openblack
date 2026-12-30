@@ -11,10 +11,12 @@
 
 #include "Creature/CreatureMorph.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
+#include "IsleBuildingDomes.h"
 
 using namespace openblack;
 using camera_zones::Exclusion;
@@ -52,5 +54,11 @@ void thing_domes::AddDomes(const ecs::Registry& registry, const TempleHeight& te
 		    {
 			    exclusions.push_back(DomeOfCreature(transform.position, locomotion.shownRadius, ShownSize(creature)));
 		    }
+	    });
+	// In Creature Isle, the Dojo and the Stadium
+	registry.Each<const CreatureIslesBuilding, const Transform>(
+	    [&exclusions](const CreatureIslesBuilding& building, const Transform& transform) {
+		    exclusions.push_back(
+		        isle_building_domes::DomeOf(building.row, transform.position, transform.rotation, transform.scale.x));
 	    });
 }

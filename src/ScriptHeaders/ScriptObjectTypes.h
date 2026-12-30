@@ -55,12 +55,14 @@ struct Table
 	bool attachesBuildingToTown {false};
 	/// The type that the scripts see for the globe of a one-shot miracle
 	ObjectType globe {ObjectType::MobileObject};
+	/// The type that the scripts see for flowers
+	ObjectType flowers {ObjectType::Feature};
 
 	[[nodiscard]] constexpr bool operator==(const Table& other) const noexcept
 	{
 		return lastCreate == other.lastCreate && searches.data() == other.searches.data() &&
 		       searches.size() == other.searches.size() && makesAbode == other.makesAbode && makesField == other.makesField &&
-		       attachesBuildingToTown == other.attachesBuildingToTown && globe == other.globe;
+		       attachesBuildingToTown == other.attachesBuildingToTown && globe == other.globe && flowers == other.flowers;
 	}
 };
 
@@ -107,16 +109,18 @@ inline constexpr Table k_BaseTable {.lastCreate = ObjectType::AnimatedStatic,
                                     .makesAbode = false,
                                     .makesField = false,
                                     .attachesBuildingToTown = false,
-                                    .globe = ObjectType::MobileObject};
+                                    .globe = ObjectType::MobileObject,
+                                    .flowers = ObjectType::Feature};
 /// The object types of Creature Isle: a script makes and searches for types up to the female creature. CREATE also
 /// makes a building of the abode type and a field. FLOCK_ATTACH of a building to a town gives the building to that town.
-/// The globe of a one-shot miracle is a one-shot miracle.
+/// The globe of a one-shot miracle is a one-shot miracle. Flowers are of the type of flowers.
 inline constexpr Table k_IsleTable {.lastCreate = ObjectType::FemaleCreature,
                                     .searches = detail::k_IsleSearches,
                                     .makesAbode = true,
                                     .makesField = true,
                                     .attachesBuildingToTown = true,
-                                    .globe = ObjectType::OneShotSpell};
+                                    .globe = ObjectType::OneShotSpell,
+                                    .flowers = ObjectType::Flowers};
 
 /// The object types of the script language of the edition
 [[nodiscard]] constexpr const Table& TableOf(edition::Edition edition) noexcept

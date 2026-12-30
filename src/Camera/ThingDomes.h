@@ -23,8 +23,8 @@ namespace openblack::ecs
 class Registry;
 }
 
-/// Each temple and each creature keeps the player's world camera out of a dome. The domes come from the things
-/// themselves, so a new zone file does not remove them, and a save does not hold them.
+/// Each temple, each creature and, in Creature Isle, the Dojo and the Stadium keep the player's world camera out of a dome.
+/// The domes come from the things themselves, so a new zone file does not remove them, and a save does not hold them.
 namespace openblack::thing_domes
 {
 
