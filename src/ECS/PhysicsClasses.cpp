@@ -413,7 +413,8 @@ physics_classes::ClassFacts ClassifyKind(const Registry& registry, entt::entity 
 	}
 	if (const auto* mobile = registry.TryGet<const MobileObject>(entity))
 	{
-		const auto* row = Row<GMobileObjectInfo>(info.mobileObject, mobile->type);
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		const auto* row = info::MobileObjectRowIn(info, extras, static_cast<size_t>(mobile->type));
 		auto facts = MobileObjectFacts(
 		    physics_classes::MobileObjectPhysicsRow(mobile->type, row != nullptr ? row->mobileType : MobileObjectInfo::None));
 		// A ring of the beach temple puzzle that rests on a piece stays where it is

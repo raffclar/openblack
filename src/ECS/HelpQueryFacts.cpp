@@ -133,7 +133,7 @@ Texts KindTexts(entt::entity thing)
 	}
 	if (const auto* flowers = registry.TryGet<const Flowers>(thing))
 	{
-		return RowTexts(info.flowers, flowers->type).value_or(k_None);
+		return RowTexts(info.flowers, info::Table::Flowers, flowers->type).value_or(k_None);
 	}
 	if (const auto* reward = registry.TryGet<const Reward>(thing))
 	{
@@ -313,7 +313,7 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing, const help_numbers::Num
 	}
 	if (const auto* seed = registry.TryGet<const OneOffSpellSeed>(thing))
 	{
-		const auto miracle = RowTexts(info.spellSeed, seed->seedType).value_or(k_None);
+		const auto miracle = RowTexts(info.spellSeed, info::Table::SpellSeed, seed->seedType).value_or(k_None);
 		const auto object = RowTexts(info.mobileObject, MobileObjectInfo::OneOffSpellSeed).value_or(k_None);
 		return help_query::SeedTexts(miracle, object);
 	}

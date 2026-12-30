@@ -75,6 +75,7 @@
 #include "ECS/WorshipSites.h"
 #include "Help/VillageVoices.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
 #include "Magic/MiracleDeeds.h"
@@ -755,7 +756,14 @@ void GameMagicWorld::WaterObject(entt::entity object, const magic::WaterDrop& dr
 		{
 			return;
 		}
-		const auto& type = info.fieldType.at(static_cast<size_t>(field->type));
+		// In Creature Isle, the special crop has a row after the rows of the info struct
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		const auto* row = info::FieldTypeRowIn(info, extras, static_cast<size_t>(field->type));
+		if (row == nullptr)
+		{
+			return;
+		}
+		const auto& type = *row;
 		magic::WaterCrop crop {.timesSown = field->crop.timesSown, .age = field->crop.age, .food = field->crop.food};
 		magic::WaterField(crop, {.timesToSow = type.timesToSow,
 		                         .ageRipe = type.ageRecolt,

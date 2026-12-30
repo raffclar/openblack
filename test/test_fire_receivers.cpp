@@ -9,6 +9,8 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
+#include <cstring>
+
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -24,6 +26,7 @@
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/FishFarm.h"
+#include "ECS/Components/Flowers.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/Transform.h"
@@ -33,6 +36,8 @@
 #include "ECS/WorldObjects.h"
 #include "Fire/FireModel.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
+#include "InfoLayout.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -193,6 +198,32 @@ TEST_F(FireReceivers, AFieldBurnsByItsRowOfTheBuildingsTableNotByItsCropRow)
 	Locator::fireSystem::value().ApplyBurn(field, 100.0f, std::nullopt);
 	const float difference = fire::k_AmbientTemperature + 100.0f - 150.0f;
 	EXPECT_FLOAT_EQ(TemperatureOf(field), 150.0f + 10.0f * difference / k_FieldCapacity);
+}
+
+TEST_F(FireReceivers, ASunflowerCatchesFireByItsRowAndTheFireDoesNotHurtIt)
+{
+	// The sunflower of Creature Isle has the only row after the rows of the info struct. Its row has no harm from a burn.
+	GFlowersInfo row {};
+	row.combustionTemperature = k_Combustion;
+	row.heatCapacity = 1.0f;
+	info::InfoExtras extras(info::LayoutOf(edition::Edition::CreatureIsle));
+	auto& bytes = extras.Of(info::Table::Flowers).rows;
+	bytes.resize(sizeof(row));
+	std::memcpy(bytes.data(), &row, sizeof(row));
+	extras.KeepFlowersRows();
+	Locator::infoExtras::emplace(std::move(extras));
+
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto sunflower = Made();
+	registry.Assign<Flowers>(sunflower, static_cast<FlowersInfo>(_info->flowers.size()));
+	Locator::fireSystem::value().ApplyBurn(sunflower, 1000.0f, std::nullopt);
+	EXPECT_TRUE(registry.AllOf<Fire>(sunflower));
+	EXPECT_GT(TemperatureOf(sunflower), fire::k_AmbientTemperature);
+
+	// The hottest fire takes no life from it, thus the fire never destroys it
+	const fire::Material material {.combustion = row.combustionTemperature, .defence = row.defenceMultiplierBurn};
+	EXPECT_FLOAT_EQ(fire::BurnDamage(2.0f * k_Combustion, material), 0.0f);
+	Locator::infoExtras::reset();
 }
 
 /// Land with a few cells kept by hand. A cell that the map does not hold has no block of land.

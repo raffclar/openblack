@@ -155,6 +155,8 @@ std::optional<InfoData> InfoFile::ReadBlock(std::span<const uint8_t> block, cons
 	data.extras->KeepMobileStaticRows();
 	data.extras->KeepMobileObjectRows();
 	data.extras->KeepFeatureRows();
+	data.extras->KeepFlowersRows();
+	data.extras->KeepAnimatedStaticRows();
 	data.extras->KeepMagicRows(*data.constants);
 	data.extras->KeepCreatureActionRows();
 	data.extras->KeepCreatureRows();
