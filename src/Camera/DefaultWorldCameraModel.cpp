@@ -18,6 +18,7 @@
 #include <ranges>
 #include <span>
 #include <tuple>
+#include <utility>
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -34,7 +35,6 @@
 #include "ClickDistance.h"
 #include "Common/MachineClock.h"
 #include "Common/X87Vector.h"
-#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
@@ -44,19 +44,20 @@
 #include "ECS/Systems/HandPressSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
+#include "ECS/Systems/TempleExteriorSystemInterface.h"
 #include "ECS/Systems/TurnCheerSystemInterface.h"
 #include "EngineConfig.h"
 #include "FightView.h"
 #include "ForcedTurnPoint.h"
 #include "Help/HelpProfile.h"
 #include "Input/GameActionMapInterface.h"
-#include "IsleBuildingDomes.h"
 #include "Locator.h"
 #include "LookAt.h"
 #include "ScriptCameraModel.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
 #include "Sound/SoundRequestInterface.h"
+#include "ThingDomes.h"
 #include "Windowing/WindowingInterface.h"
 #include "WorldTurn.h"
 #include "ZoomToPlaces.h"
@@ -229,15 +230,16 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 	}
 	const auto& terrain = Locator::terrainSystem::value();
 	auto zones = CurrentZones();
+	// The temples, the creatures and the buildings of the island keep it out too
 	if (Locator::entitiesRegistry::has_value())
 	{
-		// In Creature Isle, the Dojo and the Stadium keep the camera out too. Their domes come from the buildings, so a new
-		// zone file does not remove them, and a save does not hold them.
-		Locator::entitiesRegistry::value().Each<const ecs::components::CreatureIslesBuilding, const ecs::components::Transform>(
-		    [&zones](const auto& building, const auto& transform) {
-			    zones.exclusions.push_back(
-			        isle_building_domes::DomeOf(building.row, transform.position, transform.rotation, transform.scale.x));
-		    });
+		thing_domes::AddDomes(
+		    Locator::entitiesRegistry::value(),
+		    [](entt::entity temple) {
+			    return Locator::templeExteriorSystem::has_value() ? Locator::templeExteriorSystem::value().GetHeight(temple)
+			                                                      : std::nullopt;
+		    },
+		    zones.exclusions);
 	}
 	// The floor and the ceiling are those over where the camera was at the start of the frame
 	const auto groundAtStart = terrain.GetHeightAt(glm::xz(originAtFrameStart));
@@ -343,6 +345,29 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 		UpdateFocusPointInteractionParameters(_targetOrigin, _targetFocus, camera);
 	}
 	return moved;
+}
+
+DefaultWorldCameraModel::View DefaultWorldCameraModel::AllowView(const View& wanted, glm::vec3 originAtStepStart,
+                                                                 std::chrono::microseconds dt, const Camera& camera)
+{
+	// The distance of the land ahead is measured from where the last step sent the camera
+	_targetOrigin = originAtStepStart;
+	UpdateRaycastHitPoints(camera);
+	UpdateFocusDistance();
+	_targetOrigin = wanted.origin;
+	_targetFocus = wanted.focus;
+	_focusAtClick = wanted.focus;
+	// The view is a new place for the camera, as the first frame of a flight is. The controls of this step are already in
+	// the wanted view.
+	const auto mode = std::exchange(_mode, Mode::FlyingToPoint);
+	const auto rotate = std::exchange(_rotateAroundDelta, glm::vec3(0.0f));
+	_flewThisFrame = true;
+	std::ignore = ApplyLimits(originAtStepStart, camera.GetOrigin(), dt, 0.0f, camera);
+	_flewThisFrame = false;
+	_rotateAroundDelta = rotate;
+	_mode = mode;
+	_targetOrigin = camera_limits::AwayFromFocus(_targetOrigin, _targetFocus);
+	return {.origin = _targetOrigin, .focus = _targetFocus};
 }
 
 float DefaultWorldCameraModel::RefreshClickDistance(const Camera& camera)

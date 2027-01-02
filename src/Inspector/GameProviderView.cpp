@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "3D/L3DMesh.h"
 #include "3D/L3DSubMesh.h"
@@ -23,6 +24,7 @@
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Camera/CameraZones.h"
+#include "Camera/ThingDomes.h"
 #include "Creature/LeashOrders.h"
 #include "Debug/DebugGuiInterface.h"
 #include "ECS/Components/GuidanceHeard.h"
@@ -56,6 +58,7 @@
 #include "ECS/Systems/PauseTextSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
 #include "ECS/Systems/ScriptControlSystemInterface.h"
+#include "ECS/Systems/TempleExteriorSystemInterface.h"
 #include "ECS/Systems/TurnCheerSystemInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "GameProviderShared.h"
@@ -354,7 +357,8 @@ std::unique_ptr<ProviderInterface> ViewProvider(const GameSeamInterface* seam)
 	                  }));
 	provider->Add(
 	    Query("zones", "The camera zones the land's scripts set: their file, the fence the camera is kept inside, its "
-	                   "height limits and the places it is kept out of, whether the camera is inside the fence, and the "
+	                   "height limits and the places it is kept out of, the domes of the "
+	                   "temples and the creatures that it is kept out of too, whether the camera is inside the fence, and the "
 	                   "force field the camera lights up where it hits the fence (its strongest point, how often hit)"),
 	    Serve<Locator::cameraZoneSystem>(
 	        "the camera zones", [](const ecs::systems::CameraZoneSystemInterface& system, const QueryContext&) {
@@ -364,14 +368,24 @@ std::unique_ptr<ProviderInterface> ViewProvider(const GameSeamInterface* seam)
 		        {
 			        fence.push_back(Json::array({corner.x, corner.y, corner.z}));
 		        }
-		        Json exclusions = Json::array();
-		        for (const auto& exclusion : zones.exclusions)
+		        const auto listed = [](const std::vector<camera_zones::Exclusion>& places) {
+			        Json list = Json::array();
+			        for (const auto& exclusion : places)
+			        {
+				        list.push_back(
+				            {{"position", Json::array({exclusion.position.x, exclusion.position.y, exclusion.position.z})},
+				             {"radius", exclusion.radius},
+				             {"height", exclusion.height},
+				             {"kind", exclusion.kind == camera_zones::Exclusion::Kind::Cylinder ? "cylinder" : "dome"}});
+			        }
+			        return list;
+		        };
+		        std::vector<camera_zones::Exclusion> domes;
+		        if (Locator::entitiesRegistry::has_value() && Locator::templeExteriorSystem::has_value())
 		        {
-			        exclusions.push_back(
-			            {{"position", Json::array({exclusion.position.x, exclusion.position.y, exclusion.position.z})},
-			             {"radius", exclusion.radius},
-			             {"height", exclusion.height},
-			             {"kind", exclusion.kind == camera_zones::Exclusion::Kind::Cylinder ? "cylinder" : "dome"}});
+			        thing_domes::AddDomes(
+			            Locator::entitiesRegistry::value(),
+			            [](entt::entity temple) { return Locator::templeExteriorSystem::value().GetHeight(temple); }, domes);
 		        }
 		        Json result {{"file", system.GetFileName()},
 		                     {"exclusions_on", zones.exclusionsOn},
@@ -379,7 +393,8 @@ std::unique_ptr<ProviderInterface> ViewProvider(const GameSeamInterface* seam)
 		                     {"max_altitude", zones.useMaxAltitude ? Json(zones.maxAltitude) : Json(nullptr)},
 		                     {"height_above_land", zones.useHeightAboveLand ? Json(zones.heightAboveLand) : Json(nullptr)},
 		                     {"fence", std::move(fence)},
-		                     {"exclusions", std::move(exclusions)}};
+		                     {"exclusions", listed(zones.exclusions)},
+		                     {"thing_domes", listed(domes)}};
 		        // The wall of light the camera lights up where it hits the fence
 		        const auto& forceField = system.GetForceField();
 		        const auto points = std::min(forceField.Points(), forceField.Strengths().size());

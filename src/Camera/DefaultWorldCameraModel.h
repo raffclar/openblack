@@ -96,6 +96,18 @@ public:
 	[[nodiscard]] bool MovedByPlayer() const { return _movedByPlayer; }
 	/// Whether the camera was put back inside the fence and ignores its controls until all of them are let go
 	[[nodiscard]] bool IsHeldBack() const { return _heldBack; }
+	/// Where the camera looks from and what it looks at
+	struct View
+	{
+		glm::vec3 origin;
+		glm::vec3 focus;
+	};
+	/// The view that the limits of the camera allow in place of a view that another part wants for this step. The limits
+	/// are the same as those of the camera's own step. The caller gives its wanted view again in each step, thus a push of
+	/// one step does not go into the next step.
+	/// @param originAtStepStart Where the last step sent the camera
+	[[nodiscard]] View AllowView(const View& wanted, glm::vec3 originAtStepStart, std::chrono::microseconds dt,
+	                             const Camera& camera);
 	/// One of the four wooshes of a flight
 	static void Woosh();
 	[[nodiscard]] HandCues GetHandCues() const final;
