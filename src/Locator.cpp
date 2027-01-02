@@ -898,13 +898,17 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::villageTotemSystem::emplace<VillageTotemSystem>();
 	Locator::spellIconSystem::emplace<SpellIconSystem>();
 	Locator::artefactSystem::emplace<ArtefactSystem>();
-	Locator::heartbeatSystem::emplace<HeartbeatSystem>();
+	// The heart of a temple makes no sound on the island of Creature Isle
+	Locator::heartbeatSystem::emplace<HeartbeatSystem>(ecs::heartbeat::SilentLandOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::gameEndSystem::emplace<GameEndSystem>();
 	// Each game has its own rule about the fields that can grow their crop
 	Locator::fieldSystem::emplace<FieldSystem>(field_crop::WorkRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::fishFarmSystem::emplace<FishFarmSystem>();
-	Locator::workshopSystem::emplace<WorkshopSystem>();
+	// Each game has its own test of the land under a building that a scaffold offers
+	Locator::workshopSystem::emplace<WorkshopSystem>(ecs::scaffold_offer::LandRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// Each game has its own rule for whether an animal has played what a script gave it, and for the needs of an animal
 	// that a script controls
 	const auto animalEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
@@ -1007,9 +1011,12 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::thingsMadeSystem::emplace<ThingsMadeSystem>(
 	    []() -> uint32_t& { return Locator::entitiesRegistry::value().Context().thingsMade; });
 	Locator::abodeKnockSystem::emplace<AbodeKnockSystem>();
-	// Creature Isle gives each town its own multiplier of its base influence
-	Locator::influenceSystem::emplace<InfluenceSystem>(influence_rules::TownBaseRuleOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Creature Isle gives each town its own multiplier of its base influence. Also, the heart of a temple on its island
+	// has the usual influence.
+	const auto influenceEdition =
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::influenceSystem::emplace<InfluenceSystem>(influence_rules::TownBaseRuleOf(influenceEdition),
+	                                                   influence_rules::HeartLandRuleOf(influenceEdition));
 	Locator::debugCheatSystem::emplace<DebugCheatSystem>();
 	Locator::townDesireSystem::emplace<TownDesireSystem>();
 	// The rules of the particle effects step in the turns on every computer, also on the dedicated server

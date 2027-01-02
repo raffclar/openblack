@@ -28,6 +28,7 @@
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
@@ -72,6 +73,8 @@ bool GameCoinIsHeads()
 
 GameRewardOpeningWorld::GameRewardOpeningWorld(entt::entity chest)
     : _chest(chest)
+    , _progressRule(reward::ProgressRuleOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+                                                                         : edition::Edition::Base))
 {
 }
 
@@ -189,15 +192,17 @@ std::vector<reward::ProgressEntry> GameRewardOpeningWorld::ProgressList() const
 MagicType GameRewardOpeningWorld::NextMiracle()
 {
 	const auto land = Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber;
-	return reward::NextMiracle(ProgressList(), land, [this](MagicType type) { return PlayerMay(type); });
+	return reward::NextMiracle(
+	    ProgressList(), land, [this](MagicType type) { return PlayerMay(type); }, _progressRule);
 }
 
 MagicType GameRewardOpeningWorld::RandomMiracle()
 {
 	const auto land = Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber;
-	return reward::RandomMiracle(ProgressList(), land, [](uint32_t n) {
-		return Locator::gameRandom::has_value() ? Locator::gameRandom::value().GameRand(n) : 0u;
-	});
+	return reward::RandomMiracle(
+	    ProgressList(), land,
+	    [](uint32_t n) { return Locator::gameRandom::has_value() ? Locator::gameRandom::value().GameRand(n) : 0u; },
+	    _progressRule);
 }
 
 SpellSeedType GameRewardOpeningWorld::FirstSeedOf(MagicType type) const

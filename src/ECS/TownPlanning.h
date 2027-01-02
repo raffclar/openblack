@@ -92,10 +92,11 @@ void TakeBackPlan(entt::entity building);
 /// together. An outline that covers no cell fits. The check ignores the building `ignored`, when it is given.
 [[nodiscard]] bool FitsForScaffold(glm::vec3 place, MeshId mesh, float yAngle, float scale, entt::entity ignored = entt::null);
 
-/// Whether a building that a creature of Creature Isle plans fits on the land at a place, turned by an angle and at a
-/// scale. Each cell of its outline must be land with no water, not on the coast, and with no mark of the land that keeps
-/// buildings off it. No building may stand in the cells of its outline nearer than their radii together. An outline that
-/// covers no cell fits. The check ignores the building `ignored`, when it is given.
+/// Whether a building fits on the land at a place, turned by an angle and at a scale. In Creature Isle, this is the test
+/// of the plan of a creature and of the building that a scaffold offers. Each cell of the outline must be land with no
+/// water, not on the coast, and with no mark that keeps buildings off it. No building may stand in the cells of the
+/// outline nearer than their radii together. An outline that covers no cell fits. The check ignores the building
+/// `ignored`, when it is given.
 [[nodiscard]] bool FitsOnEachCell(glm::vec3 place, MeshId mesh, float yAngle, float scale, entt::entity ignored = entt::null);
 
 /// The facts of a town that its plans read: its people, its homeless, and its built buildings of each abode number

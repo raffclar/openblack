@@ -291,3 +291,11 @@ TEST(ScaffoldOfferRules, FindFirstTakesTheFirstRowOfTheTribeOrOfNoTribe)
 	EXPECT_EQ(GAbodeInfo::FindFirst(rows, Tribe::CELTIC, AbodeNumber::Wonder), static_cast<AbodeInfo>(1));
 	EXPECT_FALSE(GAbodeInfo::FindFirst(rows, Tribe::CELTIC, AbodeNumber::B).has_value());
 }
+
+TEST(ScaffoldOfferRules, CreatureIsleExaminesTheLandUnderTheWholeBuilding)
+{
+	using openblack::ecs::scaffold_offer::LandRule;
+	using openblack::ecs::scaffold_offer::LandRuleOf;
+	EXPECT_EQ(LandRuleOf(openblack::edition::Edition::Base), LandRule::AtPlace);
+	EXPECT_EQ(LandRuleOf(openblack::edition::Edition::CreatureIsle), LandRule::EachCell);
+}

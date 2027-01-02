@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 
 /// Opening a reward chest. Its player taps it with the Action button once it is on the land: a tap sound, then two
@@ -131,18 +132,42 @@ struct ProgressEntry
 	std::array<uint32_t, 6> onLand {};
 };
 
+/// Which miracles of a reward progress list a land allows
+enum class ProgressRule : uint8_t
+{
+	/// The entry names each land that allows its miracle. No other land allows it.
+	NamedLands,
+	/// The entry names the lands before land 5. Land 5 and each later land allow every miracle.
+	AllFromLandFive,
+};
+
+/// The rule of the reward progress lists in each edition
+[[nodiscard]] constexpr ProgressRule ProgressRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return ProgressRule::NamedLands;
+	case edition::Edition::CreatureIsle:
+		return ProgressRule::AllFromLandFive;
+	}
+	return ProgressRule::NamedLands;
+}
+
 /// Which reward progress list a player of this alignment takes: the good one above nothing, the evil one below, and a
 /// coin toss (heads, good) at exactly nothing
 [[nodiscard]] bool TakesGoodList(float alignment, const std::function<bool()>& coinIsHeads);
 
 /// The first entry allowed on the land that the player can't cast yet, or none
 [[nodiscard]] MagicType NextMiracle(std::span<const ProgressEntry> list, int32_t land,
-                                    const std::function<bool(MagicType)>& playerMay);
+                                    const std::function<bool(MagicType)>& playerMay,
+                                    ProgressRule rule = ProgressRule::NamedLands);
 
 /// Entries drawn at random (draw(n) gives 0 to n - 1) until one allowed on the land with a miracle comes up; none
 /// when no entry is allowed there, which the game would draw for ever
 [[nodiscard]] MagicType RandomMiracle(std::span<const ProgressEntry> list, int32_t land,
-                                      const std::function<uint32_t(uint32_t)>& draw);
+                                      const std::function<uint32_t(uint32_t)>& draw,
+                                      ProgressRule rule = ProgressRule::NamedLands);
 
 /// Which town the "next miracle" chest with no town gives its miracle to. Each entry is how many miracles the village
 /// centre of one of the player's towns shows, in the order of the player's town list, or none for a town with no village

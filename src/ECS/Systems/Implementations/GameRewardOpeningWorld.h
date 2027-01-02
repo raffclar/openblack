@@ -56,6 +56,8 @@ private:
 	[[nodiscard]] std::vector<reward::ProgressEntry> ProgressList() const;
 
 	entt::entity _chest;
+	/// The edition gives the miracles that a land allows
+	reward::ProgressRule _progressRule;
 };
 
 } // namespace openblack::ecs::systems

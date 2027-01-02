@@ -32,9 +32,11 @@ class InfluenceSystem final: public InfluenceSystemInterface
 {
 public:
 	InfluenceSystem() = default;
-	/// The edition gives the rule of the base influence of a town
-	explicit InfluenceSystem(openblack::influence_rules::TownBaseRule townBaseRule)
+	/// The edition gives the rule of the base influence of a town and the rule of the heart of a temple
+	InfluenceSystem(openblack::influence_rules::TownBaseRule townBaseRule,
+	                openblack::influence_rules::HeartLandRule heartLandRule)
 	    : _townBaseRule(townBaseRule)
+	    , _heartLandRule(heartLandRule)
 	{
 	}
 
@@ -110,7 +112,7 @@ private:
 		/// The place is in an anti-influence that a script made for the player
 		std::array<bool, k_Players> scriptAnti {};
 	};
-	[[nodiscard]] static NearInfluence RawInfluences(const map_coords::MapCoords& position);
+	[[nodiscard]] NearInfluence RawInfluences(const map_coords::MapCoords& position) const;
 	/// What the hand of a player keeps of their influence at a place, if it keeps some there. The state is what the hand
 	/// keeps, none for a player with no hand. The hand keeps nothing at a place that the player is kept out of. With no
 	/// answer for that, the system finds it.
@@ -124,6 +126,7 @@ private:
 	[[nodiscard]] static const virtual_influence::State* VirtualStateOf(PlayerNames player);
 
 	openblack::influence_rules::TownBaseRule _townBaseRule {openblack::influence_rules::TownBaseRule::ValueAfterStory};
+	openblack::influence_rules::HeartLandRule _heartLandRule {openblack::influence_rules::HeartLandRule::ValueAfterStory};
 	std::vector<influence::Circle> _circles;
 	std::array<bool, k_Players> _borderShown {};
 	bool _bordersDirty {true};
