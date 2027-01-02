@@ -17,6 +17,7 @@
 
 #include "3D/AllMeshes.h"
 #include "Enums.h"
+#include "InfoLayout.h"
 #include "Physics/Materials.h"
 
 namespace openblack
@@ -126,7 +127,9 @@ struct ClassInputs
 
 /// Whether a static's model is one of the toys the hand plays with
 [[nodiscard]] bool IsToyModel(MeshId mesh);
-/// Whether a thing is a toy: the football, or a static of a toy's model
+/// Whether a static is a toy, by the rule of the edition: by its model, or by its kind
+[[nodiscard]] bool IsToyStatic(const info::FileLayout& layout, MeshId mesh, MobileStaticInfo kind);
+/// Whether a thing is a toy: the football, or a static that is a toy by the rule of the edition
 [[nodiscard]] bool IsToy(const Registry& registry, entt::entity entity, const InfoConstants& info);
 /// Whether a static's model is a fence
 [[nodiscard]] bool IsFenceModel(MeshId mesh);

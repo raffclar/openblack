@@ -200,16 +200,6 @@ TEST(CreatureFriendship, InCreatureIsleBothMustBeWellToBeFriends)
 	EXPECT_TRUE(AnswerOf(play).agrees);
 }
 
-TEST(CreatureFriendship, FourDesiresAreAboutAFriend)
-{
-	EXPECT_TRUE(IsAboutAFriend(Desire::BeFriends));
-	EXPECT_TRUE(IsAboutAFriend(Desire::TellCreature));
-	EXPECT_TRUE(IsAboutAFriend(Desire::EducateFriend));
-	EXPECT_TRUE(IsAboutAFriend(Desire::MissFriend));
-	EXPECT_FALSE(IsAboutAFriend(Desire::Anger));
-	EXPECT_FALSE(IsAboutAFriend(Desire::Play));
-}
-
 TEST(CreatureFriendship, AttentionRisesForAnAgendaThatUsesTheCreature)
 {
 	const std::array<std::optional<uint32_t>, 1> askedStep {k_Asked};

@@ -271,6 +271,11 @@ bool physics_classes::IsToyModel(MeshId mesh)
 	return mesh >= MeshId::ObjectToyBall && mesh <= MeshId::ObjectToySkittle;
 }
 
+bool physics_classes::IsToyStatic(const info::FileLayout& layout, MeshId mesh, MobileStaticInfo kind)
+{
+	return info::KnowsToysByKind(layout) ? info::IsToyMobileStatic(layout, static_cast<size_t>(kind)) : IsToyModel(mesh);
+}
+
 bool physics_classes::IsToy(const Registry& registry, entt::entity entity, const InfoConstants& info)
 {
 	if (registry.AllOf<Ball>(entity))
@@ -279,7 +284,13 @@ bool physics_classes::IsToy(const Registry& registry, entt::entity entity, const
 	}
 	const auto* still = registry.TryGet<const MobileStatic>(entity);
 	const auto* row = still != nullptr ? MobileStaticInfoRow(info, still->type) : nullptr;
-	return row != nullptr && IsToyModel(row->meshId);
+	if (row == nullptr)
+	{
+		return false;
+	}
+	const auto& layout =
+	    Locator::infoExtras::has_value() ? Locator::infoExtras::value().Layout() : info::LayoutOf(edition::Edition::Base);
+	return IsToyStatic(layout, row->meshId, row->mobileType);
 }
 
 bool physics_classes::IsFenceModel(MeshId mesh)

@@ -59,7 +59,7 @@ bool AngerCanBeAbout(const WholeFacts& whole)
 } // namespace
 
 bool creature_activity::CanBeAbout(Desire desire, const WholeFacts& whole, bool mayAttackOwnPlayer,
-                                   CompassionTowns compassionTowns)
+                                   CompassionTowns compassionTowns, bool friendsMustBeWell)
 {
 	switch (desire)
 	{
@@ -71,6 +71,7 @@ bool creature_activity::CanBeAbout(Desire desire, const WholeFacts& whole, bool 
 	case Desire::Anger:
 		return (mayAttackOwnPlayer || !whole.samePlayer) && AngerCanBeAbout(whole);
 	case Desire::BeFriends:
+		return whole.kind == Whole::Creature && !(friendsMustBeWell && whole.bodyProblem);
 	case Desire::ObeyCreature:
 	case Desire::TellCreature:
 	case Desire::EducateFriend:

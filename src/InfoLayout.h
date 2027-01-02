@@ -274,6 +274,8 @@ struct FileLayout
 	/// The rows of the mobile static table that the program of the edition gives the physics row of the football of the
 	/// edition. Nothing when the program gives no row of the table this physics row.
 	std::optional<RowRun> footballMobileStatics {};
+	/// The kinds of the statics that are toys. Empty when the program knows a toy by its model, as in the base game.
+	std::span<const RowRun> toyMobileStatics {};
 	/// The rows of the mobile static table that a creature may pick up, unless a script said that it cannot. Nothing when
 	/// the program lets a creature pick up only the statics with the model of a toy, as the base game does.
 	std::span<const RowRun> creaturePickUpMobileStatics {};
@@ -324,6 +326,18 @@ struct FileLayout
 [[nodiscard]] constexpr bool ChoosesCreaturePickUpByRow(const FileLayout& layout) noexcept
 {
 	return !layout.creaturePickUpMobileStatics.empty();
+}
+
+/// Whether the program of the layout knows a static toy by its kind. If not, it knows the toy by its model.
+[[nodiscard]] constexpr bool KnowsToysByKind(const FileLayout& layout) noexcept
+{
+	return !layout.toyMobileStatics.empty();
+}
+
+/// Whether a static of this kind is a toy by the kinds of the layout
+[[nodiscard]] constexpr bool IsToyMobileStatic(const FileLayout& layout, size_t kind) noexcept
+{
+	return std::ranges::any_of(layout.toyMobileStatics, [kind](const RowRun& run) { return run.Contains(kind); });
 }
 
 /// Whether the program of the layout lets a creature always pick up a mobile object of this kind

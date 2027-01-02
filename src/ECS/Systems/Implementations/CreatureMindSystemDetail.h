@@ -273,6 +273,8 @@ inline constexpr uint32_t k_FollowPlayerSource = 54;
 [[nodiscard]] bool IsPowerUpCast(std::string_view action);
 [[nodiscard]] std::optional<glm::vec2> PointOf(const ecs::Registry& registry, entt::entity entity);
 [[nodiscard]] uint32_t PlayerNumberOf(PlayerNames owner);
+/// Whether the thing is a toy, by the rule of the edition: the football, or a static toy
+[[nodiscard]] bool IsToyThing(const ecs::Registry& registry, entt::entity entity);
 /// Which toy the thing is: the football is a ball, and of the statics those with a toy's model
 [[nodiscard]] std::optional<creature_object_actions::Toy> ToyOf(const ecs::Registry& registry, entt::entity entity);
 /// The one-shot miracle that a globe holds, as a creature sees it; none for a thing that is not a globe

@@ -2404,7 +2404,8 @@ bool SaveGameSystem::PressQuickSave()
 {
 	// The key checks the rules and keeps its turn. The save comes at the turn of the command.
 	const auto turn = TurnNow();
-	if (!gamesave::QuickTurnAllowed(turn, _lastQuickSaveTurn, GameOver(), ScriptCutScene(), NetworkGame()))
+	const bool scriptStops = gamesave::ScriptStopsQuickKeys(_slotRules, ScriptCutScene(), CameraHeldByScript());
+	if (!gamesave::QuickTurnAllowed(turn, _lastQuickSaveTurn, GameOver(), scriptStops, NetworkGame()))
 	{
 		return false;
 	}
@@ -2414,7 +2415,8 @@ bool SaveGameSystem::PressQuickSave()
 
 bool SaveGameSystem::PressQuickLoad()
 {
-	return gamesave::QuickTurnAllowed(TurnNow(), _lastLoadTurn, GameOver(), ScriptCutScene(), NetworkGame());
+	const bool scriptStops = gamesave::ScriptStopsQuickKeys(_slotRules, ScriptCutScene(), CameraHeldByScript());
+	return gamesave::QuickTurnAllowed(TurnNow(), _lastLoadTurn, GameOver(), scriptStops, NetworkGame());
 }
 
 bool SaveGameSystem::DoQuickSave()

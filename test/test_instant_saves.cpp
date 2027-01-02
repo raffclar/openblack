@@ -449,6 +449,19 @@ TEST(InstantSaves, QuickKeysNeedMoreThanThreeTurns)
 	EXPECT_FALSE(QuickTurnAllowed(0x80000000u, 0, false, false, false));
 }
 
+// A script can hold the camera with no cinema bars, for example while the player aims the ballista
+TEST(InstantSaves, OnlyInCreatureIsleTheCameraOfAScriptStopsTheQuickKeysWithNoBars)
+{
+	for (const auto& rules : {k_BaseSlotRules, k_IsleSlotRules})
+	{
+		EXPECT_FALSE(ScriptStopsQuickKeys(rules, false, false));
+		EXPECT_TRUE(ScriptStopsQuickKeys(rules, true, false));
+		EXPECT_TRUE(ScriptStopsQuickKeys(rules, true, true));
+	}
+	EXPECT_FALSE(ScriptStopsQuickKeys(k_BaseSlotRules, false, true));
+	EXPECT_TRUE(ScriptStopsQuickKeys(k_IsleSlotRules, false, true));
+}
+
 TEST(InstantSaves, TheGameBlockKeepsTheTurnsOfTheLastSaves)
 {
 	const GameChunk game {.land = 1,

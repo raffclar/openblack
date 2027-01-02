@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include "3D/AllMeshes.h"
+#include "Common/Edition.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/AnimatedStatic.h"
@@ -42,6 +43,7 @@
 #include "ECS/PhysicsClasses.h"
 #include "ECS/Registry.h"
 #include "InfoConstants.h"
+#include "InfoLayout.h"
 #include "Physics/TurnRules.h"
 #include "Resources/ResourceManager.h"
 
@@ -279,6 +281,31 @@ TEST_F(PhysicsClassesTest, TheFootballIsAToyOfItsOwnMaterial)
 	const auto plain = _registry.Create();
 	_registry.Assign<MobileObject>(plain, MobileObjectInfo::Ball);
 	EXPECT_FALSE(physics_classes::IsToy(_registry, plain, *_info));
+}
+
+// The kind and the model of a static are two facts. The base game reads the model, and Creature Isle reads the kind.
+TEST(PhysicsClasses, ToysGoByTheModelInTheBaseGameAndByTheKindInCreatureIsle)
+{
+	const auto& base = info::LayoutOf(edition::Edition::Base);
+	const auto& isle = info::LayoutOf(edition::Edition::CreatureIsle);
+	constexpr auto k_SoftBall = static_cast<MobileStaticInfo>(74);
+	constexpr auto k_Egg = static_cast<MobileStaticInfo>(73);
+	// The soft ball has no model of a toy
+	EXPECT_FALSE(physics_classes::IsToyStatic(base, MeshId::Dummy, k_SoftBall));
+	EXPECT_TRUE(physics_classes::IsToyStatic(isle, MeshId::Dummy, k_SoftBall));
+	EXPECT_TRUE(physics_classes::IsToyStatic(base, MeshId::ObjectToyDice, MobileStaticInfo::RockChalk));
+	EXPECT_FALSE(physics_classes::IsToyStatic(isle, MeshId::ObjectToyDice, MobileStaticInfo::RockChalk));
+	for (const auto kind : {MobileStaticInfo::ToyBall, MobileStaticInfo::ToyCuddly, MobileStaticInfo::ToyDie,
+	                        MobileStaticInfo::ToySkittle, MobileStaticInfo::ToyBowlingBall})
+	{
+		EXPECT_FALSE(physics_classes::IsToyStatic(base, MeshId::Dummy, kind)) << static_cast<int>(kind);
+		EXPECT_TRUE(physics_classes::IsToyStatic(isle, MeshId::Dummy, kind)) << static_cast<int>(kind);
+	}
+	// The statics next to the toys in the table are not toys
+	for (const auto kind : {MobileStaticInfo::GateTotemTiger, MobileStaticInfo::SculptureInProgress, k_Egg})
+	{
+		EXPECT_FALSE(physics_classes::IsToyStatic(isle, MeshId::Dummy, kind)) << static_cast<int>(kind);
+	}
 }
 
 TEST_F(PhysicsClassesTest, MobileObjects)

@@ -347,7 +347,7 @@ bool Accepts(const ecs::Registry& registry, Target target, entt::entity entity, 
 	case Target::Pickable:
 		return !heldByOther && hands != nullptr && hands->CanPickUp(self, entity);
 	case Target::Toy:
-		return !heldByOther && ToyOf(registry, entity).has_value() && hands != nullptr && hands->CanPickUp(self, entity);
+		return !heldByOther && IsToyThing(registry, entity) && hands != nullptr && hands->CanPickUp(self, entity);
 	case Target::ToyBall:
 		// The hands know a toy ball by the rule of the game
 		return !heldByOther &&
@@ -545,8 +545,8 @@ bool Accepts(const ecs::Registry& registry, Target target, entt::entity entity, 
 		// Only a static toy: the football is never taken home
 		const auto home = ecs::creature_home::HomeOf(registry, self);
 		const auto at = PointOf(registry, entity);
-		return registry.AllOf<MobileStatic>(entity) && ToyOf(registry, entity).has_value() && home.has_value() &&
-		       at.has_value() && gutils::GetDistanceInMetres(*home, glm::vec3(at->x, home->y, at->y)) > k_ToyAwayFromHome;
+		return registry.AllOf<MobileStatic>(entity) && IsToyThing(registry, entity) && home.has_value() && at.has_value() &&
+		       gutils::GetDistanceInMetres(*home, glm::vec3(at->x, home->y, at->y)) > k_ToyAwayFromHome;
 	}
 	case Target::BringableHome:
 	{

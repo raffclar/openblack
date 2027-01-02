@@ -77,12 +77,6 @@ FriendRule creature_friendship::FriendRuleOf(edition::Edition game)
 	};
 }
 
-bool creature_friendship::IsAboutAFriend(Desire desire)
-{
-	return desire == Desire::BeFriends || desire == Desire::TellCreature || desire == Desire::EducateFriend ||
-	       desire == Desire::MissFriend;
-}
-
 Answer creature_friendship::AnswerOf(const AnswerFacts& facts)
 {
 	if (facts.kind == RequestKind::BeFriends && facts.cannotBeFriends)

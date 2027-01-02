@@ -77,13 +77,20 @@ struct AutosaveState
 	return rules.firstAutosaveSlot + (landAutosaves % rules.autosaveSlotCount);
 }
 
-/// Whether the key of the quick save or the quick load does its work: not in a network game, not in a script's cut
-/// scene, not after the game is over, and only when the turn is more than three turns from the turn of the last one,
+/// Whether a script stops the keys of the quick save and the quick load: with its cinema bars in each game, and with its
+/// camera when the rules say so
+[[nodiscard]] constexpr bool ScriptStopsQuickKeys(const SlotRules& rules, bool scriptCutScene, bool cameraHeldByScript)
+{
+	return scriptCutScene || (rules.viewStopsQuickKeys && cameraHeldByScript);
+}
+
+/// Whether the key of the quick save or the quick load does its work: not in a network game, not while a script stops
+/// it, not after the game is over, and only when the turn is more than three turns from the turn of the last one,
 /// forward or back
-[[nodiscard]] constexpr bool QuickTurnAllowed(uint32_t turn, uint32_t lastTurn, bool gameOver, bool scriptCutScene,
+[[nodiscard]] constexpr bool QuickTurnAllowed(uint32_t turn, uint32_t lastTurn, bool gameOver, bool scriptStops,
                                               bool networkGame)
 {
-	if (gameOver || scriptCutScene || networkGame)
+	if (gameOver || scriptStops || networkGame)
 	{
 		return false;
 	}

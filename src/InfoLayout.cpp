@@ -462,6 +462,12 @@ constexpr std::array k_IsleHighlightKinds {
     HighlightInfo::ShownScroll,    HighlightInfo::Brotherhood,
 };
 
+/// In Creature Isle, the toys are the five toys of the base game and the soft ball
+constexpr std::array k_IsleToyMobileStatics {
+    RowRun {.first = 53, .last = 57},
+    RowRun {.first = 74, .last = 74},
+};
+
 /// In Creature Isle, a creature may pick up these statics: the five toys, the twelve marbles, the egg and the soft ball
 constexpr std::array k_IsleCreaturePickUpMobileStatics {
     RowRun {.first = 53, .last = 57},
@@ -476,6 +482,7 @@ constexpr FileLayout k_BaseLayout {.name = "GInfo of version 1.0 or 1.2",
                                    .environmentMappedMobileStatics = std::nullopt,
                                    .marbleMobileStatics = std::nullopt,
                                    .footballMobileStatics = std::nullopt,
+                                   .toyMobileStatics = {},
                                    .creaturePickUpMobileStatics = {},
                                    .scriptedCreatureTakesLockedLiving = false,
                                    .creatureAlwaysPicksUpMobileObjects = std::nullopt,
@@ -519,6 +526,7 @@ const FileLayout& LayoutOf(edition::Edition edition) noexcept
 		                                      .marbleMobileStatics = RowRun {.first = 61, .last = 72},
 		                                      // The soft ball bounces and rolls as the football of the file of Creature Isle
 		                                      .footballMobileStatics = RowRun {.first = 74, .last = 74},
+		                                      .toyMobileStatics = k_IsleToyMobileStatics,
 		                                      .creaturePickUpMobileStatics = k_IsleCreaturePickUpMobileStatics,
 		                                      .scriptedCreatureTakesLockedLiving = true,
 		                                      // The three rings of the Brotherhood

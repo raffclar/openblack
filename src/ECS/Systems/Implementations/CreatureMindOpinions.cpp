@@ -148,6 +148,7 @@
 #include "ECS/CreatureNaming.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/LearningMarker.h"
+#include "ECS/PhysicsClasses.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/ReportedCamera.h"
@@ -199,6 +200,11 @@ namespace openblack::ecs::systems::mind_detail
 uint32_t PlayerNumberOf(PlayerNames owner)
 {
 	return static_cast<uint32_t>(owner);
+}
+
+bool IsToyThing(const ecs::Registry& registry, entt::entity entity)
+{
+	return Locator::infoConstants::has_value() && physics_classes::IsToy(registry, entity, Locator::infoConstants::value());
 }
 
 std::optional<creature_object_actions::Toy> ToyOf(const ecs::Registry& registry, entt::entity entity)
@@ -774,7 +780,7 @@ float CreatureMindSystem::ObjectToActOnUsefulness(entt::entity creature, const C
 	                          desire, {.doingSomethingInteresting =
 	                                       desire == Desire::Curiosity && DoingSomethingInteresting(registry, mind, object),
 	                                   .playingFootball = desire == Desire::Play && mind_football::IsPlaying(registry, object),
-	                                   .toy = desire == Desire::Play && ToyOf(registry, object).has_value()});
+	                                   .toy = desire == Desire::Play && IsToyThing(registry, object)});
 	const auto distance =
 	    Nearness(registry, creature, object, *place, tables->rules.at(static_cast<size_t>(desire)).distanceWeight);
 	float learnt = creature_planner::k_DefaultUsefulness;

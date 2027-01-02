@@ -301,6 +301,8 @@ creature_activity::WholeFacts WholeFactsOf(const ecs::Registry& registry, entt::
 	case creature_activity::Whole::Creature:
 		facts.samePlayer = registry.Get<const Creature>(whole).owner == self.owner;
 		facts.attackable = mind_detail::MayBeAngryWith(registry, whole, creature, tables);
+		facts.bodyProblem = creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, creature)) ||
+		                    creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, whole));
 		break;
 	case creature_activity::Whole::Citadel:
 		if (const auto* temple = registry.TryGet<const Temple>(whole))
@@ -720,7 +722,7 @@ CreatureMindSystem::ChooseActivity(entt::entity creature, const CreatureMindStat
 			return;
 		}
 		const auto facts = WholeFactsOf(registry, creature, belief.thing, *kind, *tables, lookedAt);
-		if (!creature_activity::CanBeAbout(desire, facts, mind.mayAttackOwnPlayer, _compassionTowns))
+		if (!creature_activity::CanBeAbout(desire, facts, mind.mayAttackOwnPlayer, _compassionTowns, _friends.bothMustBeWell))
 		{
 			return;
 		}
@@ -795,12 +797,6 @@ bool CreatureMindSystem::SuitsDesireOfKind(entt::entity creature, CreatureMindSt
 	// The test of the kind comes first because it costs less. The other tests only read the world and the beliefs, but
 	// the test for hunger can change the beliefs. Any kind can suit hunger, thus that test stays in its sequence.
 	if (!creature_activity::KindMaySuit(desire, kind))
-	{
-		return false;
-	}
-	if (_friends.bothMustBeWell && creature_friendship::IsAboutAFriend(desire) &&
-	    (creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, creature)) ||
-	     creature_tyke::HasBodyProblem(mind_detail::BodyOf(registry, thing))))
 	{
 		return false;
 	}

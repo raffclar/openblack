@@ -420,11 +420,8 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 			default:
 				break;
 			}
-			// The toys are known by their models: a ball, a bowling ball, a cuddly toy, a die and a skittle
-			if (const auto* row = GMobileStaticInfo::FindRow(still->type); row != nullptr)
-			{
-				facts.toy = creature_object_actions::ToyOf(row->meshId).has_value();
-			}
+			facts.toy = Locator::infoConstants::has_value() &&
+			            ecs::physics_classes::IsToy(registry, object, Locator::infoConstants::value());
 			// The info of Creature Isle lists the rows of the statics that a creature may pick up
 			if (Locator::infoExtras::has_value() && info::ChoosesCreaturePickUpByRow(Locator::infoExtras::value().Layout()))
 			{

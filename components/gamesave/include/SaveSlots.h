@@ -56,6 +56,9 @@ struct SlotRules
 	std::array<uint32_t, k_SlotCount> nameTexts {k_SlotNameTexts};
 	/// No autosave occurs while the view of the camera belongs to a script, or while a fade colour covers the screen
 	bool viewAndFadeStopAutosave {false};
+	/// The keys of the quick save and the quick load do nothing while the view of the camera belongs to a script, also
+	/// when the script has no cinema bars
+	bool viewStopsQuickKeys {false};
 
 	bool operator==(const SlotRules&) const = default;
 };
@@ -74,6 +77,7 @@ inline constexpr SlotRules k_IsleSlotRules {
                   k_IsleAutosaveNameText, k_IsleAutosaveNameText, k_IsleAutosaveNameText, k_IsleOtherNameText,
                   k_IsleOtherNameText},
     .viewAndFadeStopAutosave = true,
+    .viewStopsQuickKeys = true,
 };
 
 /// The folder of the saved games in the player's folder

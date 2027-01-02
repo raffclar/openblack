@@ -23,6 +23,7 @@
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreaturePlanner.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/CreatureMindSystemDetail.h"
@@ -101,6 +102,56 @@ TEST(CreatureActivity, CompassionIsAboutAnUninhabitableTownOnlyInTheBaseGame)
 		EXPECT_TRUE(CanBeAbout(Desire::Compassion, {.kind = Whole::Creature}, false, towns));
 		EXPECT_FALSE(CanBeAbout(Desire::Compassion, {.kind = Whole::Flock}, false, towns));
 	}
+}
+
+// In Creature Isle, a creature with a problem of the body makes no friend. This rule is only for the desire to be friends.
+TEST(CreatureActivity, WhenFriendsMustBeWellOnlyTheDesireToBeFriendsReadsAProblemOfTheBody)
+{
+	const WholeFacts well {.kind = Whole::Creature};
+	const WholeFacts unwell {.kind = Whole::Creature, .bodyProblem = true};
+	const auto about = [](Desire desire, const WholeFacts& whole, bool friendsMustBeWell) {
+		return CanBeAbout(desire, whole, false, CompassionTowns::Each, friendsMustBeWell);
+	};
+	EXPECT_TRUE(about(Desire::BeFriends, unwell, false));
+	EXPECT_TRUE(about(Desire::BeFriends, well, true));
+	EXPECT_FALSE(about(Desire::BeFriends, unwell, true));
+	for (const auto desire : {Desire::TellCreature, Desire::EducateFriend, Desire::MissFriend, Desire::ObeyCreature})
+	{
+		EXPECT_TRUE(about(desire, unwell, true)) << static_cast<int>(desire);
+	}
+}
+
+// A problem of one of the two creatures is enough
+TEST(CreatureActivity, TheFactsOfACreatureTellWhetherOneOfTheTwoHasAProblemOfTheBody)
+{
+	namespace components = ecs::components;
+	ecs::Registry registry;
+	const auto make = [&registry] {
+		const auto entity = registry.Create();
+		registry.Assign<components::Creature>(entity);
+		registry.Assign<components::CreatureNeeds>(entity);
+		return entity;
+	};
+	const auto creature = make();
+	const auto other = make();
+	const creature_mind_tables::Tables tables;
+	const auto problem = [&] {
+		return ecs::systems::mind_detail::WholeFactsOf(registry, creature, other, Whole::Creature, tables, false).bodyProblem;
+	};
+	const auto setLife = [&registry](entt::entity entity, float life) {
+		auto& needs = registry.Get<components::CreatureNeeds>(entity).needs;
+		needs.life = life;
+		needs.energy = 1.0f;
+		needs.exhaustion = 0.0f;
+	};
+	setLife(creature, 1.0f);
+	setLife(other, 1.0f);
+	EXPECT_FALSE(problem());
+	setLife(other, 0.0f);
+	EXPECT_TRUE(problem());
+	setLife(other, 1.0f);
+	setLife(creature, 0.0f);
+	EXPECT_TRUE(problem());
 }
 
 // The rule of Creature Isle is only for compassion. The other desires about a town also take an uninhabitable town.

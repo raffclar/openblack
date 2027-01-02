@@ -60,8 +60,6 @@ struct FriendRule
 };
 /// The rule of a game
 [[nodiscard]] FriendRule FriendRuleOf(edition::Edition game);
-/// Whether a desire is about a creature as a friend: to be friends, to tell it something, to teach it or to miss it
-[[nodiscard]] bool IsAboutAFriend(creature_desires::Desire desire);
 
 /// What the asked creature is free for, before the kind of request counts
 enum class Availability : uint8_t

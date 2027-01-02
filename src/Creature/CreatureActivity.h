@@ -54,6 +54,8 @@ struct WholeFacts
 	bool attackable {false};
 	/// For a town: nobody can live there
 	bool uninhabitable {false};
+	/// For a creature: that creature, or the creature that examines the desire, has a problem of the body
+	bool bodyProblem {false};
 };
 
 /// The towns that compassion can be about
@@ -77,9 +79,10 @@ enum class CompassionTowns : uint8_t
 /// - Anger is about a forest, a flock, a temple of another player, a creature that it can attack, or a town. The town
 ///   of its own player counts only while the player looks at the creature. When the creature must not attack its own
 ///   player, nothing of that player counts.
-/// - The desires about other creatures are about a creature.
+/// - The desires about other creatures are about a creature. When friends must be well, the desire to be friends is not
+///   about a creature when one of the two has a problem of the body. The other desires do not read this fact.
 [[nodiscard]] bool CanBeAbout(creature_desires::Desire desire, const WholeFacts& whole, bool mayAttackOwnPlayer,
-                              CompassionTowns compassionTowns = CompassionTowns::Each);
+                              CompassionTowns compassionTowns = CompassionTowns::Each, bool friendsMustBeWell = false);
 
 /// Whether compassion for a whole thing gives the creature actions to do. Only a town gives actions. Compassion for a
 /// creature gives no action.
