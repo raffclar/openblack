@@ -327,14 +327,15 @@ glm::uvec2 GameActionMap::GetMousePosition() const
 
 void GameActionMap::SetScriptedPointer(std::optional<ScriptedPointer> pointer)
 {
-	// On the web the page keeps the pointer lock while a script has the pointer. Then the player's pointer continues
-	// from the place where the script left it.
-	if constexpr (k_Platform == Platform::Web)
+	// The window keeps the mouse during a hand demonstration. On the web, the page keeps the pointer lock for each script.
+	// Then the player's pointer continues from the place where the script left it, so that the hand does not jump.
+	const bool mouseKept = _pointerScaled && (k_Platform == Platform::Web || _playerMouseBlocked);
+	if (!pointer.has_value() && _scriptedPointer.has_value() && mouseKept)
 	{
-		if (!pointer.has_value() && _scriptedPointer.has_value() && _pointerScaled)
+		_scaledPointer.Place(_scriptedPointer->position);
+		if (const auto logger = spdlog::get("game"); logger != nullptr)
 		{
-			_scaledPointer.Place(_scriptedPointer->position);
-			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The script gave the pointer back at {}, {}", _scriptedPointer->position.x,
+			SPDLOG_LOGGER_INFO(logger, "The script gave the pointer back at {}, {}", _scriptedPointer->position.x,
 			                   _scriptedPointer->position.y);
 		}
 	}
@@ -640,7 +641,17 @@ uint32_t GameActionMap::GetDeskButtons() const
 
 bool GameActionMap::CanScalePointer() const
 {
-	if (!Locator::windowing::has_value() || _lock.Locked() || _scriptedPointer.has_value() || _playerMouseBlocked)
+	return !_scriptedPointer.has_value() && !_playerMouseBlocked && CanHoldMouse();
+}
+
+bool GameActionMap::KeepsScaledPointer() const
+{
+	return (!_scriptedPointer.has_value() || _playerMouseBlocked) && CanHoldMouse();
+}
+
+bool GameActionMap::CanHoldMouse() const
+{
+	if (!Locator::windowing::has_value() || _lock.Locked())
 	{
 		return false;
 	}
@@ -666,8 +677,9 @@ void GameActionMap::StartScaledPointer(glm::ivec2 at)
 void GameActionMap::StopScaledPointer()
 {
 	_pointerScaled = false;
-	// Unless the mouse turns the camera, which holds it in the window until the turn ends
-	if (_cursorFreeze.IsFrozen())
+	// Unless the mouse turns the camera, which holds it in the window until the turn ends. The turn of a hand
+	// demonstration is not of the player's mouse, and does not hold it.
+	if (_cursorFreeze.IsFrozen() && !_playerMouseBlocked)
 	{
 		return;
 	}
@@ -995,7 +1007,7 @@ void GameActionMap::Frame()
 	{
 		FollowPagePointerLock();
 	}
-	else if (_pointerScaled && !CanScalePointer())
+	else if (_pointerScaled && !KeepsScaledPointer())
 	{
 		StopScaledPointer();
 	}

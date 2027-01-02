@@ -281,9 +281,15 @@ private:
 	bool _pointerScaled {false};
 	/// The multiplier on the screen-matched speed, for the session
 	float _pointerSpeedMultiplier {pointer_speed::k_DefaultMultiplier};
-	/// Whether the player's mouse may move the scaled pointer now: the window has the keyboard, the pointer's speed isn't
-	/// the system cursor's, and no agent, script or hand demonstration has the pointer
+	/// Whether the window may take the player's mouse now: it can hold the mouse, and no script or hand demonstration has
+	/// the pointer
 	[[nodiscard]] bool CanScalePointer() const;
+	/// Whether the window keeps the mouse that it took: it can hold the mouse, and no script has the pointer. A hand
+	/// demonstration does not let the mouse go, so that the pointer stays in the window.
+	[[nodiscard]] bool KeepsScaledPointer() const;
+	/// Whether the window can hold the player's mouse now: the window has the keyboard, no agent has the input, and the
+	/// pointer's speed isn't the system cursor's
+	[[nodiscard]] bool CanHoldMouse() const;
 	/// The window takes the mouse, the pointer starting where the system's cursor is
 	void StartScaledPointer(glm::ivec2 at);
 	/// The window lets the mouse go, the system's cursor left where the pointer was
