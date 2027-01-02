@@ -1308,11 +1308,15 @@ void GameActionMap::TakeHandEvents(const std::function<void(const SDL_Event&, bo
 
 bool GameActionMap::HandButtonsHeld() const
 {
+	// A box that has the keyboard hides the actions, but not the buttons of the hand. Thus a click acts in the temple after
+	// the player types the name of a saved game and the box closes.
 	if (!_handMessagesSent.has_value())
 	{
-		return GetAny(BindableActionMap::MOVE, BindableActionMap::ACTION);
+		constexpr auto k_HandActions =
+		    static_cast<uint64_t>(BindableActionMap::MOVE) | static_cast<uint64_t>(BindableActionMap::ACTION);
+		return (static_cast<uint64_t>(_bindableMap) & k_HandActions) != 0;
 	}
-	return _handButtonsHeld && !_boxKeyboard.Taken();
+	return _handButtonsHeld;
 }
 
 std::optional<hand_messages::OnePressAction> GameActionMap::OnePressActionOfFrame() const
