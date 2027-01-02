@@ -140,8 +140,8 @@ private:
 	[[nodiscard]] hand_grab::HoldFacts HoldOfObject(entt::entity object) const;
 	/// The hand starts pulling at a thing: its base, the plane of the land the pull works in, and its lean
 	void StartPull(components::HandGrab& grab, const Frame& frame);
-	/// A frame of pulling; where the hand is, on the thing
-	glm::vec3 Pull(components::HandGrab& grab, const Frame& frame);
+	/// A frame of pulling; where the hand is, on the thing. The time of the frame of the press does not count.
+	glm::vec3 Pull(components::HandGrab& grab, const Frame& frame, bool pressFrame);
 	/// The hand takes a thing it waited for or pulled free; or, not from the world, a handful it made as it scoops. With
 	/// sounds, the hand also plays the sounds of the take.
 	/// Without askInfluence, the hand takes the thing outside its player's influence too (the debug tools and the hands

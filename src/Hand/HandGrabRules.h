@@ -35,6 +35,40 @@ inline constexpr uint32_t k_GrabWaitMs = 225;
 inline constexpr uint32_t k_TurnMs = 100;
 /// The hand's fade into its pulling pose; a pull only starts once it is over
 inline constexpr float k_PullBlendSeconds = 0.13f;
+/// The shortest time from the press to the first pull, which frees all things but a tree. The game drew the fade and then
+/// one more frame before it pulled: nine frames at 60 a second. A press that ends sooner is a tap at any frame rate. The
+/// small part that it leaves out is for frames that are counted in whole microseconds.
+inline constexpr float k_PullLeastSeconds = (9.0f * input_steps::k_StepSeconds) - 0.00001f;
+
+/// The time of a pull before it can move the thing
+struct PullWait
+{
+	/// How long the hand has been in its pulling pose
+	float seconds {0.0f};
+	/// The next frame does not pull
+	bool waits {true};
+};
+/// A frame of the pull goes by. The time of the frame that the press came in was before the press, so it does not count.
+/// Gives whether the hand pulls in this frame. While a recording holds the button, the pull counts the time of the recording
+/// (recordedSeconds). That clock and the clock of the frames can differ by some milliseconds, and the recorded let go comes
+/// by the clock of the recording.
+[[nodiscard]] constexpr bool AdvancePullWait(PullWait& wait, float frameSeconds, bool pressFrame,
+                                             std::optional<float> recordedSeconds = std::nullopt)
+{
+	if (recordedSeconds.has_value())
+	{
+		wait.seconds = *recordedSeconds;
+	}
+	else if (!pressFrame)
+	{
+		wait.seconds += frameSeconds;
+	}
+	// The pull starts the frame after the hand has faded into its pulling pose
+	const bool pulls = !wait.waits && wait.seconds >= k_PullLeastSeconds;
+	wait.waits = wait.seconds < k_PullBlendSeconds;
+	return pulls;
+}
+
 /// Rocks wider than this across the ground can't be picked up
 inline constexpr float k_RockMaxPickUpRadius = 3.6f;
 

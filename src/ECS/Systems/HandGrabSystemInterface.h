@@ -55,6 +55,8 @@ public:
 		/// The clock now, and the game's turn
 		uint32_t nowMs {0};
 		uint32_t turn {0};
+		/// While a recorded demonstration holds the Action button, how long it has held it, on the clock of the recording
+		std::optional<float> recordedPressSeconds;
 	};
 
 	/// The Action button is pressed: whether the hand took the press, to take hold of the thing the interface picked

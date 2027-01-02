@@ -1525,6 +1525,9 @@ void Game::UpdateDrawnHand(std::chrono::microseconds deltaTime, Profiler& profil
 				    .inputSteps = Locator::time::value().GetInputSteps(),
 				    .nowMs = machine_clock::Ticks(),
 				    .turn = Locator::time::value().GetTurn(),
+				    .recordedPressSeconds = Locator::handDemoSystem::has_value()
+				                                ? Locator::handDemoSystem::value().GetActionSeconds()
+				                                : std::nullopt,
 				});
 				TraceHand("grab", handTransform.position);
 			}

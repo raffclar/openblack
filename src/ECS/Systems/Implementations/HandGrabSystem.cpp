@@ -1283,19 +1283,19 @@ void HandGrabSystem::StartPull(HandGrab& grab, const Frame& frame)
 	grab.pullScale = before.scale;
 }
 
-glm::vec3 HandGrabSystem::Pull(HandGrab& grab, const Frame& frame)
+glm::vec3 HandGrabSystem::Pull(HandGrab& grab, const Frame& frame, bool pressFrame)
 {
 	const auto object = grab.object;
 	auto& tug = *grab.tug;
 	const auto size = _world->SizeOf(object);
 	const bool leans = !_world->IsOfRockMaterial(object);
-	grab.pullSeconds += frame.seconds;
-	if (grab.pullSeconds < hand_grab::k_PullBlendSeconds || grab.waits)
-	{
-		// The pull starts the frame after the hand has faded into its pulling pose
-		grab.waits = grab.pullSeconds < hand_grab::k_PullBlendSeconds;
-	}
-	else if (const auto hand = LineMeetsPlane(frame.rayOrigin, frame.rayDirection, grab.pullPlanePoint, grab.pullPlaneNormal))
+	hand_grab::PullWait wait {.seconds = grab.pullSeconds, .waits = grab.waits};
+	const bool pulls = hand_grab::AdvancePullWait(wait, frame.seconds, pressFrame, frame.recordedPressSeconds);
+	grab.pullSeconds = wait.seconds;
+	grab.waits = wait.waits;
+	if (const auto hand = pulls ? LineMeetsPlane(frame.rayOrigin, frame.rayDirection, grab.pullPlanePoint, grab.pullPlaneNormal)
+	                            : std::nullopt;
+	    hand.has_value())
 	{
 		const bool tree = KindOf(object) == GrabKind::Tree;
 		const auto result = hand_grab::PullAt(tug, {
@@ -1857,11 +1857,12 @@ glm::vec3 HandGrabSystem::UpdateFrame(const Frame& frame)
 		}
 		else if (grab->pulling)
 		{
-			if (!grab->tug.has_value())
+			const bool pressFrame = !grab->tug.has_value();
+			if (pressFrame)
 			{
 				StartPull(*grab, frame);
 			}
-			return Pull(*grab, frame);
+			return Pull(*grab, frame, pressFrame);
 		}
 		else
 		{

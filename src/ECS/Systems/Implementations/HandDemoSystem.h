@@ -10,6 +10,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "ECS/Systems/HandDemoSystemInterface.h"
@@ -47,6 +48,7 @@ public:
 	[[nodiscard]] uint32_t GetHints() const override { return _hints; }
 	[[nodiscard]] float GetHintAngle() const override { return _hintAngle; }
 	[[nodiscard]] HeldButtons GetHeldButtons() const override { return _held; }
+	[[nodiscard]] std::optional<float> GetActionSeconds() const override { return _actionSeconds; }
 	[[nodiscard]] std::optional<Status> GetStatus() const override;
 
 private:
@@ -73,6 +75,9 @@ private:
 	uint32_t _hints {0};
 	float _hintAngle {0.0f};
 	HeldButtons _held;
+	/// The recorded time of the press of the action button that is down, and how long it has been down
+	std::optional<uint32_t> _actionPressTime;
+	std::optional<float> _actionSeconds;
 };
 
 } // namespace openblack::ecs::systems

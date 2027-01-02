@@ -9,6 +9,8 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
+#include <random>
+
 #include "HandGrabSystemFixture.h"
 
 using namespace openblack;
@@ -412,6 +414,92 @@ TEST_F(HandGrabSystemWithWorld, ATreeThatThePullFreedIsTakenWhenTheButtonIsLetGo
 	EXPECT_EQ(std::get<player_commands::HandTake>(_world->sent.front()).object, tree);
 	RunWaiting();
 	EXPECT_EQ(_system->GetHeld(), std::optional(tree));
+}
+
+// The game read the buttons after it drew a frame. At 60 frames a second, the button could come up in the ninth frame
+// after the press and the press was still a tap. In the tenth frame the hand took the thing.
+TEST(HandGrabPullWait, AtSixtyFramesASecondThePullStartsNineFramesAfterThePress)
+{
+	hand_grab::PullWait wait;
+	EXPECT_FALSE(hand_grab::AdvancePullWait(wait, 1.0f / 60.0f, true));
+	for (int frame = 1; frame < 9; ++frame)
+	{
+		EXPECT_FALSE(hand_grab::AdvancePullWait(wait, 0.016666f, false)) << "frame " << frame;
+	}
+	EXPECT_TRUE(hand_grab::AdvancePullWait(wait, 0.016666f, false));
+}
+
+// A long frame before the press gives no time to the pull
+TEST(HandGrabPullWait, TheTimeBeforeThePressDoesNotCount)
+{
+	hand_grab::PullWait wait;
+	EXPECT_FALSE(hand_grab::AdvancePullWait(wait, 0.5f, true));
+	EXPECT_EQ(wait.seconds, 0.0f);
+	EXPECT_FALSE(hand_grab::AdvancePullWait(wait, 0.003f, false));
+}
+
+// More frames in a second do not make the longest tap shorter
+TEST(HandGrabPullWait, ThePullNeverStartsSoonerThanAtSixtyFramesASecond)
+{
+	for (const int rate : {20, 30, 40, 50, 60, 75, 100, 144, 240, 300, 1000})
+	{
+		const float frame = 1.0f / static_cast<float>(rate);
+		hand_grab::PullWait wait;
+		EXPECT_FALSE(hand_grab::AdvancePullWait(wait, frame, true));
+		int frames = 1;
+		while (!hand_grab::AdvancePullWait(wait, frame, false))
+		{
+			++frames;
+			ASSERT_LT(frames, 2000);
+		}
+		const float held = static_cast<float>(frames) * frame;
+		EXPECT_GE(held, 0.1499f) << rate;
+		EXPECT_LE(held, 0.15f + (2.0f * frame)) << rate;
+	}
+}
+
+// A recording that holds the button gives its own time to the pull. Frames that ran ahead of it do not start the pull.
+TEST(HandGrabPullWait, TheTimeOfARecordingIsTheTimeOfThePull)
+{
+	hand_grab::PullWait wait;
+	EXPECT_FALSE(hand_grab::AdvancePullWait(wait, 0.5f, true, 0.0f));
+	EXPECT_FALSE(hand_grab::AdvancePullWait(wait, 0.5f, false, 0.14f));
+	EXPECT_FALSE(hand_grab::AdvancePullWait(wait, 0.5f, false, 0.149f));
+	EXPECT_TRUE(hand_grab::AdvancePullWait(wait, 0.001f, false, 0.15f));
+}
+
+// The demonstration of the food miracle holds the button for 150 ms on the bubble, which is a tap. It must be a tap at
+// each frame rate and with frames of uneven length.
+TEST_F(HandGrabSystemWithWorld, ARecordedTapOf150MsIsATapWithAnyFrames)
+{
+	std::mt19937 random(20270102); // NOLINT(cert-msc32-c,cert-msc51-cpp): the same frames in each run
+	for (int run = 0; run < 200; ++run)
+	{
+		const auto rock = _world->AddRock({0.0f, 0.0f, 0.0f});
+		_world->underCursor = rock;
+		// The frames of a run are between two lengths, from 1 ms to 50 ms
+		const uint32_t shortest = 1 + (random() % 33);
+		const uint32_t longest = shortest + (random() % 18);
+		const auto frameMs = [&] { return shortest + (random() % (longest - shortest + 1)); };
+		// The recorded press comes at some time in a frame, and the next input gives it to the hand
+		const uint32_t late = random() % shortest;
+		const uint32_t comesUp = 150 - late;
+		ASSERT_TRUE(Press());
+		const uint32_t pressed = _now;
+		_world->tapped.clear();
+		Frame(0);
+		uint32_t next = frameMs();
+		while (next < comesUp)
+		{
+			Frame(next - (_now - pressed));
+			next += frameMs();
+		}
+		// This input comes before the frame that has its time
+		_now = pressed + next;
+		EXPECT_EQ(Release(), std::optional(rock)) << "run " << run << ", frames of " << shortest << " to " << longest;
+		EXPECT_EQ(_world->tapped.size(), 1u);
+		EXPECT_FALSE(_system->GetHeld().has_value());
+	}
 }
 
 // A double tap with the leash held taps a miracle bubble at the press. As any tap, it needs the influence of the player.

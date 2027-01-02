@@ -846,15 +846,16 @@ protected:
 class HandGrabShortTreePress: public HandGrabSystemWithWorld
 {
 protected:
-	/// A press of eight frames of 20 ms on a light tree, with the hand far above its grip. Gives the thing that the hand
+	/// A press of nine frames of 20 ms on a light tree, with the hand far above its grip. Gives the thing that the hand
 	/// holds after the turn that does the commands.
-	std::optional<entt::entity> PressEightFrames(entt::entity tree)
+	std::optional<entt::entity> PressNineFrames(entt::entity tree)
 	{
 		_deferCommands = true;
 		_world->underCursor = tree;
 		EXPECT_TRUE(Press());
-		// The hand fades into its pull for 0.13 s, and the pull starts on the frame after the fade
-		for (int i = 0; i < 7; ++i)
+		// The hand fades into its pull for 0.13 s after the frame of the press, and the pull starts on the frame after the
+		// fade
+		for (int i = 0; i < 8; ++i)
 		{
 			Frame(20, {0.0f, 50.0f, 0.0f});
 			EXPECT_TRUE(_world->holes.empty()) << "frame " << i;

@@ -137,6 +137,11 @@ public:
 	/// The next record to play
 	[[nodiscard]] size_t Next() const { return _next; }
 	[[nodiscard]] Place GetPlace() const { return {.next = static_cast<uint32_t>(_next), .startTime = _startTime}; }
+	/// A time of the game on the clock of the recording, the clock of the times of its records
+	[[nodiscard]] int64_t RecordedTime(uint32_t gameTime) const
+	{
+		return static_cast<int64_t>(gameTime) - _startTime + _firstRecordTime;
+	}
 	/// The clock starts where the clock of another play of the same recording is: its records come due at the same times
 	void KeepClockOf(const Playback& other) { _startTime = other._startTime; }
 
@@ -172,6 +177,8 @@ public:
 	/// The side of the frames plays every record that the time into the turn has reached; `played` gets them. False once
 	/// the side of the frames has run out.
 	bool AdvanceFrame(uint32_t frameTime, std::vector<Played>& played);
+	/// The time into the turn on the clock of the recording, as the side of the frames counts it
+	[[nodiscard]] int64_t FrameRecordedTime(uint32_t frameTime) const { return _frame.RecordedTime(frameTime); }
 	/// The scripts read a mark that the side of the turns reached. With the pause, this lets the two sides go on.
 	void MarkRead() { ++_marksRead; }
 

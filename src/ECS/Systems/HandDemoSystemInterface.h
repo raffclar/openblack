@@ -95,6 +95,9 @@ public:
 		bool action {false};
 	};
 	[[nodiscard]] virtual HeldButtons GetHeldButtons() const = 0;
+	/// How long the demonstration has held the action button down, in seconds on the clock of the recording. Empty while it
+	/// does not hold the button.
+	[[nodiscard]] virtual std::optional<float> GetActionSeconds() const = 0;
 	[[nodiscard]] virtual std::optional<Status> GetStatus() const = 0;
 };
 

@@ -20,7 +20,7 @@ using namespace hand_grab_test;
 TEST_F(HandGrabShortTreePress, InASinglePlayerGameAShortPressTakesALightTree)
 {
 	const auto tree = _world->AddTree({0.0f, 0.0f, 0.0f}, 10.0f);
-	EXPECT_EQ(PressEightFrames(tree), std::optional(tree));
+	EXPECT_EQ(PressNineFrames(tree), std::optional(tree));
 	EXPECT_TRUE(_world->registry.AllOf<InHand>(tree));
 }
 
@@ -28,7 +28,7 @@ TEST_F(HandGrabShortTreePress, InANetworkGameTheSameShortPressTakesTheTreeAtTheS
 {
 	_world->networkGame = true;
 	const auto tree = _world->AddTree({0.0f, 0.0f, 0.0f}, 10.0f);
-	EXPECT_EQ(PressEightFrames(tree), std::optional(tree));
+	EXPECT_EQ(PressNineFrames(tree), std::optional(tree));
 	EXPECT_TRUE(_world->registry.AllOf<InHand>(tree));
 }
 

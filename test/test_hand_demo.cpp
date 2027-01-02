@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "Hand/HandDemo.h"
+#include "Hand/HandGrabRules.h"
 
 using namespace openblack;
 using namespace openblack::hand_demo;
@@ -266,6 +267,40 @@ TEST(HandDemoSplit, TheFramesPlayByTheClockOfTheTurns)
 	EXPECT_FALSE(playback.TurnEnded());
 	EXPECT_FALSE(playback.AdvanceTurn(500, trigger));
 	EXPECT_TRUE(playback.TurnEnded());
+}
+
+// A recorded press of 150 ms is a tap, also when the clock of the turns and the time of the frames differ. The time of the
+// pull is the time of the recording, thus the recorded let go always comes before the pull.
+TEST(HandDemoSplit, TheLetGoOfARecordedTapComesBeforeThePull)
+{
+	constexpr size_t k_Press = 3;
+	constexpr size_t k_LetGo = 18;
+	const auto records = Records(22, 5000);
+	ASSERT_EQ(records[k_LetGo].time - records[k_Press].time, 150u);
+	for (const uint32_t frameMs : {1u, 4u, 7u, 10u, 16u, 17u, 33u, 50u})
+	{
+		for (uint32_t late = 0; late < frameMs; ++late)
+		{
+			std::vector<Played> played;
+			SplitPlayback playback(records, 0, false, played);
+			hand_grab::PullWait wait;
+			bool pulls = false;
+			bool pressFrame = true;
+			for (uint32_t now = late; playback.FrameNext() <= k_LetGo; now += frameMs)
+			{
+				playback.AdvanceFrame(now, played);
+				if (playback.FrameNext() <= k_Press || playback.FrameNext() > k_LetGo)
+				{
+					continue;
+				}
+				const auto heldMs = playback.FrameRecordedTime(now) - static_cast<int64_t>(records[k_Press].time);
+				// The frames run ahead of the clock of the turns
+				pulls |= hand_grab::AdvancePullWait(wait, static_cast<float>(frameMs + 2) / 1000.0f,
+				                                    std::exchange(pressFrame, false), static_cast<float>(heldMs) / 1000.0f);
+			}
+			EXPECT_FALSE(pulls) << "frames of " << frameMs << " ms, " << late << " ms late";
+		}
+	}
 }
 
 TEST(HandDemoSplit, TheFramesHoldAtAMarkUntilTheScriptsReadIt)

@@ -52,6 +52,9 @@ using namespace openblack::ecs::systems;
 
 namespace
 {
+/// The recordings count their times in milliseconds
+constexpr float k_RecordedMsPerSecond = 1000.0f;
+
 /// The game's time now, as the recordings count it: the time into the turn, which the frames play by
 uint32_t GameTime()
 {
@@ -379,8 +382,15 @@ void HandDemoSystem::Update()
 	}
 	NormalSpeed();
 	std::vector<hand_demo::Played> played;
-	const bool goesOn = _playback->AdvanceFrame(GameTime(), played);
+	const auto now = GameTime();
+	const bool goesOn = _playback->AdvanceFrame(now, played);
 	Apply(played);
+	_actionSeconds.reset();
+	if (_actionPressTime.has_value())
+	{
+		const auto heldMs = _playback->FrameRecordedTime(now) - static_cast<int64_t>(*_actionPressTime);
+		_actionSeconds = static_cast<float>(heldMs) / k_RecordedMsPerSecond;
+	}
 	if (!goesOn)
 	{
 		EndReplay();
@@ -395,6 +405,8 @@ void HandDemoSystem::EndReplay()
 	_hints = 0;
 	_hintAngle = 0.0f;
 	_held = {};
+	_actionPressTime.reset();
+	_actionSeconds.reset();
 	if (Locator::gameActionSystem::has_value())
 	{
 		auto& actions = Locator::gameActionSystem::value();
@@ -447,6 +459,14 @@ void HandDemoSystem::Apply(const std::vector<hand_demo::Played>& played)
 				Locator::handGrabSystem::value().SetRecordedThrow(hand_demo::RecordedThrowVelocity(*record));
 			}
 			const auto [which, down] = *button;
+			if (record->message == hnd::HNDMessage::ActionButtonDown)
+			{
+				_actionPressTime = record->time;
+			}
+			else if (record->message == hnd::HNDMessage::ActionButtonUp)
+			{
+				_actionPressTime.reset();
+			}
 			pointer.buttons = down ? (pointer.buttons | SDL_BUTTON(which)) : (pointer.buttons & ~SDL_BUTTON(which));
 			actions.SetScriptedPointer(pointer);
 			SDL_Event event {};
