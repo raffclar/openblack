@@ -124,6 +124,7 @@
 #include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
+#include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
@@ -3073,6 +3074,12 @@ orders::Tap LeashSystem::ActOnTap(PlayerNames player, entt::entity creature, con
 	case orders::Tap::Untie:
 		SendOrder({.kind = LeashOrder::Kind::Untie});
 		break;
+	case orders::Tap::TapThing:
+		if (Locator::handGrabSystem::has_value())
+		{
+			Locator::handGrabSystem::value().TapAtOnce(*object);
+		}
+		break;
 	case orders::Tap::Normal:
 	case orders::Tap::Nothing:
 		break;
@@ -3148,7 +3155,8 @@ bool LeashSystem::PressAction(PlayerNames player, const glm::vec3& rayOrigin, co
 	{
 		return false;
 	}
-	// A double tap with the leash held ties it to the thing under the cursor, or unties it; any other is left to the hand
+	// A double tap with the leash held ties it to the thing under the cursor, or unties it. On a miracle bubble it gives
+	// the miracle to the hand.
 	const auto creature = PlayersCreature(player);
 	if (!creature.has_value() || !IsLeashed(*creature))
 	{

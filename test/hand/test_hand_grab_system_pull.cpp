@@ -413,3 +413,14 @@ TEST_F(HandGrabSystemWithWorld, ATreeThatThePullFreedIsTakenWhenTheButtonIsLetGo
 	RunWaiting();
 	EXPECT_EQ(_system->GetHeld(), std::optional(tree));
 }
+
+// A double tap with the leash held taps a miracle bubble at the press. As any tap, it needs the influence of the player.
+TEST_F(HandGrabSystemWithWorld, ATapAtOnceTapsTheThingInTheInfluence)
+{
+	const auto rock = _world->AddRock({0.0f, 0.0f, 0.0f});
+	_system->TapAtOnce(rock);
+	EXPECT_EQ(_world->tapped, std::vector<entt::entity> {rock});
+	_world->influence = false;
+	_system->TapAtOnce(rock);
+	EXPECT_EQ(_world->tapped.size(), 1u);
+}

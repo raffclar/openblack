@@ -47,6 +47,8 @@ enum class Tap : uint8_t
 	/// The leash is tied to the thing tapped, or untied back to the hand
 	Tie,
 	Untie,
+	/// The thing's own tap, at the press: a double tap on a miracle bubble
+	TapThing,
 	/// Nothing at all happens
 	Nothing,
 };

@@ -98,7 +98,7 @@ Tap creature_leash_orders::OnDoubleTap(const Leash& leash, const Tapped& tapped)
 	}
 	if (tapped.miracleBubble)
 	{
-		return Tap::Normal;
+		return Tap::TapThing;
 	}
 	return tapped.leashTarget ? Tap::Tie : Tap::Nothing;
 }

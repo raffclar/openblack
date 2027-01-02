@@ -45,6 +45,7 @@ public:
 	std::optional<entt::entity> Release(uint32_t nowMs, uint32_t turn) override;
 	void ClickReleased() override;
 	void ClickThing(entt::entity object) override;
+	void TapAtOnce(entt::entity object) override { Tap(object); }
 	glm::vec3 UpdateFrame(const Frame& frame) override;
 	void ProcessTurn() override;
 	/// The turn of the hand that HandGrabWorldInterface::Hand gives now

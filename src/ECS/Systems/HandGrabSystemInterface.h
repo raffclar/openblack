@@ -69,6 +69,9 @@ public:
 	/// A press of the Action button on a thing the hand won't pick up, which something else takes (a creature the hand
 	/// holds to): the thing is clicked
 	virtual void ClickThing(entt::entity thing) = 0;
+	/// The thing's own tap, at the press and with no wait for the let go: the double tap on a miracle bubble with the leash
+	/// held. As any tap, it needs the influence of the player.
+	virtual void TapAtOnce(entt::entity thing) = 0;
 	/// Each frame: the hand takes what it waited for, its spring drags it, and the twist of a throw is given. The hand's
 	/// position, risen for what it holds, or dragged by its spring.
 	virtual glm::vec3 UpdateFrame(const Frame& frame) = 0;

@@ -69,8 +69,9 @@ TEST(LeashOrders, ADoubleTapTiesAndUnties)
 	EXPECT_EQ(OnDoubleTap(Held(), {.object = k_Creature}), Tap::Nothing);
 	EXPECT_EQ(OnDoubleTap(Held(), {}), Tap::Nothing);
 	EXPECT_EQ(OnDoubleTap(Held(), {.object = k_Tree, .leashTarget = false}), Tap::Nothing);
-	// A miracle bubble taken only once is taken as usual
-	EXPECT_EQ(OnDoubleTap(Held(), {.object = k_Tree, .miracleBubble = true}), Tap::Normal);
+	// A double tap on a miracle bubble gives the miracle. A single tap on it is an order to the creature.
+	EXPECT_EQ(OnDoubleTap(Held(), {.object = k_Tree, .miracleBubble = true}), Tap::TapThing);
+	EXPECT_EQ(OnTap(Held(), {.object = k_Tree, .miracleBubble = true}), Tap::OrderOnThing);
 	// Tied: the tied thing or the creature unties it; anything else does nothing
 	EXPECT_EQ(OnDoubleTap(TiedTo(k_Tree), {.object = k_Tree}), Tap::Untie);
 	EXPECT_EQ(OnDoubleTap(TiedTo(k_Tree), {.object = k_Creature}), Tap::Untie);
