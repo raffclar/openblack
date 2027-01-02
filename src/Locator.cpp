@@ -926,7 +926,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// miracle at a creature in a fight. A forced plan that starts again after a hold stays forced, and a
 	// creature that takes a thing from the hand does not faint. A creature that casts on itself does not walk away
 	// first. In a fight, a try that fizzles costs no stamina. A walk near a fixed thing ends by the
-	// distance only. A creature that is shut in tells another creature to go away.
+	// distance only. A creature that is shut in tells another creature to go away. Compassion is
+	// not about a town where nobody can live.
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
@@ -939,7 +940,7 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_plan_actions::CastSkipsFighters(mindEdition), creature_turn_order::HoldAndFaintRuleOf(mindEdition),
 	    creature_mind::StaysToCastOnItself(mindEdition), creature_spell_casting::FizzlesBeforeItPays(mindEdition),
 	    creature_cast_moves::StillBodyEndsWalkToFixedThing(mindEdition),
-	    creature_clear_way::TellsCreaturesToGoAway(mindEdition));
+	    creature_clear_way::TellsCreaturesToGoAway(mindEdition), creature_activity::CompassionTownsOf(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	// In Creature Isle, in a cut scene only the creatures that a script controls are heard
