@@ -61,9 +61,15 @@ public:
 		_movement = movement;
 	}
 	void SetHeld(bool held) { _held = held; }
+	/// A box that had the keyboard hides the actions of the player until the next key goes down
+	void HideActions() { _actionsHidden = true; }
 	[[nodiscard]] int Warps() const { return _warps; }
 
 	[[nodiscard]] bool GetBindable(input::BindableActionMap actions) const override
+	{
+		return !_actionsHidden && GetHandButton(actions);
+	}
+	[[nodiscard]] bool GetHandButton(input::BindableActionMap actions) const override
 	{
 		return _held && (static_cast<uint64_t>(actions) & static_cast<uint64_t>(input::BindableActionMap::MOVE)) != 0;
 	}
@@ -85,6 +91,7 @@ private:
 	glm::ivec2 _pointer {k_PressedAt};
 	glm::ivec2 _movement {0, 0};
 	bool _held {false};
+	bool _actionsHidden {false};
 	int _warps {0};
 };
 
@@ -199,6 +206,20 @@ TEST_F(EdgeTurn, ALongDragDownTheSideOfTheScreenKeepsTurningTheCamera)
 	EXPECT_GE(turningFrames, k_DragFrames - 10 - 5);
 	// About 240 pixels round the ring of an 800 by 600 screen is a good part of a quarter turn
 	EXPECT_GT(std::abs(turned), glm::radians(30.0f));
+}
+
+// The player types in a box, and a click closes it. The next drag of the land acts at once, with no key pressed between.
+TEST_F(EdgeTurn, ABoxThatKeepsTheKeyboardDoesNotStopTheGripOfTheLand)
+{
+	_mouse->HideActions();
+	Step({0, 0});
+	const auto before = Heading(_camera.GetModel());
+	_mouse->SetHeld(true);
+	for (int frame = 0; frame < 60; ++frame)
+	{
+		Step({0, 4});
+	}
+	EXPECT_GT(std::abs(Difference(Heading(_camera.GetModel()), before)), glm::radians(30.0f));
 }
 
 TEST_F(EdgeTurn, TheCameraStopsTurningWhenTheMouseStops)

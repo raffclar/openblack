@@ -257,6 +257,11 @@ public:
 	/// frame, also when its let go comes in the same frame.
 	/// A box that has the keyboard hides the actions of the player, but it does not hide these buttons.
 	[[nodiscard]] virtual bool HandButtonsHeld() const { return GetAny(BindableActionMap::MOVE, BindableActionMap::ACTION); }
+	/// As Get for Move and Action, but a box that has the keyboard does not hide them. The grip of the land, the gestures
+	/// and the leash follow the messages of the mouse buttons, and not the actions of the player.
+	[[nodiscard]] virtual bool GetHandButton(BindableActionMap action) const { return GetBindable(action); }
+	/// As GetChanged for Move and Action, but a box that has the keyboard does not hide them
+	[[nodiscard]] virtual bool GetHandButtonChanged(BindableActionMap action) const { return GetBindableChanged(action); }
 	/// Puts the cursor, and the pointer, somewhere in the window, as the camera does dragging round the screen's edge
 	virtual void WarpCursor([[maybe_unused]] glm::ivec2 position) {}
 	/// Where the cursor was put this frame, if it was

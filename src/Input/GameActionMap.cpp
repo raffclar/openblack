@@ -927,7 +927,7 @@ uint32_t GameActionMap::GetButtonMessages() const
 	{
 		return *_handMessagesSent;
 	}
-	const auto changed = [this](BindableActionMap action) { return GetBindableChanged(action) ? 1u : 0u; };
+	const auto changed = [this](BindableActionMap action) { return GetHandButtonChanged(action) ? 1u : 0u; };
 	return changed(BindableActionMap::ACTION) + changed(BindableActionMap::MOVE) + (_doubleClickThisFrame ? 1u : 0u) +
 	       (_doubleClickReleaseThisFrame ? 1u : 0u);
 }
@@ -1312,11 +1312,20 @@ bool GameActionMap::HandButtonsHeld() const
 	// the player types the name of a saved game and the box closes.
 	if (!_handMessagesSent.has_value())
 	{
-		constexpr auto k_HandActions =
-		    static_cast<uint64_t>(BindableActionMap::MOVE) | static_cast<uint64_t>(BindableActionMap::ACTION);
-		return (static_cast<uint64_t>(_bindableMap) & k_HandActions) != 0;
+		return GetHandButton(BindableActionMap::MOVE) || GetHandButton(BindableActionMap::ACTION);
 	}
 	return _handButtonsHeld;
+}
+
+bool GameActionMap::GetHandButton(BindableActionMap action) const
+{
+	return (static_cast<uint64_t>(_bindableMap) & static_cast<uint64_t>(action)) != 0;
+}
+
+bool GameActionMap::GetHandButtonChanged(BindableActionMap action) const
+{
+	return ((static_cast<uint64_t>(_bindableMap) ^ static_cast<uint64_t>(_bindableMapPrevious)) &
+	        static_cast<uint64_t>(action)) != 0;
 }
 
 std::optional<hand_messages::OnePressAction> GameActionMap::OnePressActionOfFrame() const
