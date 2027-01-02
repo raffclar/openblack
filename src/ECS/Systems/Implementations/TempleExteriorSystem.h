@@ -41,6 +41,7 @@ namespace openblack::ecs::components
 {
 struct Mesh;
 struct TempleExterior;
+struct Transform;
 } // namespace openblack::ecs::components
 
 namespace openblack::ecs::systems
@@ -55,6 +56,7 @@ public:
 	void NoteSizeTarget(PlayerNames player, std::optional<float> share) override;
 	void FindAfterLoad() override;
 	void ForgetLand() override;
+	[[nodiscard]] std::optional<float> GetHeight(entt::entity temple) const override;
 
 private:
 	/// The blends made in one call, which the temples with the same look or the same texture use again. Each blend
@@ -93,6 +95,8 @@ private:
 	/// A blend keeps a mesh that only its temples have, and changes it. For each other blend, the threads do the work of
 	/// a new mesh on the processor, and then this thread makes the objects on the graphics device.
 	void FinishMorphs(MadeBlends& made);
+	/// Measures how high the temple's kept shape stands on the land now
+	void MeasureHeight(entt::entity entity, entt::id_type mesh, const components::Transform& placed);
 	/// Takes the temple's own mesh, the mesh of its worship sites and its shape out of the cache
 	void Unbind(entt::id_type id);
 	/// Gives the temple the mesh and the shape that the cache keeps for the other temple
@@ -112,6 +116,8 @@ private:
 
 	/// Of each temple's own mesh in the cache, by its id, the blend that this computer last made for it
 	std::unordered_map<entt::id_type, TempleExteriorMorph::Blend> _blends;
+	/// The height of each temple at the last blend of its mesh
+	std::unordered_map<entt::entity, float> _heights;
 	/// The texture that a mesh in the cache shows, which Dress gave it
 	struct ShownSkin
 	{

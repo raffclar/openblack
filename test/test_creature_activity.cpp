@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#define LOCATOR_IMPLEMENTATIONS 1
+
 #include <cstddef>
 #include <cstdint>
 
@@ -18,7 +20,13 @@
 
 #include "Creature/CreatureActivity.h"
 #include "Creature/CreatureDecisionTree.h"
+#include "Creature/CreatureMindTables.h"
 #include "Creature/CreaturePlanner.h"
+#include "ECS/Components/Creature.h"
+#include "ECS/Components/Town.h"
+#include "ECS/Registry.h"
+#include "ECS/Systems/Implementations/CreatureMindSystemDetail.h"
+#include "Enums.h"
 
 using namespace openblack;
 using namespace openblack::creature_activity;
@@ -76,6 +84,52 @@ TEST(CreatureActivity, CompassionAndTheDesiresAboutCreatures)
 	EXPECT_TRUE(CanBeAbout(Desire::BeFriends, {.kind = Whole::Creature}, false));
 	EXPECT_FALSE(CanBeAbout(Desire::BeFriends, {.kind = Whole::Town}, false));
 	EXPECT_FALSE(CanBeAbout(Desire::Hunger, {.kind = Whole::Creature}, false));
+}
+
+// In the base game, compassion is about each town. In Creature Isle, it is not about a town where nobody can live.
+TEST(CreatureActivity, CompassionIsAboutAnUninhabitableTownOnlyInTheBaseGame)
+{
+	const auto base = CompassionTownsOf(edition::Edition::Base);
+	const auto isle = CompassionTownsOf(edition::Edition::CreatureIsle);
+	const WholeFacts empty {.kind = Whole::Town, .uninhabitable = true};
+	EXPECT_TRUE(CanBeAbout(Desire::Compassion, empty, false, base));
+	EXPECT_FALSE(CanBeAbout(Desire::Compassion, empty, false, isle));
+	// The other towns and the creatures count in both games
+	for (const auto towns : {base, isle})
+	{
+		EXPECT_TRUE(CanBeAbout(Desire::Compassion, {.kind = Whole::Town}, false, towns));
+		EXPECT_TRUE(CanBeAbout(Desire::Compassion, {.kind = Whole::Creature}, false, towns));
+		EXPECT_FALSE(CanBeAbout(Desire::Compassion, {.kind = Whole::Flock}, false, towns));
+	}
+}
+
+// The rule of Creature Isle is only for compassion. The other desires about a town also take an uninhabitable town.
+TEST(CreatureActivity, TheOtherDesiresTakeAnUninhabitableTownInBothGames)
+{
+	for (const auto game : {edition::Edition::Base, edition::Edition::CreatureIsle})
+	{
+		const auto towns = CompassionTownsOf(game);
+		EXPECT_TRUE(CanBeAbout(Desire::Impress, {.kind = Whole::Town, .uninhabitable = true}, false, towns));
+		EXPECT_TRUE(CanBeAbout(Desire::Anger, {.kind = Whole::Town, .uninhabitable = true}, false, towns));
+	}
+}
+
+// The creature reads from the town whether people can live there
+TEST(CreatureActivity, TheFactsOfATownTellWhetherPeopleCanLiveThere)
+{
+	namespace components = ecs::components;
+	ecs::Registry registry;
+	const auto creature = registry.Create();
+	registry.Assign<components::Creature>(creature);
+	const auto town = registry.Create();
+	registry.Assign<components::Town>(town);
+	const creature_mind_tables::Tables tables;
+	for (const bool uninhabitable : {false, true})
+	{
+		registry.Get<components::Town>(town).uninhabitable = uninhabitable;
+		const auto facts = ecs::systems::mind_detail::WholeFactsOf(registry, creature, town, Whole::Town, tables, false);
+		EXPECT_EQ(facts.uninhabitable, uninhabitable);
+	}
 }
 
 // Compassion for a town gives actions; compassion for a creature gives none

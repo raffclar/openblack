@@ -16,6 +16,7 @@
 #include <SDL_events.h>
 #include <gtest/gtest.h>
 
+#include "Camera/TemplePress.h"
 #include "Common/Platform.h"
 #include "Input/GameActionMap.h"
 #include "Input/HandButtonMessages.h"
@@ -29,6 +30,7 @@ using hand_messages::Message;
 using hand_messages::OnePressAction;
 using hand_messages::Sent;
 using openblack::Platform;
+namespace temple_press = openblack::temple_press;
 
 namespace
 {
@@ -502,4 +504,83 @@ TEST(GameActionMap, AClickThatWaitedForAltReadsAsHeldForOneFrame)
 	map.Frame();
 	std::ignore = Take(map);
 	EXPECT_FALSE(map.HandButtonsHeld());
+}
+
+TEST(GameActionMap, ABoxThatKeepsTheKeyboardDoesNotHideTheHandsButtons)
+{
+	GameActionMap map;
+	map.Frame();
+	// The player types in the box, and then a click closes it. No key goes down after that.
+	map.BoxKeyDown(true);
+	for (const auto button : {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT})
+	{
+		Send(map, ButtonEvent(true, static_cast<uint8_t>(button)));
+		std::ignore = Take(map);
+		EXPECT_FALSE(map.Get(BindableActionMap::MOVE));
+		EXPECT_FALSE(map.Get(BindableActionMap::ACTION));
+		EXPECT_TRUE(map.HandButtonsHeld());
+		// The grip of the land, the gestures and the leash tap read the button of the press
+		const auto pressed = button == SDL_BUTTON_LEFT ? BindableActionMap::MOVE : BindableActionMap::ACTION;
+		const auto other = button == SDL_BUTTON_LEFT ? BindableActionMap::ACTION : BindableActionMap::MOVE;
+		EXPECT_TRUE(map.GetHandButton(pressed));
+		EXPECT_TRUE(map.GetHandButtonChanged(pressed));
+		EXPECT_FALSE(map.GetHandButton(other));
+		EXPECT_EQ(map.GetButtonMessages(), 1u);
+		Send(map, ButtonEvent(false, static_cast<uint8_t>(button)));
+		std::ignore = Take(map);
+		EXPECT_FALSE(map.HandButtonsHeld());
+		EXPECT_FALSE(map.GetHandButton(pressed));
+		map.Frame();
+	}
+}
+
+TEST(GameActionMap, ABoxThatKeepsTheKeyboardDoesNotHideAClickThatWaitedForAlt)
+{
+	GameActionMap map;
+	map.Frame();
+	Send(map, AltEvent(true));
+	Send(map, ButtonEvent(true, SDL_BUTTON_LEFT));
+	std::ignore = Take(map);
+	map.Frame();
+	map.BoxKeyDown(true);
+	Send(map, AltEvent(false));
+	std::ignore = Take(map);
+	EXPECT_TRUE(map.HandButtonsHeld());
+}
+
+// The first save of a profile: the player types the name of the game, and a click closes the box. The advisors speak with
+// the cinema bars in, and the temple hears no press. When the words end, the next click acts, with no key pressed.
+TEST(GameActionMap, AfterTheFirstSaveAClickActsWhenTheWordsOfTheAdvisorsEnd)
+{
+	GameActionMap map;
+	temple_press::HeldFromOutside heldFromOutside;
+	temple_press::DoubleClickHold doubleClickHold;
+	const auto heard = [&](bool cinemaBars) {
+		const auto button = map.HandButtonsHeld() ? temple_press::Button::Held : temple_press::Button::None;
+		return doubleClickHold.Filter(cinemaBars ? heldFromOutside.FilterUnderCinemaBars(button)
+		                                         : heldFromOutside.Filter(button));
+	};
+	const auto press = [&map](bool down) {
+		map.Frame();
+		Send(map, ButtonEvent(down, SDL_BUTTON_LEFT));
+		std::ignore = Take(map);
+	};
+	map.Frame();
+	EXPECT_EQ(heard(false), temple_press::Button::None);
+	map.BoxKeyDown(true);
+
+	// A click during the words does nothing, and the player holds the second one until the words end
+	press(true);
+	EXPECT_EQ(heard(true), temple_press::Button::None);
+	press(false);
+	EXPECT_EQ(heard(true), temple_press::Button::None);
+	press(true);
+	EXPECT_EQ(heard(true), temple_press::Button::None);
+	EXPECT_EQ(heard(false), temple_press::Button::None);
+	press(false);
+	EXPECT_EQ(heard(false), temple_press::Button::None);
+
+	// The next click is a press in the room
+	press(true);
+	EXPECT_EQ(heard(false), temple_press::Button::Held);
 }

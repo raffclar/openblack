@@ -14,8 +14,11 @@
 #include <string>
 #include <vector>
 
+#include <L3DFile.h>
 #include <entt/core/hashed_string.hpp>
 #include <fmt/format.h>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 
@@ -130,6 +133,46 @@ TEST(TempleExteriorMorph, BlendPairTakesTheWeightOfTheSecondMesh)
 	EXPECT_EQ(blended, first);
 	BlendPair(blended, first, second, 1.0f);
 	EXPECT_EQ(blended, second);
+}
+
+TEST(TempleExteriorMorph, TheHeightOfEachFormIsMeasuredOnTheLand)
+{
+	// Three corner meshes with a foot at each side and a top: evil is the tallest, good is the lowest
+	const auto shape = [](float top) {
+		std::vector<openblack::l3d::L3DVertex> vertices(3);
+		vertices[0].position = {-10.0f, 0.0f, 0.0f};
+		vertices[1].position = {0.0f, top, 0.0f};
+		vertices[2].position = {10.0f, 0.0f, 0.0f};
+		return vertices;
+	};
+	const std::vector<std::vector<openblack::l3d::L3DVertex>> stages {shape(60.0f), shape(50.0f), shape(40.0f), shape(35.0f),
+	                                                                  shape(30.0f)};
+	const auto form = [&stages](float alignment) {
+		const auto grid = GridOf(0.0f, alignment);
+		auto blended = stages.at(grid.stageLow);
+		if (grid.stageHigh != grid.stageLow)
+		{
+			const auto valuesOf = [](auto& vertices) {
+				return std::span(reinterpret_cast<float*>(vertices.data()), vertices.size() * 8);
+			};
+			auto high = stages.at(grid.stageHigh);
+			BlendPair(valuesOf(blended), valuesOf(blended), valuesOf(high), 1.0f - grid.stageWeight);
+		}
+		return blended;
+	};
+	const auto placed = glm::translate(glm::mat4(1.0f), glm::vec3(100.0f, 7.0f, 200.0f));
+	const auto flat = [](glm::vec2) { return 7.0f; };
+	EXPECT_NEAR(HeightOnLand(form(0.0f), placed, flat), 60.0f, 1e-4f);
+	EXPECT_NEAR(HeightOnLand(form(0.125f), placed, flat), 55.0f, 1e-4f);
+	EXPECT_NEAR(HeightOnLand(form(0.5f), placed, flat), 40.0f, 1e-4f);
+	EXPECT_NEAR(HeightOnLand(form(0.9999f), placed, flat), 30.0f, 1e-2f);
+	// On a slope one foot goes down and the other goes up. The top stands on the land at the middle.
+	const auto slope = [](glm::vec2 point) { return 7.0f + ((point.x - 100.0f) * 0.5f); };
+	EXPECT_NEAR(HeightOnLand(form(0.5f), placed, slope), 45.0f, 1e-4f);
+	// The turn of the temple changes the land under each foot
+	const auto turned = glm::rotate(placed, glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+	EXPECT_NEAR(HeightOnLand(form(0.5f), turned, slope), 40.0f, 1e-3f);
+	EXPECT_EQ(HeightOnLand({}, placed, flat), 0.0f);
 }
 
 TEST(TempleExteriorMorph, EachCornerMeshIdIsTheHashOfTheMeshName)

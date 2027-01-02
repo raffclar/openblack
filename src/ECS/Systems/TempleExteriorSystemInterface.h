@@ -11,6 +11,8 @@
 
 #include <optional>
 
+#include <entt/entity/fwd.hpp>
+
 #include "Enums.h"
 
 namespace openblack::ecs::systems
@@ -34,6 +36,9 @@ public:
 	virtual void FindAfterLoad() = 0;
 	/// Before the land goes: lets go of the meshes made for the temples of the land
 	virtual void ForgetLand() = 0;
+	/// How high the temple's outside stands on the land, as it was at the last blend of its mesh. Nothing before its
+	/// first blend. No save keeps it.
+	[[nodiscard]] virtual std::optional<float> GetHeight(entt::entity temple) const = 0;
 };
 
 } // namespace openblack::ecs::systems

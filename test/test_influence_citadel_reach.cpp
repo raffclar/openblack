@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 #include "ECS/Components/Influence.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Player.h"
@@ -26,6 +27,9 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/InfluenceRules.h"
+#include "ECS/Reflection/BinaryArchive.h"
+#include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DebugCheatSystemInterface.h"
 #include "InfoConstants.h"
@@ -142,6 +146,49 @@ TEST_F(CitadelReach, AnAllyLendsItsOwnInfluenceWhereThePlayerHasNone)
 	EXPECT_FLOAT_EQ(_influence.PlayerInfluence(PlayerNames::PLAYER_ONE, nowhere), 0.0f);
 	// The alliance is the first player's: the second player gets nothing from the first
 	EXPECT_FLOAT_EQ(_influence.PlayerInfluence(PlayerNames::PLAYER_TWO, atOne), 0.0f);
+}
+
+TEST_F(CitadelReach, TheHeartReachesTheUsualDistanceOnTheIslandOfCreatureIsle)
+{
+	constexpr float k_AfterStory = 0.5f;
+	constexpr int32_t k_Island = 10;
+	_info->citadelHeart.transferedDamageMultiplier = k_AfterStory;
+	Locator::infoConstants::reset();
+	Locator::infoConstants::emplace(*_info);
+	Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber = k_Island;
+	const systems::InfluenceSystem isle(influence_rules::TownBaseRuleOf(edition::Edition::CreatureIsle),
+	                                    influence_rules::HeartLandRuleOf(edition::Edition::CreatureIsle));
+	for (const auto player : k_Players)
+	{
+		EXPECT_FLOAT_EQ(isle.CitadelReachOf(player), k_HeartReach);
+		EXPECT_FLOAT_EQ(_influence.CitadelReachOf(player), k_AfterStory);
+	}
+}
+
+TEST_F(CitadelReach, OnlyALoadInCreatureIsleGivesAnOldSaveTheReachOfTheHeart)
+{
+	constexpr float k_OldReach = 0.5f;
+	constexpr float k_HeartScale = 0.7f;
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Get<components::Temple>(_temples.at(0)).heartScale = k_HeartScale;
+	entt::meta_ctx context;
+	reflection::RegisterComponents(context);
+	const reflection::EntityRemap identity;
+	const auto load = [&](systems::InfluenceSystem& system) {
+		reflection::BinaryWriter out(context);
+		system.SaveState(out);
+		reflection::BinaryReader in(context, out.Bytes(), identity);
+		EXPECT_TRUE(system.LoadState(in));
+		return registry.Get<const components::CitadelInfluence>(_temples.at(0)).reach;
+	};
+	registry.Assign<components::CitadelInfluence>(_temples.at(0), components::CitadelInfluence {.reach = k_OldReach});
+	EXPECT_EQ(load(_influence), k_OldReach);
+	systems::InfluenceSystem isle(influence_rules::TownBaseRuleOf(edition::Edition::CreatureIsle),
+	                              influence_rules::HeartLandRuleOf(edition::Edition::CreatureIsle));
+	const float corrected = load(isle);
+	EXPECT_EQ(corrected, influence_rules::HeartReach(k_HeartScale, k_HeartReach));
+	// A second save and load gives exactly the same value
+	EXPECT_EQ(load(isle), corrected);
 }
 
 namespace

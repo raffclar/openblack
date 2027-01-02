@@ -360,7 +360,7 @@ std::optional<TempleCameraModel::RoomHit> TempleCameraModel::RayCastRoom(glm::ve
 	};
 }
 
-std::optional<uint32_t> TempleCameraModel::DoorAt(const RoomHit& hit)
+std::optional<uint32_t> TempleCameraModel::DoorAt(const RoomHit& hit, bool doorBack)
 {
 	// A door is in the walls between these heights, in the middle of an eighth of the room
 	constexpr float k_DoorBottom = 7.0f;
@@ -368,6 +368,8 @@ std::optional<uint32_t> TempleCameraModel::DoorAt(const RoomHit& hit)
 	constexpr float k_DoorStart = 6.4581857f;
 	constexpr float k_DoorWidth = 0.35f;
 	constexpr float k_DoorMargin = 0.1f;
+	constexpr float k_DoorBackMargin = 0.13f;
+	const float margin = doorBack ? k_DoorBackMargin : k_DoorMargin;
 	if (hit.distance <= k_PoolRadius || hit.floor || hit.height <= k_DoorBottom || hit.height >= k_DoorTop)
 	{
 		return std::nullopt;
@@ -379,7 +381,7 @@ std::optional<uint32_t> TempleCameraModel::DoorAt(const RoomHit& hit)
 		within -= glm::quarter_pi<float>();
 		++door;
 	}
-	if (within >= k_DoorWidth - k_DoorMargin || within <= k_DoorMargin)
+	if (within >= k_DoorWidth - margin || within <= margin)
 	{
 		return std::nullopt;
 	}
@@ -799,7 +801,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> TempleCameraModel::Upd
 				                                  Cylinder {glm::vec3(0.0f), ringRadius, CylinderOf(GetRoom()).floor});
 				    ring.has_value())
 				{
-					input.doorBack = DoorAt(*ring);
+					input.doorBack = DoorAt(*ring, true);
 				}
 			}
 		}

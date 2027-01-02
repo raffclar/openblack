@@ -266,6 +266,8 @@ public:
 
 	[[nodiscard]] View GetValue() const { return {.origin = _origin.GetValue(), .focus = _focus.GetValue()}; }
 	[[nodiscard]] View GetSpeed() const { return {.origin = _origin.GetSpeed(), .focus = _focus.GetSpeed()}; }
+	/// Where the last step sent the eye
+	[[nodiscard]] glm::vec3 GetSentOrigin() const { return _origin.GetDestination(); }
 	/// Where the camera was when the last step started
 	[[nodiscard]] const View& GetHeld() const { return _held; }
 	[[nodiscard]] bool Flying() const { return _flight.has_value(); }

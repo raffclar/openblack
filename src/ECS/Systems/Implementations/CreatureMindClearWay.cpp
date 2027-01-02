@@ -52,6 +52,7 @@ namespace
 /// The actions that clear a thing, and the walk on after
 constexpr std::string_view k_ThrowAroundAction = "ThrowAround";
 constexpr std::string_view k_KickAction = "Kick";
+constexpr std::string_view k_TellToGoAwayAction = "TellCreatureToGoAway";
 constexpr std::string_view k_WalkOnAction = "MoveToPos";
 /// The height of a creature of size one, in metres
 constexpr float k_HeightOfSizeOne = 15.0f;
@@ -92,7 +93,12 @@ bool CreatureMindSystem::ClearWay(entt::entity creature, CreatureMindState& mind
 	{
 		return false;
 	}
-	const creature_clear_way::Actions actions {.throwAround = *throwAround, .kick = *kick};
+	const creature_clear_way::Actions actions {
+	    .throwAround = *throwAround,
+	    .kick = *kick,
+	    .tellToGoAway =
+	        _tellsCreaturesToGoAway ? creature_mind_tables::FindAction(*tables, k_TellToGoAwayAction) : std::nullopt,
+	};
 	const auto& knowledge = mind.learnt->knowledge;
 	std::vector<creature_clear_way::Miracle> miracles;
 	miracles.reserve(tables->miracles.size());
@@ -113,6 +119,7 @@ bool CreatureMindSystem::ClearWay(entt::entity creature, CreatureMindState& mind
 		    .templeHeart = registry.AllOf<Temple>(entity),
 		    .storagePit = registry.AllOf<StoragePit>(entity),
 		    .townCentre = IsTownCentre(registry, entity),
+		    .creature = registry.AllOf<Creature>(entity),
 		    .canPickUp = hands.CanPickUp(creature, entity),
 		    .canKick = hands.CanKick(creature, entity),
 		};

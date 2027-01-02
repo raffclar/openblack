@@ -927,7 +927,7 @@ uint32_t GameActionMap::GetButtonMessages() const
 	{
 		return *_handMessagesSent;
 	}
-	const auto changed = [this](BindableActionMap action) { return GetBindableChanged(action) ? 1u : 0u; };
+	const auto changed = [this](BindableActionMap action) { return GetHandButtonChanged(action) ? 1u : 0u; };
 	return changed(BindableActionMap::ACTION) + changed(BindableActionMap::MOVE) + (_doubleClickThisFrame ? 1u : 0u) +
 	       (_doubleClickReleaseThisFrame ? 1u : 0u);
 }
@@ -1308,11 +1308,24 @@ void GameActionMap::TakeHandEvents(const std::function<void(const SDL_Event&, bo
 
 bool GameActionMap::HandButtonsHeld() const
 {
+	// A box that has the keyboard hides the actions, but not the buttons of the hand. Thus a click acts in the temple after
+	// the player types the name of a saved game and the box closes.
 	if (!_handMessagesSent.has_value())
 	{
-		return GetAny(BindableActionMap::MOVE, BindableActionMap::ACTION);
+		return GetHandButton(BindableActionMap::MOVE) || GetHandButton(BindableActionMap::ACTION);
 	}
-	return _handButtonsHeld && !_boxKeyboard.Taken();
+	return _handButtonsHeld;
+}
+
+bool GameActionMap::GetHandButton(BindableActionMap action) const
+{
+	return (static_cast<uint64_t>(_bindableMap) & static_cast<uint64_t>(action)) != 0;
+}
+
+bool GameActionMap::GetHandButtonChanged(BindableActionMap action) const
+{
+	return ((static_cast<uint64_t>(_bindableMap) ^ static_cast<uint64_t>(_bindableMapPrevious)) &
+	        static_cast<uint64_t>(action)) != 0;
 }
 
 std::optional<hand_messages::OnePressAction> GameActionMap::OnePressActionOfFrame() const

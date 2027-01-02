@@ -10,6 +10,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <optional>
 
 #include <3D/LandIslandInterface.h>
@@ -70,7 +71,12 @@ class MockWindowingSystem final: public openblack::windowing::WindowingInterface
 
 class MockTerrain final: public openblack::LandIslandInterface
 {
-	[[nodiscard]] float GetHeightAt(glm::vec2) const final { return 0.0f; }
+public:
+	/// The height of the land at a point. With none, the land is flat at 0.
+	std::function<float(glm::vec2)> height;
+
+private:
+	[[nodiscard]] float GetHeightAt(glm::vec2 point) const final { return height ? height(point) : 0.0f; }
 	[[nodiscard]] glm::vec3 GetNormalAt(glm::vec2) const final { return {0.0f, 1.0f, 0.0f}; }
 	[[nodiscard]] const openblack::lnd::LNDCell& GetCell(const glm::u16vec2&) const final { assert(false); }
 	[[nodiscard]] const openblack::lnd::LNDCell* FindCell(const glm::u16vec2&) const final { return nullptr; }

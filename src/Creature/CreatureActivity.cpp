@@ -58,14 +58,16 @@ bool AngerCanBeAbout(const WholeFacts& whole)
 }
 } // namespace
 
-bool creature_activity::CanBeAbout(Desire desire, const WholeFacts& whole, bool mayAttackOwnPlayer)
+bool creature_activity::CanBeAbout(Desire desire, const WholeFacts& whole, bool mayAttackOwnPlayer,
+                                   CompassionTowns compassionTowns)
 {
 	switch (desire)
 	{
 	case Desire::Impress:
 		return whole.kind == Whole::Town && !(whole.believesInPlayer && whole.samePlayer);
 	case Desire::Compassion:
-		return whole.kind == Whole::Town || whole.kind == Whole::Creature;
+		return whole.kind == Whole::Creature ||
+		       (whole.kind == Whole::Town && (compassionTowns == CompassionTowns::Each || !whole.uninhabitable));
 	case Desire::Anger:
 		return (mayAttackOwnPlayer || !whole.samePlayer) && AngerCanBeAbout(whole);
 	case Desire::BeFriends:

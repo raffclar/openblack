@@ -31,7 +31,8 @@ namespace openblack::ecs::systems
 class WorkshopSystem final: public WorkshopSystemInterface
 {
 public:
-	WorkshopSystem();
+	/// The edition gives the rule of the land under a building that a scaffold offers
+	explicit WorkshopSystem(scaffold_offer::LandRule landRule = scaffold_offer::LandRule::AtPlace);
 
 	void ProcessWorkshop(entt::entity workshop) override;
 	[[nodiscard]] int32_t RoomOf(entt::entity workshop) const override;
@@ -66,6 +67,10 @@ public:
 private:
 	/// Whether a scaffold at a place is near a workshop of a town (see scaffold_offer::NearWorkshop)
 	[[nodiscard]] bool NearWorkshops(entt::entity town, glm::vec3 place) const;
+	/// Whether a building that a scaffold offers fits on the land at a place, turned by an angle and at a scale. The check
+	/// ignores the building `ignored`, when it is given.
+	[[nodiscard]] bool FitsOnLand(glm::vec3 place, MeshId mesh, float yAngle, float scale,
+	                              entt::entity ignored = entt::null) const;
 	/// The building that a scaffold offers to the town near it, none when it offers none. A search of a town turns
 	/// from a random angle.
 	std::optional<scaffold_offer::Found> SearchOffer(entt::entity scaffold, entt::entity town);
@@ -143,6 +148,7 @@ private:
 	void OnWorkshopGone(entt::registry& registry, entt::entity workshop);
 
 	std::vector<entt::scoped_connection> _connections;
+	scaffold_offer::LandRule _landRule;
 	/// The next of the four sounds that a join of scaffolds plays. It changes each join and only selects the sound.
 	uint32_t _joinSound {0};
 	/// The next of the four sounds of a tap that breaks a scaffold

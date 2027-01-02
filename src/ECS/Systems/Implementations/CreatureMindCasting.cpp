@@ -35,6 +35,7 @@
 #include "Creature/CreatureCastMoves.h"
 #include "Creature/CreatureGiving.h"
 #include "Creature/CreatureHelp.h"
+#include "Creature/CreatureLocomotion.h"
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureObjectActions.h"
 #include "Creature/CreatureRoute.h"
@@ -951,26 +952,25 @@ std::optional<creature_cast_moves::WalkStart> CreatureMindSystem::GoNear(entt::e
                                                                          bool reissue)
 {
 	auto& registry = Entities();
-	// The walk goes to the map position of the thing. The walk measures from the body.
+	// The walk goes to the map position of the thing
 	const auto at = MapPlaceOf(registry, casting.target);
-	const auto* transform = registry.TryGet<const Transform>(creature);
-	if (!at.has_value() || transform == nullptr || !Locator::creatureLocomotionSystem::has_value())
+	if (!at.has_value() || !Locator::creatureLocomotionSystem::has_value())
 	{
 		return std::nullopt;
 	}
 	// It stops short of the thing by what it keeps clear of and its radius on its walks, and no further than the distance
-	// more. In a temple's pen, this radius is of its own size, as the circle that its route goes round.
-	const float clear =
-	    object_measures::RoutePlanRadius(registry, casting.target, creature) + object_measures::NavRadius(registry, creature);
+	// more. In a temple's pen, this radius is of its own size, as the circle that its route goes round. With no distance,
+	// it stops at most a hundredth further.
+	const auto ring =
+	    creature_locomotion::ObjectRing(object_measures::NavRadius(registry, creature),
+	                                    object_measures::RoutePlanRadius(registry, casting.target, creature), casting.keep);
 	const auto target = *at;
 	if (reissue && casting.destination.has_value() && cast_moves::SameDestination(*casting.destination, target))
 	{
 		return creature_cast_moves::WalkStart::Walking;
 	}
-	const float distance = glm::distance(Flat(transform->position), target);
-	const float near = std::min(clear, distance - 0.05f);
-	const float far = std::max(casting.keep + clear, near + 0.001f);
-	const auto result = Locator::creatureLocomotionSystem::value().MoveTo(creature, target, KeptOrRun(casting), near, far);
+	const auto result =
+	    Locator::creatureLocomotionSystem::value().MoveTo(creature, target, KeptOrRun(casting), ring.min, ring.max);
 	using MoveResult = CreatureLocomotionSystemInterface::MoveResult;
 	const auto start =
 	    creature_cast_moves::WalkStartOf(result == MoveResult::Started, result != MoveResult::InvalidDestination);

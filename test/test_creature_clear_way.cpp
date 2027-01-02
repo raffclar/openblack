@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureCastMoves.h"
 #include "Creature/CreatureClearWay.h"
 #include "Creature/CreatureDesires.h"
@@ -62,6 +63,31 @@ TEST(CreatureClearWay, ThrowsBeforeItKicks)
 {
 	EXPECT_EQ(creature_clear_way::ClearingAction({.canPickUp = true, .canKick = true}, {}, k_Actions), 263u);
 	EXPECT_EQ(creature_clear_way::ClearingAction({.canKick = true}, {}, k_Actions), 236u);
+}
+
+TEST(CreatureClearWay, OnlyCreatureIsleTellsCreaturesToGoAway)
+{
+	EXPECT_FALSE(creature_clear_way::TellsCreaturesToGoAway(edition::Edition::Base));
+	EXPECT_TRUE(creature_clear_way::TellsCreaturesToGoAway(edition::Edition::CreatureIsle));
+}
+
+TEST(CreatureClearWay, TellsACreatureToGoAwayBeforeAllOtherActions)
+{
+	constexpr Actions k_IsleActions {.throwAround = 263, .kick = 236, .tellToGoAway = 336};
+	const std::array<Miracle, 1> anger {Miracle {.known = true, .desire = k_Anger, .action = 13}};
+	const Obstacle creature {.creature = true, .canPickUp = true, .canKick = true};
+	EXPECT_EQ(creature_clear_way::ClearingAction(creature, anger, k_IsleActions), 336u);
+	EXPECT_EQ(creature_clear_way::ClearingAction({.creature = true}, {}, k_IsleActions), 336u);
+	// A thing that is not a creature is thrown as before
+	EXPECT_EQ(creature_clear_way::ClearingAction({.canPickUp = true}, anger, k_IsleActions), 263u);
+}
+
+TEST(CreatureClearWay, WithoutTheActionACreatureIsAThingLikeEachOther)
+{
+	const std::array<Miracle, 1> anger {Miracle {.known = true, .desire = k_Anger, .action = 13}};
+	EXPECT_EQ(creature_clear_way::ClearingAction({.creature = true, .canKick = true}, anger, k_Actions), 236u);
+	EXPECT_EQ(creature_clear_way::ClearingAction({.creature = true}, anger, k_Actions), 13u);
+	EXPECT_FALSE(creature_clear_way::ClearingAction({.creature = true}, {}, k_Actions).has_value());
 }
 
 TEST(CreatureClearWay, CastsTheFirstKnownMiracleOfAnger)

@@ -198,7 +198,7 @@ void OwnReportSystem::ReportView(uint32_t worldCameraIcons)
 	const bool bothButtons = Locator::gameActionSystem::has_value() &&
 	                         Locator::gameActionSystem::value().Get(input::UnbindableActionMap::TWO_BUTTON_CLICK);
 	const bool moveHeld = bothButtons || (Locator::gameActionSystem::has_value() &&
-	                                      Locator::gameActionSystem::value().Get(input::BindableActionMap::MOVE));
+	                                      Locator::gameActionSystem::value().GetHandButton(input::BindableActionMap::MOVE));
 	const auto cues = camera.GetModel().GetHandCues();
 	const bool gripsLand = StepLandGrip(cues.dragging, moveHeld);
 	// The turn of the camera counts for the whole game turn, so that the scripts see it at all frame rates
