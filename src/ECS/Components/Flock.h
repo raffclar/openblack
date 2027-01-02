@@ -94,4 +94,10 @@ struct MergedIntoScriptFlock
 	entt::entity flock {entt::null};
 };
 
+/// The count of the shepherd's flock that the script of The Lost Flock read last. Only the flock of that quest has it.
+struct LostFlockCount
+{
+	uint32_t last {0};
+};
+
 } // namespace openblack::ecs::components

@@ -74,6 +74,7 @@ public:
 using Results = std::vector<std::pair<lhvm::VMValue, lhvm::DataType>>;
 
 constexpr uint32_t k_FlockAttach = 37;
+constexpr uint32_t k_Size = 40;
 
 class ScriptFlockAttach: public ::testing::Test
 {
@@ -124,6 +125,27 @@ protected:
 
 	chlapi::CHLApi _api;
 };
+
+TEST_F(ScriptFlockAttach, ScriptsOutsideTheLostFlockGetTheSizeOfAFlockAtOnce)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto herd = CreateHerd().first;
+	for (int i = 0; i < 8; ++i)
+	{
+		const auto animal = registry.Create();
+		registry.Assign<ecs::components::Animal>(animal);
+		ecs::script_flocks::AddLiving(registry, herd, animal);
+	}
+
+	Results results;
+	const std::vector<lhvm::NativeArgument> arguments {
+	    std::pair(lhvm::VMValue(static_cast<uint32_t>(herd)), lhvm::DataType::Object)};
+	ASSERT_TRUE(Locator::vm::value().CallNative(k_Size, arguments, results));
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.floatVal, 10.0f);
+	EXPECT_FALSE(registry.AllOf<ecs::components::LostFlockCount>(herd));
+}
 
 TEST_F(ScriptFlockAttach, HerdAttachedToTownStaysAndLeavesOnlyTheTown)
 {

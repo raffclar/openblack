@@ -62,6 +62,8 @@ namespace openblack::chlapi
 // In CHLApi.cpp
 void NotImplemented(std::optional<int32_t> detail = std::nullopt);
 uint32_t CurrentTask();
+/// Whether the task that runs the native now runs the script with this name
+[[nodiscard]] bool CurrentScriptIs(std::string_view name);
 lhvm::ScriptType TaskType(uint32_t task);
 void ScriptMessage(std::string_view message);
 void ObjectNoLongerValid();

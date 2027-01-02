@@ -190,6 +190,13 @@ uint32_t CurrentTask()
 	return Locator::vm::value().GetCurrentTaskNumber();
 }
 
+bool CurrentScriptIs(std::string_view name)
+{
+	const auto& tasks = Locator::vm::value().GetTasks();
+	const auto task = tasks.find(CurrentTask());
+	return task != tasks.end() && task->second.name == name;
+}
+
 /// The kind of script a task runs, none for a task that has gone
 lhvm::ScriptType TaskType(uint32_t task)
 {

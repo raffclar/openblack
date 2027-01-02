@@ -76,6 +76,7 @@
 #include "ECS/CreatureRemoval.h"
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
+#include "ECS/LostFlock.h"
 #include "ECS/ObjectPhysics.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -607,6 +608,15 @@ void IdSize() // 040 ID_SIZE
 	auto& registry = Locator::entitiesRegistry::value();
 	if (container != entt::null && ecs::script_flocks::IsFlock(registry, container))
 	{
+		// The count of the shepherd's flock grows by one at most at each read (deviation 417)
+		if (CurrentScriptIs(ecs::lost_flock::k_Script))
+		{
+			const auto& variables = Locator::vm::value().GetVariables();
+			const auto food = std::ranges::find(variables, ecs::lost_flock::k_FoodGivenVariable, &lhvm::VMVar::name);
+			const bool foodGiven = food != variables.end() && food->value.floatVal != 0.0f;
+			Pushf(static_cast<float>(ecs::lost_flock::ReadCount(registry, container, foodGiven)));
+			return;
+		}
 		// All members count. Only in a calm flock, an animal that a merge put there does not count (deviation 284)
 		Pushf(static_cast<float>(ecs::script_flocks::ScriptSize(registry, container)));
 		return;
