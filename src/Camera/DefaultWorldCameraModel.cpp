@@ -999,11 +999,16 @@ void DefaultWorldCameraModel::HandleActions(std::chrono::microseconds dt)
 	_handPosition = handPositions[0].or_else([handPositions] { return handPositions[1]; });
 
 	_controlsTime += dt;
+	// The hand grips the land with the button itself, also while a box has the keyboard. Only while the hand directs a fight
+	// is the grip an action of the player.
+	const bool directsFight = Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().DirectsFight();
+	const bool moveHeld = directsFight ? actionSystem.Get(input::BindableActionMap::MOVE)
+	                                   : actionSystem.GetHandButton(input::BindableActionMap::MOVE);
 	// A drag starts with the hand on the land, and goes on for as long as the button is held, even once the cursor has
 	// gone past the land (over the sky, or the land far off): the land isn't dragged meanwhile, but the drag doesn't end
 	// and hand the camera back to the controls that turn or tilt it
-	const bool gripping = takesControls && !gripStopped && actionSystem.Get(input::BindableActionMap::MOVE) &&
-	                      (_handPosition.has_value() || (_dragging && !rotateAroundMouse));
+	const bool gripping =
+	    takesControls && !gripStopped && moveHeld && (_handPosition.has_value() || (_dragging && !rotateAroundMouse));
 	if (!gripping || rotateAroundMouse)
 	{
 		std::ignore = HandleDrag(false);
@@ -1171,10 +1176,9 @@ void DefaultWorldCameraModel::HandleActions(std::chrono::microseconds dt)
 	{
 		const auto& asked = _helpControls;
 		const bool keyMoving = asked.turn != 0.0f || asked.tilt != 0.0f || asked.zoom != 0.0f;
-		const bool directs = Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().DirectsFight();
 		_landGripped = fight_view::GripsLand({
 		    .gripping = gripping,
-		    .directsFight = directs,
+		    .directsFight = directsFight,
 		    .move = takesControls && actionSystem.Get(input::BindableActionMap::MOVE),
 		    .action = takesControls && actionSystem.Get(input::BindableActionMap::ACTION),
 		    .bothButtons = takesControls && actionSystem.Get(input::UnbindableActionMap::TWO_BUTTON_CLICK),

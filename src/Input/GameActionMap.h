@@ -126,6 +126,8 @@ public:
 	void KeepHandEvent(const SDL_Event& event, bool movesPointer) final;
 	void TakeHandEvents(const std::function<void(const SDL_Event&, bool)>& hand) final;
 	[[nodiscard]] bool HandButtonsHeld() const final;
+	[[nodiscard]] bool GetHandButton(BindableActionMap action) const final;
+	[[nodiscard]] bool GetHandButtonChanged(BindableActionMap action) const final;
 
 private:
 	BindableActionMap _bindableMap = BindableActionMap::NONE;

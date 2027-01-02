@@ -2933,7 +2933,10 @@ void LeashSystem::HandleInput(const glm::vec3& rayOrigin, const glm::vec3& rayDi
 	    Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer() : PlayerNames::PLAYER_ONE;
 	const auto creature = PlayersCreature(player);
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto pressed = [&actions](BindableActionMap action) { return actions.GetChanged(action) && actions.Get(action); };
+	// A tap is a message of the mouse button, so a box that has the keyboard does not stop it
+	const auto pressed = [&actions](BindableActionMap action) {
+		return actions.GetHandButtonChanged(action) && actions.GetHandButton(action);
+	};
 
 	// The leash shortcuts are commands of the player, which the world does at the start of the next turn (see
 	// GameKeysSystem::SubmitKeyCommands)
