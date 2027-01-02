@@ -114,6 +114,17 @@ public:
 	[[nodiscard]] std::span<const GFeatureInfo> ExtraFeatureRows() const noexcept { return _featureRows; }
 	/// Keep the extra rows of the land feature table as feature rows. The reader calls this after it fills the rows.
 	void KeepFeatureRows();
+	/// The extra rows of the flowers table, as flowers rows. In Creature Isle, the sunflower of a trial is such a row, and
+	/// the fire reads its heat capacity.
+	[[nodiscard]] std::span<const GFlowersInfo> ExtraFlowersRows() const noexcept { return _flowersRows; }
+	/// Keep the extra rows of the flowers table as flowers rows. The reader calls this after it fills the rows.
+	void KeepFlowersRows();
+	/// The extra rows of the animated static table, as animated static rows. In Creature Isle, the ballista of a trial is
+	/// such a row.
+	[[nodiscard]] std::span<const GAnimatedStaticInfo> ExtraAnimatedStaticRows() const noexcept { return _animatedStaticRows; }
+	/// Keep the extra rows of the animated static table as animated static rows. The reader calls this after it fills the
+	/// rows.
+	void KeepAnimatedStaticRows();
 	/// Copy the extra rows of the magic tables into the info of the game: the creature spell, magic effect and spell seed
 	/// tables, and the table of the miracles that a creature can know about. The reader calls this after it fills the
 	/// rows. It copies the rows that the info of the game has a place for, and sets the counts of the rows.
@@ -187,6 +198,8 @@ private:
 	std::vector<GMobileStaticInfo> _mobileStaticRows;
 	std::vector<GMobileObjectInfo> _mobileObjectRows;
 	std::vector<GFeatureInfo> _featureRows;
+	std::vector<GFlowersInfo> _flowersRows;
+	std::vector<GAnimatedStaticInfo> _animatedStaticRows;
 	std::vector<CreatureActionInfo> _creatureActionRows;
 	std::vector<GCreatureInfo> _creatureRows;
 	std::vector<GFieldTypeInfo> _fieldTypeRows;
@@ -217,6 +230,15 @@ template <typename Row, size_t Count>
 /// A row of the land feature table by its number in the file: a row of the info struct, or an extra row after them. The row
 /// stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const GFeatureInfo* FeatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
+
+/// A row of the flowers table by its number in the file: a row of the info struct, or an extra row after them. The row
+/// stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GFlowersInfo* FlowersRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
+
+/// A row of the animated static table by its number in the file: a row of the info struct, or an extra row after them. The
+/// row stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GAnimatedStaticInfo* AnimatedStaticRowIn(const InfoConstants& constants, const InfoExtras* extras,
+                                                             size_t row);
 
 /// A row of the creature table by its number in the file: a row of the info struct, or an extra row after them. The row
 /// stays valid while the info stays loaded. Null when the table has no such row.

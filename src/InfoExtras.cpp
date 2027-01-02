@@ -63,6 +63,16 @@ void InfoExtras::KeepFeatureRows()
 	_featureRows = ExtraRowsAs<GFeatureInfo>(Table::Feature);
 }
 
+void InfoExtras::KeepFlowersRows()
+{
+	_flowersRows = ExtraRowsAs<GFlowersInfo>(Table::Flowers);
+}
+
+void InfoExtras::KeepAnimatedStaticRows()
+{
+	_animatedStaticRows = ExtraRowsAs<GAnimatedStaticInfo>(Table::AnimatedStatic);
+}
+
 void InfoExtras::KeepCreatureActionRows()
 {
 	_creatureActionRows = ExtraRowsAs<CreatureActionInfo>(Table::CreatureAction);
@@ -167,6 +177,17 @@ const GMobileObjectInfo* MobileObjectRowIn(const InfoConstants& constants, const
 const GFeatureInfo* FeatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
 {
 	return KeptRowIn(constants.feature, extras != nullptr ? extras->ExtraFeatureRows() : std::span<const GFeatureInfo> {}, row);
+}
+
+const GFlowersInfo* FlowersRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.flowers, extras != nullptr ? extras->ExtraFlowersRows() : std::span<const GFlowersInfo> {}, row);
+}
+
+const GAnimatedStaticInfo* AnimatedStaticRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.animatedStatic,
+	                 extras != nullptr ? extras->ExtraAnimatedStaticRows() : std::span<const GAnimatedStaticInfo> {}, row);
 }
 
 const GCreatureInfo* CreatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)

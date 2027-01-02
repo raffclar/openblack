@@ -85,6 +85,7 @@ struct Zoomer3
 	void Update(float deltaSeconds);
 	[[nodiscard]] glm::vec3 GetValue() const;
 	[[nodiscard]] glm::vec3 GetSpeed() const;
+	[[nodiscard]] glm::vec3 GetDestination() const;
 };
 
 namespace zoomer_path

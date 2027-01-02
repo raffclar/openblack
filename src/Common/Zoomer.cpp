@@ -187,3 +187,8 @@ glm::vec3 Zoomer3::GetSpeed() const
 {
 	return {x.GetSpeed(), y.GetSpeed(), z.GetSpeed()};
 }
+
+glm::vec3 Zoomer3::GetDestination() const
+{
+	return {x.GetDestination(), y.GetDestination(), z.GetDestination()};
+}

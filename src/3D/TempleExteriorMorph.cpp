@@ -13,6 +13,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <limits>
 #include <ranges>
 #include <unordered_map>
 #include <vector>
@@ -271,6 +272,25 @@ std::optional<std::vector<uint16_t>> SkinTexels(std::span<const uint16_t> from, 
 	std::vector<uint16_t> blended(from.size());
 	BlendTexels(from, to, weight, blended);
 	return blended;
+}
+
+float HeightOnLand(std::span<const l3d::L3DVertex> vertices, const glm::mat4& placed,
+                   const std::function<float(glm::vec2)>& land)
+{
+	if (vertices.empty())
+	{
+		return 0.0f;
+	}
+	float lowest = std::numeric_limits<float>::max();
+	float highest = std::numeric_limits<float>::lowest();
+	for (const auto& vertex : vertices)
+	{
+		const glm::vec4 point = placed * glm::vec4(vertex.position.x, vertex.position.y, vertex.position.z, 1.0f);
+		const float y = vertex.position.y - (placed[3].y - land({point.x, point.z}));
+		lowest = std::min(lowest, y);
+		highest = std::max(highest, y);
+	}
+	return highest - lowest;
 }
 
 } // namespace openblack::TempleExteriorMorph

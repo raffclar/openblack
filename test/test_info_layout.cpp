@@ -404,6 +404,38 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileStaticRowsAsMobileStaticRows)
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, 89), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewFlowersAndAnimatedStaticRowsAsRowsOfTheirTables)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The first word of each new row tells the rows apart: the sunflower and the ballista
+	PutWord(block, RowOffset(layout, Table::Flowers, 2), 0xD02);
+	PutWord(block, RowOffset(layout, Table::AnimatedStatic, 16), 0xE10);
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+	const auto firstWordOf = [](const auto* row) {
+		uint32_t word = 0;
+		std::memcpy(&word, row, sizeof(word));
+		return word;
+	};
+
+	// The table of the file has the rows of the base game, and one new row after them
+	EXPECT_EQ(RowCountOf(constants.flowers, extras, Table::Flowers), 3);
+	EXPECT_EQ(FlowersRowIn(constants, extras, 1), &constants.flowers.at(1));
+	ASSERT_NE(FlowersRowIn(constants, extras, 2), nullptr);
+	EXPECT_EQ(firstWordOf(FlowersRowIn(constants, extras, 2)), 0xD02);
+	EXPECT_EQ(FlowersRowIn(constants, extras, 3), nullptr);
+	EXPECT_EQ(FlowersRowIn(constants, nullptr, 2), nullptr);
+
+	EXPECT_EQ(AnimatedStaticRowIn(constants, extras, 15), &constants.animatedStatic.at(15));
+	ASSERT_NE(AnimatedStaticRowIn(constants, extras, 16), nullptr);
+	EXPECT_EQ(firstWordOf(AnimatedStaticRowIn(constants, extras, 16)), 0xE10);
+	EXPECT_EQ(AnimatedStaticRowIn(constants, extras, 17), nullptr);
+	EXPECT_EQ(AnimatedStaticRowIn(constants, nullptr, 16), nullptr);
+}
+
 TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileObjectRowsAsMobileObjectRows)
 {
 	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);

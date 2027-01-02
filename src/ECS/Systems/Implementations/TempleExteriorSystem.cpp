@@ -34,6 +34,7 @@
 #include "3D/AllMeshes.h"
 #include "3D/L3DMesh.h"
 #include "3D/L3DSkinTexels.h"
+#include "3D/LandIslandInterface.h"
 #include "3D/TempleExteriorMorph.h"
 #include "3D/TempleLanterns.h"
 #include "Common/Bitmap16B.h"
@@ -100,9 +101,10 @@ void TempleExteriorSystem::UpdateTurn()
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& alignment = Locator::alignmentSystem::value();
 	MadeBlends made;
+	std::vector<entt::entity> blended;
 	registry.Each<const Temple, TempleExterior, Mesh>(
-	    [this, &registry, &alignment, &made](const entt::entity entity, const Temple& temple, TempleExterior& exterior,
-	                                         Mesh& mesh) {
+	    [this, &registry, &alignment, &made, &blended](const entt::entity entity, const Temple& temple,
+	                                                   TempleExterior& exterior, Mesh& mesh) {
 		    // Its model shows as much of it built as its heart is. Once it shows all of it, the temple is taken out of the
 		    // map's cells and put back in them.
 		    const auto* progress = registry.TryGet<const BuildProgress>(entity);
@@ -151,9 +153,14 @@ void TempleExteriorSystem::UpdateTurn()
 		    {
 			    Morph(entity, mesh, *blend, temple.owner, made);
 			    exterior.morphed = *blend;
+			    blended.push_back(entity);
 		    }
 	    });
 	FinishMorphs(made);
+	for (const auto entity : blended)
+	{
+		MeasureHeight(entity, registry.Get<const Mesh>(entity).id, registry.Get<const Transform>(entity));
+	}
 	// Its entrances take the cursor while their player's do
 	registry.Each<const TempleEntrance, UndrawnPickModel>(
 	    [&registry](const entt::entity, const TempleEntrance& entrance, UndrawnPickModel& pick) {
@@ -200,6 +207,32 @@ void TempleExteriorSystem::FindAfterLoad()
 		    }
 	    });
 	FinishMorphs(made);
+	// No save keeps the heights, and a mesh that stays can now belong to a temple at another place
+	_heights.clear();
+	registry.Each<const Temple, const Mesh, const Transform>(
+	    [this](const entt::entity entity, const Temple& /*temple*/, const Mesh& mesh, const Transform& placed) {
+		    MeasureHeight(entity, mesh.id, placed);
+	    });
+}
+
+std::optional<float> TempleExteriorSystem::GetHeight(entt::entity temple) const
+{
+	const auto found = _heights.find(temple);
+	return found != _heights.end() ? std::optional(found->second) : std::nullopt;
+}
+
+void TempleExteriorSystem::MeasureHeight(entt::entity entity, entt::id_type mesh, const Transform& placed)
+{
+	const auto& files = Locator::resources::value().GetL3DFiles();
+	if (!files.Contains(mesh) || !Locator::terrainSystem::has_value())
+	{
+		return;
+	}
+	const auto& terrain = Locator::terrainSystem::value();
+	_heights.insert_or_assign(
+	    entity, TempleExteriorMorph::HeightOnLand(files.Handle(mesh)->GetVertices(),
+	                                              PlacedMatrix(placed.position, placed.rotation, placed.scale),
+	                                              [&terrain](glm::vec2 point) { return terrain.GetHeightAt(point); }));
 }
 
 void TempleExteriorSystem::ForgetLand()
@@ -220,6 +253,7 @@ void TempleExteriorSystem::ForgetLand()
 		}
 	}
 	_blends.clear();
+	_heights.clear();
 	_shownSkins.clear();
 	_spareShapes.clear();
 	_spareShapesSource.reset();

@@ -106,6 +106,8 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> FightCameraModel::Upda
 	const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(dt).count();
 	const auto step = std::min(static_cast<float>(milliseconds) * 0.001f, k_LongestStep);
 	_followedFighters = false;
+	// After another part moved the camera, the step starts where that part sent it
+	const bool takesOver = !_started || _landHeld || _keysMoved;
 	// It flies to the fight first from where the camera is, and follows the fighters once there
 	if (!_started)
 	{
@@ -165,7 +167,8 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> FightCameraModel::Upda
 		auto input = _input;
 		input.zoom = fight_view::ZoomDistance(_input.zoom, _view.origin.y - _view.focus.y);
 		const auto followed = _tracker.Follow(*_first, *_second, input, seconds);
-		_view = followed.view;
+		_view = Allowed(followed.view, takesOver ? camera.GetOrigin(Camera::Interpolation::Target) : _chase.GetSentOrigin(), dt,
+		                camera);
 		_zoomedOut = followed.zoomedOut;
 		wanted = _view;
 		_followedFighters = true;
@@ -181,6 +184,18 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> FightCameraModel::Upda
 	// The camera goes straight to where its own curves put it
 	return CameraInterpolationUpdateInfo {
 	    .origin = shown.origin, .focus = shown.focus, .duration = std::chrono::microseconds::zero()};
+}
+
+fight_view::View FightCameraModel::Allowed(const fight_view::View& wanted, const glm::vec3& originAtStepStart,
+                                           std::chrono::microseconds dt, const Camera& camera)
+{
+	auto* world = dynamic_cast<DefaultWorldCameraModel*>(_playerModel.get());
+	if (world == nullptr)
+	{
+		return wanted;
+	}
+	const auto allowed = world->AllowView({.origin = wanted.origin, .focus = wanted.focus}, originAtStepStart, dt, camera);
+	return {.origin = allowed.origin, .focus = allowed.focus};
 }
 
 void FightCameraModel::HandleActions(std::chrono::microseconds dt)

@@ -305,7 +305,9 @@ const GObjectInfo* InfoIn(const Components& components, entt::entity object)
 	}
 	if (const auto* animated = components.template TryGet<const AnimatedStatic>(object))
 	{
-		return Row(info.animatedStatic, animated->type);
+		// In Creature Isle, the ballista has a row after the rows of the info struct
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		return info::AnimatedStaticRowIn(info, extras, static_cast<size_t>(animated->type));
 	}
 	if (const auto* feature = components.template TryGet<const Feature>(object))
 	{
@@ -476,7 +478,9 @@ const GObjectInfo* world_objects::EffectInfoOf(entt::entity object)
 	}
 	if (const auto* flowers = registry.TryGet<const Flowers>(object))
 	{
-		return Row(info.flowers, flowers->type);
+		// In Creature Isle, the sunflower has a row after the rows of the info struct
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		return info::FlowersRowIn(info, extras, static_cast<size_t>(flowers->type));
 	}
 	// An animal takes heat and catches fire by the row of its kind
 	if (const auto* animal = registry.TryGet<const Animal>(object))

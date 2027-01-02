@@ -652,7 +652,7 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		// In Creature Isle, a bare field of the field type row, of no town, on the land under the place asked for. The base
 		// game makes no field.
 		const auto& info = Locator::infoConstants::value();
-		if (!ObjectTypes().makesField || !script::create_rules::IsRow(subtype, info.fieldType.size()))
+		if (!ObjectTypes().makesField || info::FieldTypeRowIn(info, LoadedExtras(), subtype) == nullptr)
 		{
 			break;
 		}
