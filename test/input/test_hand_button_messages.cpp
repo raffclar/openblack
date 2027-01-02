@@ -503,3 +503,37 @@ TEST(GameActionMap, AClickThatWaitedForAltReadsAsHeldForOneFrame)
 	std::ignore = Take(map);
 	EXPECT_FALSE(map.HandButtonsHeld());
 }
+
+TEST(GameActionMap, ABoxThatKeepsTheKeyboardDoesNotHideTheHandsButtons)
+{
+	GameActionMap map;
+	map.Frame();
+	// The player types in the box, and then a click closes it. No key goes down after that.
+	map.BoxKeyDown(true);
+	for (const auto button : {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT})
+	{
+		Send(map, ButtonEvent(true, static_cast<uint8_t>(button)));
+		std::ignore = Take(map);
+		EXPECT_FALSE(map.Get(BindableActionMap::MOVE));
+		EXPECT_FALSE(map.Get(BindableActionMap::ACTION));
+		EXPECT_TRUE(map.HandButtonsHeld());
+		Send(map, ButtonEvent(false, static_cast<uint8_t>(button)));
+		std::ignore = Take(map);
+		EXPECT_FALSE(map.HandButtonsHeld());
+		map.Frame();
+	}
+}
+
+TEST(GameActionMap, ABoxThatKeepsTheKeyboardDoesNotHideAClickThatWaitedForAlt)
+{
+	GameActionMap map;
+	map.Frame();
+	Send(map, AltEvent(true));
+	Send(map, ButtonEvent(true, SDL_BUTTON_LEFT));
+	std::ignore = Take(map);
+	map.Frame();
+	map.BoxKeyDown(true);
+	Send(map, AltEvent(false));
+	std::ignore = Take(map);
+	EXPECT_TRUE(map.HandButtonsHeld());
+}
