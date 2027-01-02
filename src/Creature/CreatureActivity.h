@@ -16,6 +16,7 @@
 #include <span>
 #include <vector>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 
 /// The rules for the whole thing that a desire is about, and for the part of that thing that the creature acts on.
@@ -51,17 +52,34 @@ struct WholeFacts
 	bool lookedAt {false};
 	/// For a creature: the creature can attack it
 	bool attackable {false};
+	/// For a town: nobody can live there
+	bool uninhabitable {false};
 };
+
+/// The towns that compassion can be about
+enum class CompassionTowns : uint8_t
+{
+	/// In the base game, each town
+	Each,
+	/// In Creature Isle, only a town where people can live
+	Habitable,
+};
+/// The towns that compassion can be about in a game
+[[nodiscard]] constexpr CompassionTowns CompassionTownsOf(edition::Edition game) noexcept
+{
+	return game == edition::Edition::CreatureIsle ? CompassionTowns::Habitable : CompassionTowns::Each;
+}
 
 /// Whether a desire can be about a whole thing.
 /// - The desire to impress is about a town. The town of the creature's own player does not count when that town
 ///   believes in the player more than half as much as in any other player.
-/// - Compassion is about a town or a creature.
+/// - Compassion is about a town or a creature. The game sets which towns count.
 /// - Anger is about a forest, a flock, a temple of another player, a creature that it can attack, or a town. The town
 ///   of its own player counts only while the player looks at the creature. When the creature must not attack its own
 ///   player, nothing of that player counts.
 /// - The desires about other creatures are about a creature.
-[[nodiscard]] bool CanBeAbout(creature_desires::Desire desire, const WholeFacts& whole, bool mayAttackOwnPlayer);
+[[nodiscard]] bool CanBeAbout(creature_desires::Desire desire, const WholeFacts& whole, bool mayAttackOwnPlayer,
+                              CompassionTowns compassionTowns = CompassionTowns::Each);
 
 /// Whether compassion for a whole thing gives the creature actions to do. Only a town gives actions. Compassion for a
 /// creature gives no action.

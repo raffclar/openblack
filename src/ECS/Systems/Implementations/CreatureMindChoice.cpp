@@ -281,6 +281,7 @@ creature_activity::WholeFacts WholeFactsOf(const ecs::Registry& registry, entt::
 		if (const auto* town = registry.TryGet<const Town>(whole))
 		{
 			facts.samePlayer = town->owner == self.owner;
+			facts.uninhabitable = town->uninhabitable;
 		}
 		if (const auto* impression = registry.TryGet<const TownImpression>(whole))
 		{
@@ -719,7 +720,7 @@ CreatureMindSystem::ChooseActivity(entt::entity creature, const CreatureMindStat
 			return;
 		}
 		const auto facts = WholeFactsOf(registry, creature, belief.thing, *kind, *tables, lookedAt);
-		if (!creature_activity::CanBeAbout(desire, facts, mind.mayAttackOwnPlayer))
+		if (!creature_activity::CanBeAbout(desire, facts, mind.mayAttackOwnPlayer, _compassionTowns))
 		{
 			return;
 		}

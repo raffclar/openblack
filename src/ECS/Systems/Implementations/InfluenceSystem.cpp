@@ -86,17 +86,6 @@ namespace
 constexpr uint32_t k_RedrawTurns = 10;
 constexpr float k_RedrawReach = 0.01f;
 
-/// What the story gives for a land of the story, from the five lands' values and the one after them. The values come as a
-/// copy, because the packed info table can keep them at an address that no reference can have.
-float ForLand(std::array<float, 5> story, float after, int32_t land)
-{
-	if (land >= 1 && land <= static_cast<int32_t>(story.size()))
-	{
-		return story.at(static_cast<size_t>(land - 1));
-	}
-	return after;
-}
-
 const MapScriptGlobals& Globals()
 {
 	return Locator::entitiesRegistry::value().Context().mapScriptGlobals;
@@ -205,34 +194,35 @@ entt::entity CitadelOf(PlayerNames player)
 
 /// The reach of a citadel's heart for the land that is played now: the size of the heart times the influence of a heart
 /// for the land
-float HeartReachForLand(entt::entity temple)
+float HeartReachForLand(entt::entity temple, openblack::influence_rules::HeartLandRule rule)
 {
 	const auto& heart = Locator::infoConstants::value().citadelHeart;
-	const auto land = Globals().landNumber;
-	const float influence = land != 0 ? ForLand(heart.storyInfluence, heart.transferedDamageMultiplier, land) : heart.influence;
+	const float influence = openblack::influence_rules::HeartLandInfluence(
+	    {.story = heart.storyInfluence, .after = heart.transferedDamageMultiplier, .usual = heart.influence},
+	    Globals().landNumber, rule);
 	const auto* data = Locator::entitiesRegistry::value().TryGet<const Temple>(temple);
 	return openblack::influence_rules::HeartReach(data != nullptr ? data->heartScale : 1.0f, influence);
 }
 
 /// The game turn fixes the reach of a citadel's heart the first time and keeps it on the citadel. Only the turn calls
 /// this, because the order in which the citadels get their reach is part of the synced world.
-CitadelInfluence& FixCitadelReach(entt::entity temple)
+CitadelInfluence& FixCitadelReach(entt::entity temple, openblack::influence_rules::HeartLandRule rule)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	if (auto* stored = registry.TryGet<CitadelInfluence>(temple); stored != nullptr)
 	{
 		return *stored;
 	}
-	return registry.Assign<CitadelInfluence>(temple, HeartReachForLand(temple));
+	return registry.Assign<CitadelInfluence>(temple, HeartReachForLand(temple, rule));
 }
 
 /// How far a citadel reaches: its heart's reach for the land, as the turn fixed it, times the land's multiplier. Before
 /// the turn fixes it, the answer is the reach that the turn will fix. A question changes nothing in the world.
-float CitadelReach(entt::entity temple)
+float CitadelReach(entt::entity temple, openblack::influence_rules::HeartLandRule rule)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* stored = registry.TryGet<const CitadelInfluence>(temple);
-	const float reach = stored != nullptr ? stored->reach : HeartReachForLand(temple);
+	const float reach = stored != nullptr ? stored->reach : HeartReachForLand(temple, rule);
 	return Globals().playerInfluenceMultiplier * reach;
 }
 
@@ -355,6 +345,15 @@ bool InfluenceSystem::LoadState(reflection::BinaryReader& in)
 	reflection::Load(in, _handWasInside);
 	reflection::Load(in, _handSeen);
 	reflection::Load(in, _handBefore);
+	if (_heartLandRule == openblack::influence_rules::HeartLandRule::Usual)
+	{
+		// An old save of Creature Isle keeps a reach that is too small. No rule changes the reach after the first turn, so
+		// the heart gives the same reach again to a save that is right.
+		auto& registry = Locator::entitiesRegistry::value();
+		registry.Each<CitadelInfluence>([this](entt::entity temple, CitadelInfluence& influence) {
+			influence.reach = HeartReachForLand(temple, _heartLandRule);
+		});
+	}
 	return !in.Failed();
 }
 
@@ -438,7 +437,7 @@ void InfluenceSystem::FixCitadelReaches()
 	{
 		if (citadel != entt::null)
 		{
-			FixCitadelReach(citadel);
+			FixCitadelReach(citadel, _heartLandRule);
 		}
 	}
 }
@@ -494,8 +493,8 @@ void InfluenceSystem::LandLaidOut()
 				towns.push_back(TownBaseInfluence(1.0f, _townBaseRule));
 			}
 		});
-		const float total =
-		    influence_rules::InfluencePowerOf(CitadelReach(citadels.at(index)), towns, SourceReaches(player.name));
+		const float total = influence_rules::InfluencePowerOf(CitadelReach(citadels.at(index), _heartLandRule), towns,
+		                                                      SourceReaches(player.name));
 		power.power = total;
 		power.average = player_relations::NextAverageInfluence(power.average, total);
 		player_statistics::CountInfluence(registry, player.name, total);
@@ -520,8 +519,8 @@ void InfluenceSystem::ProcessCitadels()
 			_borderShown.at(player) =
 			    influence::BorderShows(_borderShown.at(player), progress != nullptr ? progress->built : 1.0f);
 		}
-		const auto& fixed = FixCitadelReach(citadel);
-		NoteReach(CitadelReach(citadel), fixed.drawnRadius);
+		const auto& fixed = FixCitadelReach(citadel, _heartLandRule);
+		NoteReach(CitadelReach(citadel, _heartLandRule), fixed.drawnRadius);
 	}
 }
 
@@ -537,8 +536,8 @@ void InfluenceSystem::DrawBorders()
 	{
 		if (const auto citadel = citadels.at(static_cast<size_t>(name)); citadel != entt::null)
 		{
-			auto& fixed = FixCitadelReach(citadel);
-			const float reach = CitadelReach(citadel);
+			auto& fixed = FixCitadelReach(citadel, _heartLandRule);
+			const float reach = CitadelReach(citadel, _heartLandRule);
 			if (const auto* transform = registry.TryGet<const Transform>(citadel); transform != nullptr && reach != 0.0f)
 			{
 				influence::AddCircle(_circles, name, transform->position, reach, ground);
@@ -630,7 +629,7 @@ float InfluenceSystem::CitadelReachOf(PlayerNames player) const
 	{
 		return 0.0f;
 	}
-	return CitadelReach(citadels.at(index));
+	return CitadelReach(citadels.at(index), _heartLandRule);
 }
 
 float InfluenceSystem::InfluencePower(PlayerNames player) const
@@ -669,7 +668,7 @@ void InfluenceSystem::NoteInfluencePower(PlayerNames player)
 	float citadelReach = 0.0f;
 	if (const auto citadel = CitadelOf(player); citadel != entt::null)
 	{
-		citadelReach = CitadelReach(citadel);
+		citadelReach = CitadelReach(citadel, _heartLandRule);
 	}
 	// The towns add their reaches in the order of the player's town list
 	std::vector<float> towns;
@@ -1124,7 +1123,7 @@ float InfluenceSystem::PlayerOwnInfluence(PlayerNames player, const map_coords::
 	return PlayerRawInfluence(player, position);
 }
 
-InfluenceSystem::NearInfluence InfluenceSystem::RawInfluences(const map_coords::MapCoords& position)
+InfluenceSystem::NearInfluence InfluenceSystem::RawInfluences(const map_coords::MapCoords& position) const
 {
 	// The same rules as PlayerRawInfluence, with each source measured once for all players
 	auto& registry = Locator::entitiesRegistry::value();
@@ -1216,7 +1215,7 @@ InfluenceSystem::NearInfluence InfluenceSystem::RawInfluences(const map_coords::
 		float sum = 0.0f;
 		if (hasTemple)
 		{
-			const float reach = CitadelReach(citadel);
+			const float reach = CitadelReach(citadel, _heartLandRule);
 			if (const auto* transform = registry.TryGet<const Transform>(citadel);
 			    transform != nullptr && distanceTo(transform->position) < reach)
 			{
@@ -1310,7 +1309,7 @@ float InfluenceSystem::PlayerRawInfluence(PlayerNames player, const map_coords::
 	// The citadel's reach, where it reaches
 	if (hasTemple)
 	{
-		const float reach = CitadelReach(citadel);
+		const float reach = CitadelReach(citadel, _heartLandRule);
 		if (const auto* transform = registry.TryGet<const Transform>(citadel);
 		    transform != nullptr && distanceTo(transform->position) < reach)
 		{

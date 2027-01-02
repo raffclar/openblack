@@ -411,7 +411,7 @@ ecs::systems::GestureSystemInterface::Frame GestureFrameOf(const Camera& camera,
 	    // Not over a debug window, nor while a cut scene has the screen
 	    .overWorld = !Locator::debugGui::value().StealsFocus() && !Locator::debugGui::value().IsMouseOverWindow() &&
 	                 Locator::cinematicDirectorSystem::value().IsInterfaceActive(),
-	    .actionHeld = Locator::gameActionSystem::value().Get(input::BindableActionMap::ACTION),
+	    .actionHeld = Locator::gameActionSystem::value().GetHandButton(input::BindableActionMap::ACTION),
 	    .player = LocalInputPlayer(),
 	    .view = {.screenSize = size,
 	             .drawnEye = camera.OnNearPlane({0.5f, 0.5f}).eye,
@@ -837,14 +837,15 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 	const bool bothButtons = Locator::gameActionSystem::has_value() &&
 	                         Locator::gameActionSystem::value().Get(input::UnbindableActionMap::TWO_BUTTON_CLICK);
 	const bool moveHeld = bothButtons || (Locator::gameActionSystem::has_value() &&
-	                                      Locator::gameActionSystem::value().Get(input::BindableActionMap::MOVE));
+	                                      Locator::gameActionSystem::value().GetHandButton(input::BindableActionMap::MOVE));
 	_tipsLandGrip = input::land_grip::GripsLand(
 	    Locator::camera::has_value() && Locator::camera::value().GetModel().GetHandCues().dragging, _tipsLandGrip, moveHeld);
 	if (_tipsLandGrip)
 	{
 		// The Action button counts as held from its press until it is let go, by itself or with the Move button
-		const bool actionHeld = bothButtons || (Locator::gameActionSystem::has_value() &&
-		                                        Locator::gameActionSystem::value().Get(input::BindableActionMap::ACTION));
+		const bool actionHeld =
+		    bothButtons || (Locator::gameActionSystem::has_value() &&
+		                    Locator::gameActionSystem::value().GetHandButton(input::BindableActionMap::ACTION));
 		const auto camera = tips::CameraNow();
 		if (const auto zoom = tips::GrippingLand(actionHeld, camera); zoom.index == tips::k_Zoom)
 		{

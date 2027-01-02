@@ -44,6 +44,7 @@
 #include "Common/RandomNumberManagerProduction.h"
 #include "Common/WorkerPools.h"
 #include "Creature/CreatureCastMoves.h"
+#include "Creature/CreatureClearWay.h"
 #include "Creature/CreatureEmoteAgendas.h"
 #include "Creature/CreatureLearning.h"
 #include "Creature/CreatureMeals.h"
@@ -897,13 +898,17 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::villageTotemSystem::emplace<VillageTotemSystem>();
 	Locator::spellIconSystem::emplace<SpellIconSystem>();
 	Locator::artefactSystem::emplace<ArtefactSystem>();
-	Locator::heartbeatSystem::emplace<HeartbeatSystem>();
+	// The heart of a temple makes no sound on the island of Creature Isle
+	Locator::heartbeatSystem::emplace<HeartbeatSystem>(ecs::heartbeat::SilentLandOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::gameEndSystem::emplace<GameEndSystem>();
 	// Each game has its own rule about the fields that can grow their crop
 	Locator::fieldSystem::emplace<FieldSystem>(field_crop::WorkRuleOf(
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::fishFarmSystem::emplace<FishFarmSystem>();
-	Locator::workshopSystem::emplace<WorkshopSystem>();
+	// Each game has its own test of the land under a building that a scaffold offers
+	Locator::workshopSystem::emplace<WorkshopSystem>(ecs::scaffold_offer::LandRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// Each game has its own rule for whether an animal has played what a script gave it, and for the needs of an animal
 	// that a script controls
 	const auto animalEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
@@ -921,7 +926,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	// miracle at a creature in a fight. A forced plan that starts again after a hold stays forced, and a
 	// creature that takes a thing from the hand does not faint. A creature that casts on itself does not walk away
 	// first. In a fight, a try that fizzles costs no stamina. A walk near a fixed thing ends by the
-	// distance only.
+	// distance only. A creature that is shut in tells another creature to go away. Compassion is
+	// not about a town where nobody can live.
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>(
 	    creature_build_help::RuleOf(mindEdition), creature_planned_build::RuleOf(mindEdition),
 	    creature_tyke::SightingRuleOf(mindEdition), creature_friendship::FriendRuleOf(mindEdition),
@@ -933,7 +939,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    creature_mind::FightSizeLimitsOf(mindEdition), creature_learning::StrokeMealIsForced(mindEdition),
 	    creature_plan_actions::CastSkipsFighters(mindEdition), creature_turn_order::HoldAndFaintRuleOf(mindEdition),
 	    creature_mind::StaysToCastOnItself(mindEdition), creature_spell_casting::FizzlesBeforeItPays(mindEdition),
-	    creature_cast_moves::StillBodyEndsWalkToFixedThing(mindEdition));
+	    creature_cast_moves::StillBodyEndsWalkToFixedThing(mindEdition),
+	    creature_clear_way::TellsCreaturesToGoAway(mindEdition), creature_activity::CompassionTownsOf(mindEdition));
 	// In Creature Isle, the body uses no energy while the plan is to sleep at home or to rest
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>(creature_physiology::RestUsesNoEnergy(mindEdition));
 	// In Creature Isle, in a cut scene only the creatures that a script controls are heard
@@ -1005,9 +1012,12 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::thingsMadeSystem::emplace<ThingsMadeSystem>(
 	    []() -> uint32_t& { return Locator::entitiesRegistry::value().Context().thingsMade; });
 	Locator::abodeKnockSystem::emplace<AbodeKnockSystem>();
-	// Creature Isle gives each town its own multiplier of its base influence
-	Locator::influenceSystem::emplace<InfluenceSystem>(influence_rules::TownBaseRuleOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Creature Isle gives each town its own multiplier of its base influence. Also, the heart of a temple on its island
+	// has the usual influence.
+	const auto influenceEdition =
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::influenceSystem::emplace<InfluenceSystem>(influence_rules::TownBaseRuleOf(influenceEdition),
+	                                                   influence_rules::HeartLandRuleOf(influenceEdition));
 	Locator::debugCheatSystem::emplace<DebugCheatSystem>();
 	Locator::townDesireSystem::emplace<TownDesireSystem>();
 	// The rules of the particle effects step in the turns on every computer, also on the dedicated server

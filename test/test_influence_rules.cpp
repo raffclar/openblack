@@ -313,3 +313,25 @@ TEST(InfluenceRules, CreatureIsleGivesALandAfterTheStoryTheUsualValueTimesTheTow
 	EXPECT_EQ(TownBase(values, 3, 12.5f, k_Rule), 42.0f);
 	EXPECT_EQ(openblack::influence_rules::TownBaseRuleOf(openblack::edition::Edition::CreatureIsle), k_Rule);
 }
+
+TEST(InfluenceRules, CreatureIsleGivesAHeartAfterTheStoryTheUsualValue)
+{
+	using openblack::influence_rules::HeartLandInfluence;
+	using openblack::influence_rules::HeartLandRule;
+	using openblack::influence_rules::HeartLandRuleOf;
+	constexpr openblack::influence_rules::HeartLandValues k_Values {
+	    .story = {40.0f, 41.0f, 42.0f, 43.0f, 44.0f}, .after = 0.5f, .usual = 125.0f};
+	constexpr auto k_Isle = HeartLandRuleOf(openblack::edition::Edition::CreatureIsle);
+	constexpr auto k_Base = HeartLandRuleOf(openblack::edition::Edition::Base);
+	// The lands of the story and land 0 are the same in the two games
+	for (const auto rule : {k_Isle, k_Base})
+	{
+		EXPECT_EQ(HeartLandInfluence(k_Values, 0, rule), 125.0f);
+		EXPECT_EQ(HeartLandInfluence(k_Values, 1, rule), 40.0f);
+		EXPECT_EQ(HeartLandInfluence(k_Values, 5, rule), 44.0f);
+	}
+	EXPECT_EQ(HeartLandInfluence(k_Values, 6, k_Isle), 125.0f);
+	EXPECT_EQ(HeartLandInfluence(k_Values, 10, k_Isle), 125.0f);
+	EXPECT_EQ(HeartLandInfluence(k_Values, 6, k_Base), 0.5f);
+	EXPECT_EQ(HeartLandInfluence(k_Values, 10, k_Base), 0.5f);
+}

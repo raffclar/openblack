@@ -260,7 +260,7 @@ CreatureMindSystem::ShownActivity(entt::entity creature, CreatureMindState& mind
 		return std::nullopt;
 	}
 	const auto facts = WholeFactsOf(registry, creature, *whole, *kind, *tables, LookedAtByItsPlayer(creature));
-	if (!creature_activity::CanBeAbout(desire, facts, mind.mayAttackOwnPlayer))
+	if (!creature_activity::CanBeAbout(desire, facts, mind.mayAttackOwnPlayer, _compassionTowns))
 	{
 		return std::nullopt;
 	}
@@ -359,7 +359,7 @@ std::optional<Desire> CreatureMindSystem::DesireForShownThing(entt::entity creat
 			if (!kind.has_value() ||
 			    !creature_activity::CanBeAbout(
 			        desire, WholeFactsOf(registry, creature, *whole, *kind, *tables, LookedAtByItsPlayer(creature)),
-			        mind.mayAttackOwnPlayer))
+			        mind.mayAttackOwnPlayer, _compassionTowns))
 			{
 				continue;
 			}

@@ -223,7 +223,8 @@ std::optional<Tribe> TribeOf(entt::entity town)
 
 } // namespace
 
-WorkshopSystem::WorkshopSystem()
+WorkshopSystem::WorkshopSystem(scaffold_offer::LandRule landRule)
+    : _landRule(landRule)
 {
 	if (!Locator::entitiesRegistry::has_value())
 	{
@@ -916,8 +917,8 @@ std::optional<scaffold_offer::Found> WorkshopSystem::SearchOffer(entt::entity sc
 		value += workshop::ValueOfScale(registry.Get<const Transform>(under).scale.x);
 		ignored = registry.Get<const Scaffold>(under).site;
 	}
-	const auto fits = [place](const ScaffoldOffer& offer, float yAngle) {
-		return ecs::town_planning::FitsForScaffold(place, offer.mesh, yAngle, offer.scale);
+	const auto fits = [this, place](const ScaffoldOffer& offer, float yAngle) {
+		return FitsOnLand(place, offer.mesh, yAngle, offer.scale);
 	};
 	const auto& rows = Locator::infoConstants::value().abode;
 	if (town == entt::null)
@@ -957,6 +958,18 @@ std::optional<scaffold_offer::Found> WorkshopSystem::SearchOffer(entt::entity sc
 	return scaffold_offer::Found {.offer = *offer};
 }
 
+bool WorkshopSystem::FitsOnLand(glm::vec3 place, MeshId mesh, float yAngle, float scale, entt::entity ignored) const
+{
+	switch (_landRule)
+	{
+	case scaffold_offer::LandRule::AtPlace:
+		return ecs::town_planning::FitsForScaffold(place, mesh, yAngle, scale, ignored);
+	case scaffold_offer::LandRule::EachCell:
+		return ecs::town_planning::FitsOnEachCell(place, mesh, yAngle, scale, ignored);
+	}
+	return false;
+}
+
 std::optional<ScaffoldOffer> WorkshopSystem::SearchTownAt(entt::entity town, glm::vec3 place, uint32_t value,
                                                           std::optional<AbodeNumber> only, entt::entity ignored, bool skipFit,
                                                           std::optional<Tribe> wonderTribe)
@@ -966,8 +979,8 @@ std::optional<ScaffoldOffer> WorkshopSystem::SearchTownAt(entt::entity town, glm
 	{
 		return std::nullopt;
 	}
-	const auto fits = [place, ignored, skipFit](const ScaffoldOffer& offer, float yAngle) {
-		return skipFit || ecs::town_planning::FitsForScaffold(place, offer.mesh, yAngle, offer.scale, ignored);
+	const auto fits = [this, place, ignored, skipFit](const ScaffoldOffer& offer, float yAngle) {
+		return skipFit || FitsOnLand(place, offer.mesh, yAngle, offer.scale, ignored);
 	};
 	// A wonder is of the given tribe, else of the town's tribe
 	const auto candidates =
@@ -1332,8 +1345,8 @@ void WorkshopSystem::ProcessHeld(entt::entity scaffold)
 		{
 			return true;
 		}
-		return ecs::town_planning::FitsForScaffold(place, phantom.shown->mesh, phantom.yAngle, phantom.scale) &&
-		       town != entt::null && !NearWorkshops(town, place);
+		return FitsOnLand(place, phantom.shown->mesh, phantom.yAngle, phantom.scale) && town != entt::null &&
+		       !NearWorkshops(town, place);
 	};
 	// The turn changes a copy of the phantom, which goes back to the scaffold at the end
 	auto phantom = registry.Get<const Scaffold>(scaffold).phantom;
@@ -1566,7 +1579,7 @@ bool WorkshopSystem::TryToBuild(entt::entity scaffold, entt::entity town, bool s
 		return false;
 	}
 	const auto offer = *phantom.shown;
-	if (!skipFit && !ecs::town_planning::FitsForScaffold(place, offer.mesh, offer.yAngle, offer.scale))
+	if (!skipFit && !FitsOnLand(place, offer.mesh, offer.yAngle, offer.scale))
 	{
 		return false;
 	}

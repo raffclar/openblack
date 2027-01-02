@@ -17,6 +17,7 @@
 
 #include <glm/vec2.hpp>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 
 /// A player's heartbeat: how fast their god's heart beats, quickening with the danger their people are in. The beat's
@@ -105,6 +106,20 @@ void Step(State& state, uint32_t turnMilliseconds);
 
 /// The heartbeat of this computer's player is heard from their temple, to this distance
 inline constexpr float k_SoundReach = 500.0f;
+
+/// The land on which no heartbeat is heard: the island of Creature Isle. Each land of the base game has the sound.
+[[nodiscard]] constexpr std::optional<int32_t> SilentLandOf(edition::Edition edition) noexcept
+{
+	constexpr int32_t k_IslandNumber = 10;
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return std::nullopt;
+	case edition::Edition::CreatureIsle:
+		return k_IslandNumber;
+	}
+	return std::nullopt;
+}
 
 /// The playback rate of the heartbeat sound, in percent, after a turn of the beat: the beat's rate, cut to a whole
 /// number. The sound plays only while the player's temple is built and its heart has life. In other conditions it is

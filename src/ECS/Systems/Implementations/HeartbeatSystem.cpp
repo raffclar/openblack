@@ -29,6 +29,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/GamePlayers.h"
 #include "ECS/OwnTemple.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
@@ -229,6 +230,10 @@ void HeartbeatSystem::ProcessTurn(uint32_t turn)
 void HeartbeatSystem::SoundHeart()
 {
 	if (!Locator::playerSystem::has_value() || !Locator::sounds::has_value())
+	{
+		return;
+	}
+	if (_silentLand.has_value() && _silentLand == ecs::game_players::LandNumber())
 	{
 		return;
 	}

@@ -172,6 +172,22 @@ TEST(TempleCamera, FindsTheMainRoomsDoorsAroundItsWalls)
 	    TempleCameraModel::DoorAt(*TempleCameraModel::RayCastRoom(glm::vec3(0.0f, 30.0f, 0.0f), glm::vec3(1.0f, 30.0f, 0.0f))));
 }
 
+TEST(TempleCamera, TheDoorBackOfARoomIsNarrowerThanTheDoorsOfTheMainRoom)
+{
+	// The middle of each door is a little before the start of its eighth of the room
+	const auto hitAt = [](float angle) {
+		return TempleCameraModel::RoomHit {.distance = 45.0f, .angle = angle, .height = 15.0f, .floor = false};
+	};
+	EXPECT_EQ(TempleCameraModel::DoorAt(hitAt(0.0f)), 0u);
+	EXPECT_EQ(TempleCameraModel::DoorAt(hitAt(0.0f), true), 0u);
+	// Near the side of the door, only the main room has the door
+	for (const float side : {-0.06f, 0.06f})
+	{
+		EXPECT_EQ(TempleCameraModel::DoorAt(hitAt(side)), 0u);
+		EXPECT_FALSE(TempleCameraModel::DoorAt(hitAt(side), true).has_value());
+	}
+}
+
 TEST(TempleCamera, HitsTheFloorBelowAndLeadsThroughTheDoorsToTheRooms)
 {
 	const auto hit = TempleCameraModel::RayCastRoom(glm::vec3(0.0f, 10.0f, 20.0f), glm::vec3(0.0f, 9.8f, 19.95f));

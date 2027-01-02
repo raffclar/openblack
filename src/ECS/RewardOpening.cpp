@@ -22,8 +22,13 @@ namespace
 /// A seed's plain miracle, as the chest reads it
 constexpr int k_PlainLevel = -1;
 
-bool AllowedOn(const reward::ProgressEntry& entry, int32_t land)
+bool AllowedOn(const reward::ProgressEntry& entry, int32_t land, reward::ProgressRule rule)
 {
+	constexpr int32_t k_FirstOpenLand = 5;
+	if (rule == reward::ProgressRule::AllFromLandFive && land >= k_FirstOpenLand)
+	{
+		return true;
+	}
 	return land >= 0 && static_cast<size_t>(land) < entry.onLand.size() && entry.onLand.at(static_cast<size_t>(land)) != 0;
 }
 
@@ -164,19 +169,19 @@ bool reward::TakesGoodList(float alignment, const std::function<bool()>& coinIsH
 }
 
 MagicType reward::NextMiracle(std::span<const ProgressEntry> list, int32_t land,
-                              const std::function<bool(MagicType)>& playerMay)
+                              const std::function<bool(MagicType)>& playerMay, ProgressRule rule)
 {
 	const auto found = std::ranges::find_if(
-	    list, [&](const ProgressEntry& entry) { return AllowedOn(entry, land) && !playerMay(entry.magic); });
+	    list, [&](const ProgressEntry& entry) { return AllowedOn(entry, land, rule) && !playerMay(entry.magic); });
 	return found != list.end() ? found->magic : MagicType::None;
 }
 
 MagicType reward::RandomMiracle(std::span<const ProgressEntry> list, int32_t land,
-                                const std::function<uint32_t(uint32_t)>& draw)
+                                const std::function<uint32_t(uint32_t)>& draw, ProgressRule rule)
 {
 	// The game would draw for ever from a list with nothing allowed on the land
-	if (list.empty() || std::ranges::none_of(list, [land](const ProgressEntry& entry) {
-		    return AllowedOn(entry, land) && entry.magic != MagicType::None;
+	if (list.empty() || std::ranges::none_of(list, [land, rule](const ProgressEntry& entry) {
+		    return AllowedOn(entry, land, rule) && entry.magic != MagicType::None;
 	    }))
 	{
 		return MagicType::None;
@@ -185,7 +190,7 @@ MagicType reward::RandomMiracle(std::span<const ProgressEntry> list, int32_t lan
 	while (magic == MagicType::None)
 	{
 		const auto index = draw(static_cast<uint32_t>(list.size()));
-		if (index < list.size() && AllowedOn(list[index], land))
+		if (index < list.size() && AllowedOn(list[index], land, rule))
 		{
 			magic = list[index].magic;
 		}

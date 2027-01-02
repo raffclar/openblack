@@ -331,3 +331,21 @@ TEST(RewardOpening, TheNextMiracleFindsNoTownWhenEveryCentreIsFull)
 	EXPECT_FALSE(reward::FirstTownForMiracle(shown).has_value());
 	EXPECT_FALSE(reward::FirstTownForMiracle({}).has_value());
 }
+
+TEST(RewardOpening, CreatureIsleAllowsEveryMiracleFromLandFive)
+{
+	constexpr auto k_Isle = reward::ProgressRuleOf(edition::Edition::CreatureIsle);
+	constexpr auto k_Base = reward::ProgressRuleOf(edition::Edition::Base);
+	// The entry names only land 1
+	const std::vector<reward::ProgressEntry> list {{.magic = MagicType::Heal, .onLand = {0, 1, 0, 0, 0, 0}}};
+	const auto lacks = [](MagicType) { return false; };
+	const auto first = [](uint32_t) { return 0u; };
+	EXPECT_EQ(reward::NextMiracle(list, 1, lacks, k_Isle), MagicType::Heal);
+	EXPECT_EQ(reward::NextMiracle(list, 4, lacks, k_Isle), MagicType::None);
+	EXPECT_EQ(reward::NextMiracle(list, 5, lacks, k_Isle), MagicType::Heal);
+	EXPECT_EQ(reward::NextMiracle(list, 10, lacks, k_Isle), MagicType::Heal);
+	EXPECT_EQ(reward::RandomMiracle(list, 10, first, k_Isle), MagicType::Heal);
+	EXPECT_EQ(reward::NextMiracle(list, 5, lacks, k_Base), MagicType::None);
+	EXPECT_EQ(reward::NextMiracle(list, 10, lacks, k_Base), MagicType::None);
+	EXPECT_EQ(reward::RandomMiracle(list, 10, first, k_Base), MagicType::None);
+}

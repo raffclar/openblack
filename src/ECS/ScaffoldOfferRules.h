@@ -18,6 +18,7 @@
 #include <optional>
 #include <span>
 
+#include "Common/Edition.h"
 #include "ECS/Components/Scaffold.h"
 
 /// The rules of the building that a held scaffold offers: which building a town wants from the scaffold, and how the
@@ -44,6 +45,28 @@ inline constexpr float k_FlagReach = 10.0f;
 inline constexpr float k_PlaceReach = 5.0f;
 /// The special point of the workshop's model where its flag stands
 inline constexpr size_t k_FlagPoint = 10;
+
+/// The land that a building from a scaffold needs
+enum class LandRule : uint8_t
+{
+	/// Only the land at the place of the scaffold must be dry and not on the coast
+	AtPlace,
+	/// Each cell under the building must be dry and not on the coast, and must have no mark that keeps buildings off it
+	EachCell,
+};
+
+/// The rule of the land for each edition
+[[nodiscard]] constexpr LandRule LandRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return LandRule::AtPlace;
+	case edition::Edition::CreatureIsle:
+		return LandRule::EachCell;
+	}
+	return LandRule::AtPlace;
+}
 
 /// The distances from a scaffold to a workshop, to the workshop's flag and to the three places of its yard
 struct WorkshopDistances
