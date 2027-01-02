@@ -34,6 +34,7 @@
 #include "Common/GameRandom.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/ComputerPlayer.h"
+#include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Influence.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
@@ -190,6 +191,13 @@ entt::entity CitadelOf(PlayerNames player)
 		return entt::null;
 	}
 	return ecs::own_temple::Of(Locator::entitiesRegistry::value(), player);
+}
+
+/// Whether the sum of a player's influence includes this source. A ring on a thing does not count while the hand of a
+/// player holds the thing. It counts again when the hand lets go.
+bool CountsInSum(const ecs::Registry& registry, const InfluenceSource& source)
+{
+	return source.follows == entt::null || !registry.Valid(source.follows) || !registry.AllOf<InHand>(source.follows);
 }
 
 /// The reach of a citadel's heart for the land that is played now: the size of the heart times the influence of a heart
@@ -1151,8 +1159,10 @@ InfluenceSystem::NearInfluence InfluenceSystem::RawInfluences(const map_coords::
 		}
 	});
 	// The anti-influences that a script made, which keep their player out up to and at their edge, and the influence of
-	// each other source, in the order of the sources
+	// each other source, in the order of the sources. The anti-influence of a held thing keeps the share of the hand out,
+	// but it does not change the sum.
 	std::array<bool, k_Players> anti {};
+	std::array<bool, k_Players> antiInSum {};
 	std::vector<std::pair<size_t, float>> sourceInfluence;
 	const auto range = Locator::infoConstants::has_value() ? Locator::infoConstants::value().influence : GInfluenceInfo {};
 	registry.Each<const InfluenceSource, const Transform>([&](const InfluenceSource& source, const Transform& transform) {
@@ -1164,7 +1174,13 @@ InfluenceSystem::NearInfluence InfluenceSystem::RawInfluences(const map_coords::
 		const float distance = distanceTo(transform.position);
 		if (source.anti)
 		{
-			anti.at(index) = anti.at(index) || distance <= source.radius;
+			const bool inside = distance <= source.radius;
+			anti.at(index) = anti.at(index) || inside;
+			antiInSum.at(index) = antiInSum.at(index) || (inside && CountsInSum(registry, source));
+			return;
+		}
+		if (!CountsInSum(registry, source))
+		{
 			return;
 		}
 		sourceInfluence.emplace_back(index,
@@ -1208,7 +1224,7 @@ InfluenceSystem::NearInfluence InfluenceSystem::RawInfluences(const map_coords::
 			near.raw.at(index) = 1.0f;
 			continue;
 		}
-		if (shielded || !insideFence || anti.at(index))
+		if (shielded || !insideFence || antiInSum.at(index))
 		{
 			continue;
 		}
@@ -1299,7 +1315,8 @@ float InfluenceSystem::PlayerRawInfluence(PlayerNames player, const map_coords::
 	}
 	bool anti = false;
 	registry.Each<const InfluenceSource, const Transform>([&](const InfluenceSource& source, const Transform& transform) {
-		anti = anti || (source.anti && source.player == player && distanceTo(transform.position) <= source.radius);
+		anti = anti || (source.anti && source.player == player && CountsInSum(registry, source) &&
+		                distanceTo(transform.position) <= source.radius);
 	});
 	if (anti)
 	{
@@ -1331,7 +1348,7 @@ float InfluenceSystem::PlayerRawInfluence(PlayerNames player, const map_coords::
 	// the radius where the influence is whole and where it falls.
 	const auto range = Locator::infoConstants::has_value() ? Locator::infoConstants::value().influence : GInfluenceInfo {};
 	registry.Each<const InfluenceSource, const Transform>([&](const InfluenceSource& source, const Transform& transform) {
-		if (source.player == player && !source.anti)
+		if (source.player == player && !source.anti && CountsInSum(registry, source))
 		{
 			sum += influence::OnRange(distanceTo(transform.position), source.radius, range.percentageFullInfluence,
 			                          range.percentageDistanceForDecreasingGradient, range.valueOfSmall);

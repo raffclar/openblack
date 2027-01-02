@@ -22,6 +22,8 @@
 #include "3D/InfluenceCircle.h"
 #include "Camera/CameraZones.h"
 #include "Common/GUtilsDistance.h"
+#include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Influence.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Player.h"
@@ -309,6 +311,67 @@ TEST_F(VirtualGrant, AScriptsInfluenceGoesAboutWithItsObject)
 	_influence.ProcessRings();
 	EXPECT_FALSE(registry.Valid(ring));
 	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_TWO, away), 0.0f);
+}
+
+// The ring of a thing that a hand holds gives no influence, and it gives influence again when the hand lets go
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VirtualGrant, TheRingOfAThingInAHandGivesNoInfluence)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const glm::vec3 out {1300.0f, 0.0f, 1000.0f};
+	const auto stone = registry.Create();
+	registry.Assign<components::Transform>(stone, out, glm::mat3(1.0f), glm::vec3(1.0f));
+	const auto ring = registry.Create();
+	registry.Assign<components::Transform>(ring, out, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::InfluenceSource>(ring, PlayerNames::PLAYER_ONE, 20.0f, false, stone);
+	const auto place = map_coords::FromMetres({out.x, out.z});
+	const auto first = static_cast<size_t>(PlayerNames::PLAYER_ONE);
+	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_ONE, out), 1.0f);
+	EXPECT_EQ(_influence.PlayerInfluences(place).at(first), 1.0f);
+	// The hand of each player counts, not only the hand of the player of the ring
+	registry.Assign<components::InHand>(stone, components::InHand {.hand = registry.Create()});
+	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_ONE, out), 0.0f);
+	EXPECT_EQ(_influence.PlayerInfluences(place).at(first), 0.0f);
+	EXPECT_FALSE(_influence.IsHandInInfluence(PlayerNames::PLAYER_ONE, out));
+	// No step of the turn is necessary after the hand lets go
+	registry.Remove<components::InHand>(stone);
+	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_ONE, out), 1.0f);
+	EXPECT_EQ(_influence.PlayerInfluences(place).at(first), 1.0f);
+}
+
+// The ring of a thing that a creature holds gives influence
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VirtualGrant, TheRingOfAThingInTheHandOfACreatureGivesInfluence)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const glm::vec3 out {1300.0f, 0.0f, 1000.0f};
+	const auto stone = registry.Create();
+	registry.Assign<components::Transform>(stone, out, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::HeldByCreature>(stone);
+	const auto ring = registry.Create();
+	registry.Assign<components::Transform>(ring, out, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::InfluenceSource>(ring, PlayerNames::PLAYER_ONE, 20.0f, false, stone);
+	EXPECT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_ONE, out), 1.0f);
+}
+
+// The anti-influence of a held thing does not change the influence of the player, but it keeps the share of the hand out
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VirtualGrant, TheAntiInfluenceOfAThingInAHandKeepsOutOnlyTheShareOfTheHand)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto creed = registry.Create();
+	registry.Assign<components::Transform>(creed, k_Middle, glm::mat3(1.0f), glm::vec3(1.0f));
+	const auto ring = registry.Create();
+	registry.Assign<components::Transform>(ring, k_Middle, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::InfluenceSource>(ring, PlayerNames::PLAYER_ONE, 30.0f, true, creed);
+	const auto place = map_coords::FromMetres({k_Middle.x, k_Middle.z});
+	const auto first = static_cast<size_t>(PlayerNames::PLAYER_ONE);
+	EXPECT_EQ(_influence.PlayerInfluence(PlayerNames::PLAYER_ONE, k_Middle), 0.0f);
+	EXPECT_EQ(_influence.PlayerInfluences(place).at(first), 0.0f);
+	registry.Assign<components::InHand>(creed, components::InHand {.hand = _hands->hand});
+	HandOut(0.3f, k_Middle);
+	EXPECT_EQ(_influence.PlayerInfluence(PlayerNames::PLAYER_ONE, k_Middle), 1.0f);
+	EXPECT_EQ(_influence.PlayerInfluences(place).at(first), 1.0f);
 }
 
 TEST_F(VirtualGrant, AHeldThingUsedOnTheLandCountsAtTheGameTurnNow)
