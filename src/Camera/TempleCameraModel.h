@@ -88,8 +88,9 @@ public:
 	[[nodiscard]] static std::optional<RoomHit> RayCastRoom(glm::vec3 eye, glm::vec3 nearPoint);
 	[[nodiscard]] static std::optional<RoomHit> RayCastRoom(glm::vec3 eye, glm::vec3 nearPoint, const Cylinder& room);
 	/// The main room's door a hit on its walls is in: the eighth of the room it is in, when
-	/// it is within that eighth's door
-	[[nodiscard]] static std::optional<uint32_t> DoorAt(const RoomHit& hit);
+	/// it is within that eighth's door. The door back of another room takes a narrower part of the eighth than the doors
+	/// of the main room.
+	[[nodiscard]] static std::optional<uint32_t> DoorAt(const RoomHit& hit, bool doorBack = false);
 	/// The room behind a door of the main room: none behind the door out and the wall of the scrolls
 	[[nodiscard]] static std::optional<Room> RoomBehindDoor(uint32_t door);
 	/// The main room's view at a turn about the room and a lean between looking down at the pool, at 0, and up at the
